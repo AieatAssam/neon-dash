@@ -6,17 +6,14 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsx --test tests/*.test.js",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
     "layout": "playwright test",
-    "perf": "npm run build && node scripts/perf-smoke.mjs",
-    "icons": "tsx scripts/generate-icons.mjs"
-  },
-  "dependencies": {
-    "phaser": "^3.90.0"
+    "verify-levels": "tsx scripts/verify-levels.ts"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
-    "esbuild": "^0.28.2",
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.10.0",
     "tsx": "^4.20.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
