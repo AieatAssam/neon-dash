@@ -338,8 +338,11 @@ is freed afterwards. One render takes about 1.0-1.3 s for main and 0.2 s for
 hype in Node on a desktop core. `setTrackQuality('low')` (from
 `audio/tracks`) renders main at 22.05 kHz and hype at 16 kHz, which is 2.5x
 faster and needs 22 MB. Low quality is picked automatically when
-`deviceMemory <= 2` or there are 2 cores or fewer. The engine caches every
-prepared chart, so evict old charts if memory gets tight.
+`deviceMemory <= 2` or there are 2 cores or fewer. The engine keeps the 3 most
+recently prepared charts (`AudioEngine.MAX_CACHED`, LRU, about 120 MB at
+most). Stems render in a module Web Worker (`tracks/render-worker.ts`
+through `renderStemPCM`), which falls back to the main thread. In Chromium
+the main thread never stalls more than one frame during a render.
 
 Inspect by ear or with numbers: `npx tsx scripts/render-wav.ts [--low] [id...]`
 writes `id.wav`, `id-hype.wav`, and `id-overdrive.wav` (main + hype) and prints

@@ -91,11 +91,21 @@ export class AudioEngine {
     let p = this.cache.get(chart.id);
     if (!p) {
       p = this.renderChart(chart);
-      this.cache.set(chart.id, p);
       p.catch(() => this.cache.delete(chart.id));
+    }
+    // LRU: a rendered 90 s chart holds ~40 MB of PCM, so keep only the most
+    // recently used few (the playing chart is always the most recent)
+    this.cache.delete(chart.id);
+    this.cache.set(chart.id, p);
+    while (this.cache.size > AudioEngine.MAX_CACHED) {
+      const oldest = this.cache.keys().next().value as string;
+      this.cache.delete(oldest);
     }
     return p;
   }
+
+  /** Rendered charts kept in memory (see prepare). */
+  static MAX_CACHED = 3;
 
   isPrepared(chartId: string): boolean {
     return this.cache.has(chartId);
