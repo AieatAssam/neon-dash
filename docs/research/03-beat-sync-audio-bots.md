@@ -1,18 +1,16 @@
 # Neon Dash - Research 03: Beat sync, Web Audio, latency, judgement, bots
 
-Status: research brief. Sources marked [S#] are listed at the end. Items marked **(knowledge)** come from general engineering knowledge, not from a source I checked in this session. Re-verify those before shipping.
-
-Research note: web.dev could not be fetched from this session (DNS blocked), so the "Tale of Two Clocks" points below come from search snippets and the IRCAM tutorial, not the full article.
+Status: research brief. [S#] = source list at end. **(knowledge)** = general engineering knowledge, not checked against a source here; verify before shipping. web.dev was unreachable from this session (DNS blocked), so the scheduler points come from search snippets and the IRCAM tutorial, not the full article.
 
 ---
 
-## 0. Architecture rules (read first)
+## 0. Architecture rules
 
-1. **The audio clock is the only master clock.** `AudioContext.currentTime` decides song position, obstacle arrival, and judgement. `performance.now()` and rAF timestamps are used only for drawing and input stamping.
-2. **Every game event is an integer beat index, never float seconds accumulated by addition.** `t = beatIndex * 60 / bpm + chartOffsetSec`. Accumulating `t += step` drifts over 90 s. [S1]
-3. **Pre-render the song** to one stereo `AudioBuffer` with `OfflineAudioContext`, then play it with a single `AudioBufferSourceNode`. Timing is sample-exact and seek/retry is a single `start(when, offset)`. Live synthesis (lookahead scheduler) is only needed if you want a live-performance mode. [S1][S5]
-4. **Simulation is fixed-step on song time**: `DT = 1/120 s`, step index `n`. Inputs are converted to step indices so the sim is deterministic and replayable by bots.
-5. **Judge on song time, not wall time.** Visual and audio offsets are calibrated settings, applied in one place.
+1. **Audio clock is the only master clock.** Song position, obstacle arrival and judgement use `AudioContext.currentTime` (or `getOutputTimestamp`). `performance.now()` and rAF are for drawing and input stamping only.
+2. **Events are integer step indices** (1/16 notes or 1/120 s sim steps), never float time accumulated by addition (`t += step` drifts over 90 s). `t = i * 60 / bpm / 4 + chartOffsetSec`.
+3. **Pre-render the song** to one stereo `AudioBuffer` with `OfflineAudioContext`, play with one `AudioBufferSourceNode`. Sample-exact start, and seek/retry is one `start(when, offset)`. [S1][S5]
+4. **Fixed-step sim** on song time: `DT = 1/120 s`, step index `n`. Inputs convert to step indices, so runs are deterministic and bots can replay them.
+5. Calibrated audio and visual offsets are applied in one function (`heardSongTime()`).
 
 ---
 
@@ -20,193 +18,155 @@ Research note: web.dev could not be fetched from this session (DNS blocked), so 
 
 ### 1.1 Lookahead scheduler (only for live synthesis)
 
-"A Tale of Two Clocks" (Chris Wilson): JS timers jitter by >10 ms because the main thread is busy, so a timer should only wake a scheduler that queues events on the audio clock ahead of time. [S1] An IRCAM tutorial gives sample values of a 0.15 s lookahead and a 0.1 s timer period, and states the rule that period must be less than lookahead. [S2]
+JS timers jitter by >10 ms, so a timer should only wake a scheduler that queues events on the audio clock ahead of time. [S1] An IRCAM tutorial uses a 0.15 s lookahead and 0.1 s period, and states the period must be shorter than the lookahead. [S2]
 
 ```ts
-// Live-synth mode only. Pre-rendered mode does not need this.
-const LOOKAHEAD = 0.12;      // s of audio queued ahead
+const LOOKAHEAD = 0.12;      // s queued ahead on the audio clock
 const TICK_MS = 25;          // timer period, must be < LOOKAHEAD
-let nextIdx = 0;             // next unscheduled step index (integer, not float time)
-const STEP_S = 60 / bpm / 4; // 16th note
-const stepTime = (i: number) => i * STEP_S; // no accumulation drift
+let nextIdx = 0;             // integer step index
+const stepTime = (i: number) => i * (60 / bpm / 4);   // no accumulation drift
 
-function tick(): void {
+setInterval(() => {
   const horizon = ctx.currentTime + LOOKAHEAD;
   while (stepTime(nextIdx) < horizon) {
-    scheduleStep(nextIdx, stepTime(nextIdx)); // nodes use start(t) / *AtTime(v, t)
+    scheduleStep(nextIdx, stepTime(nextIdx));  // start(t) / *AtTime(v, t)
     nextIdx++;
   }
-}
-const timer = setInterval(tick, TICK_MS);
+}, TICK_MS);
 ```
 
-### 1.2 Mapping audio time to game time (pre-rendered mode)
+### 1.2 Pre-rendered playback and song-time mapping
 
 ```ts
-let startCtxTime = 0;   // ctx.currentTime value that corresponds to startOffset
-let startOffset = 0;    // seconds into the buffer
+let startCtxTime = 0, startOffset = 0;   // ctx time that corresponds to startOffset
 
 function playFrom(offsetSec: number): void {
   stopSource();
-  const when = ctx.currentTime + 0.03;        // small safety margin
+  const when = ctx.currentTime + 0.03;   // small safety margin
   src = ctx.createBufferSource();
-  src.buffer = song;
-  src.connect(masterIn);
+  src.buffer = song; src.connect(masterIn);
   src.start(when, offsetSec);
-  startCtxTime = when;                         // record the scheduled start, not "now"
+  startCtxTime = when;                   // the scheduled start, not "now"
   startOffset = offsetSec;
 }
-
-// Song position as it is being generated by the device.
-function songTimeNow(): number {
-  return ctx.currentTime - startCtxTime + startOffset;
-}
+const songTimeNow = () => ctx.currentTime - startCtxTime + startOffset;
 ```
 
-### 1.3 Output latency and the visual clock
+### 1.3 Output latency and the heard clock
 
-- `ctx.baseLatency`: processing delay between the graph end and the audio subsystem. Default `interactive` context returns about 0; the `playback` hint returns about 0.15 s. [S3]
-- `ctx.outputLatency`: estimate of time from the browser handing over a buffer to the first sample at the device. Varies by platform and hardware, and can include Bluetooth. [S3][S4]
-- `ctx.getOutputTimestamp()`: returns `{contextTime, performanceTime}`. `contextTime` is the sample currently at the device, on the `currentTime` clock; `performanceTime` estimates when, on the `performance.now` clock. [S5]
+- `ctx.baseLatency`: processing delay after the graph (about 0 for `interactive`, about 0.15 s for `playback` hint). [S3]
+- `ctx.outputLatency`: buffer handoff to first device sample; varies by platform and hardware, including Bluetooth. [S3][S4]
+- `ctx.getOutputTimestamp()` returns `{contextTime, performanceTime}`: the sample now at the device on the `currentTime` clock, and when (on `performance.now`) it was rendered. [S5]
 
 ```ts
-// Heard-song-time estimate for drawing. Use ONE of the two methods below, not both.
-function heardSongTimeFromTimestamp(): number | null {
+function heardSongTime(): number {
   const ts = ctx.getOutputTimestamp?.();
-  if (!ts || ts.performanceTime === 0) return null;         // not running yet
-  const elapsed = (performance.now() - ts.performanceTime) / 1000;
-  return ts.contextTime + elapsed - startCtxTime + startOffset;
-}
-// Fallback when getOutputTimestamp is missing or returns zeros:
-function heardSongTimeFallback(): number {
-  return songTimeNow() - (ctx.outputLatency ?? 0) - (ctx.baseLatency ?? 0);
+  if (ts && ts.performanceTime > 0) {                    // valid only after first block
+    const elapsed = (performance.now() - ts.performanceTime) / 1000;
+    return ts.contextTime + elapsed - startCtxTime + startOffset + audioOffsetSec;
+  }
+  // Fallback: do NOT subtract outputLatency if you used getOutputTimestamp.
+  return songTimeNow() - (ctx.outputLatency ?? 0) - (ctx.baseLatency ?? 0) + audioOffsetSec;
 }
 ```
 
-Caveats:
-- An Apple forum report says `contextTime` on iOS 15.1 was far below `currentTime`, so test it. [S6] Check `ts.performanceTime !== 0` and wait for the first non-zero value after `resume()`.
-- Safari/WebKit has open bugs around `resume()` and `AudioContext` state after backgrounding. [S7][S8][S9] Keep a state watcher (section 1.5).
+Caveats: an Apple forum report says `contextTime` on iOS 15.1 was far below `currentTime`; test it. [S6] Treat `performanceTime === 0` as "not running yet".
 
-**(knowledge)** Pick one correction path per platform. Heard time = `getOutputTimestamp` when valid, else `currentTime - outputLatency - baseLatency`. Do not subtract `outputLatency` from `getOutputTimestamp`, because it already reflects the device.
-
-### 1.4 Fixed-step simulation driven by the audio clock
+### 1.4 Fixed-step sim driven by the audio clock
 
 ```ts
-const DT = 1 / 120;        // sim step, seconds (integer step index drives everything)
-let simStep = 0;           // current sim step index
-
-function frame(): void {                       // requestAnimationFrame
-  const heard = heardSongTimeFallback() + audioOffsetSec;   // calibrated (section 2.2)
-  const targetStep = Math.floor(heard / DT);
-  if (Math.abs(targetStep - simStep) > 6) {    // >50 ms off: resync (seek or lost frames)
-    simStep = targetStep;
-    onResync();                                // clear pending judgement windows, log it
+const DT = 1 / 120;
+let simStep = 0;
+function frame(): void {                          // requestAnimationFrame
+  const target = Math.floor(heardSongTime() / DT);
+  if (Math.abs(target - simStep) > 6) {          // >50 ms: seek or lost frames
+    simStep = target; onResync();                // clear pending judgements, log
   }
-  while (simStep < targetStep) { step(simStep); simStep++; }
-  render(simStep, (heard / DT) - simStep);     // alpha for interpolation
+  while (simStep < target) { step(simStep); simStep++; }
+  render(simStep, heardSongTime() / DT - simStep);   // alpha for interpolation
   requestAnimationFrame(frame);
 }
 ```
 
-- The sim never reads wall time. Obstacles are positioned as `x = (noteSec - heard) * speedPxPerSec`, so visuals and beats cannot drift apart.
-- Drift correction is a hard resync above about 50 ms and a free catch-up below. A slow soft-correction is unnecessary because the audio clock is authoritative.
-- Determinism for bots: the same chart, seed, and input step list reproduce the run exactly.
+- Obstacles: `x = (noteSec - heardSongTime()) * speedPxPerSec`. Visuals and beats cannot drift apart.
+- Hard resync above ~50 ms; no soft correction needed because the audio clock is authoritative.
 
 ### 1.5 Pause, resume, hidden tab, retry
 
-- **Pause**: record `pausedAt = songTimeNow()`, `src.stop()`, freeze sim. **Do not rely on `ctx.suspend()`** for pause; iOS suspend/resume behaviour is unreliable [S7]. Restarting the buffer is cheap.
-- **Resume**: `playFrom(pausedAt)` after a 3-2-1 countdown (also gives the user a calibrated start).
-- **Hidden tab**: `document.addEventListener('visibilitychange', ...)` auto-pauses on hidden. Never auto-resume on visible. Audio keeps playing while the tab is hidden, so without pausing, the song would advance while the sim does not.
-- **Instant retry / checkpoint**: `playFrom(checkpointSec)` with `simStep = floor(checkpointSec/DT)` and clear judgement state. This is the same single call used for seek.
-- **Context state watcher**: on `statechange`, if `ctx.state !== 'running'`, show "tap to continue" and call `resume()` inside the next user gesture.
+- **Pause**: `pausedAt = songTimeNow(); src.stop()`; freeze sim. Avoid `ctx.suspend()` for pause; iOS suspend/resume is unreliable [S7].
+- **Resume**: 3-2-1 countdown, then `playFrom(pausedAt)`.
+- **Hidden tab**: `visibilitychange` -> pause. Audio keeps running in background, so without pausing the song advances while the sim does not. Never auto-resume.
+- **Retry/checkpoint**: `playFrom(checkpointSec)`, `simStep = floor(checkpointSec/DT)`, clear judgements. Same call as seek.
+- `statechange` to non-`running`: show "tap to continue", call `resume()` inside the next gesture.
 
 ### 1.6 iOS Safari unlock
 
-- Create or `resume()` the `AudioContext` inside a user gesture handler. Some iOS versions ignore `touchstart` for unlock, so use `pointerdown` and also `touchend`. [S7][S9]
-- Calling `start()` from `onload` does not play. [S9]
-- An initial start button that creates the context and plays a silent sound is the common fix. [S9]
-- Known issues: `resume()` can hang on Safari 18.5 macOS [S8]; audio stops after focus loss on iOS 17.5 [S7]. Test on the oldest iOS you support.
+- Create/`resume()` the context inside a user gesture. Use `pointerdown` and also `touchend`; some iOS versions ignore `touchstart` [S7][S9].
+- `start()` from `onload` does not play [S9]. A start button that creates the context and plays a silent sound is the common fix [S9].
+- Known bugs: `resume()` hang on Safari 18.5 macOS [S8]; audio stops after focus loss on iOS 17.5 [S7]. Test the oldest supported iOS.
 
 ---
 
 ## 2. Latency
 
-### 2.1 Typical numbers
+### 2.1 Typical values
 
-| Path | Typical value | Source |
+| Path | Typical | Source |
 |---|---|---|
-| Wired headphones (desktop/phone) | ~0.2-5 ms electronic | [S10] |
-| Bluetooth SBC | ~240-310 ms (model dependent; e.g. 241 ms Sony WH-1000XM5) | [S10][S11] |
-| Bluetooth AAC | ~370 ms (averaged across 4 Android flagships) | [S11] |
-| Bluetooth aptX Low Latency | ~40 ms spec figure | [S11] |
-| Android Bluetooth, varied by maker | 100 ms+ system plus transfer; one phone 484 ms avg | [S12][S13] |
-| iOS AirPods | newer generations much better than older, no clean public ms figure found | [S14] |
-| Simple visual reaction time | ~190-230 ms typical young adult; ~230 ms in careful lab study | [S15][S16] |
-| Desktop wired, Chrome | **(knowledge)** 10-40 ms outputLatency is common | - |
-| Android low-latency path (AAudio) | **(knowledge)** 20-60 ms | - |
+| Wired (desktop/phone) | ~0.2-5 ms electronic; outputLatency 10-40 ms **(knowledge)** | [S10] |
+| Bluetooth SBC | ~240-310 ms (model dependent, e.g. 241 ms XM5) | [S10][S11] |
+| Bluetooth AAC | ~370 ms (avg, 4 Android flagships) | [S11] |
+| Bluetooth aptX LL | ~40 ms spec figure | [S11] |
+| Android Bluetooth | 100 ms+ plus transfer; one phone averaged 484 ms | [S12][S13] |
+| iOS AirPods | newer generations far better; no clean public ms figure found | [S14] |
+| Simple visual RT | ~190-230 ms young adult; 231 ms raw, 213 ms hardware-corrected | [S15][S16] |
 
-Key point: Bluetooth can add hundreds of ms and is the dominant cause of "I'm always late" complaints. Detect it: `outputLatency > 0.15` is a strong hint of Bluetooth. Show a warning and suggest wired.
+Bluetooth is the dominant cause of "always late". Heuristic: `outputLatency > 0.15` -> show a warning and suggest wired **(knowledge)**.
 
 ### 2.2 Calibration
 
-Standard rhythm-game approach: a tap test plus manual sliders.
+1. Tap test: click at 120 BPM for 16 beats; discard first 4; `dt = tap - click`; take the **median** of dt.
+2. `audioOffsetSec = -median(dt)`, clamped to +/-250 ms. Applied in `heardSongTime()`.
+3. Visual offset is separate: moves drawn notes, fixes "I see it late" vs "I hear it late".
+4. UI: audio offset, visual offset, judgement preset (Strict / Normal / Forgiving), and a delta histogram from calibration.
 
-1. **Tap test**: play a click at 120 BPM (500 ms) for 16 beats. Discard the first 4. For each tap compute `dt = tapSec - expectedClickSec`. Use the median, not the mean, because it resists outliers. **(knowledge)**
-2. Store `audioOffsetMs` = `-median(dt)`, clamped to ±250 ms. Apply it to `heard` in `frame()` (section 1.4).
-3. **Visual offset** is separate: it moves where notes are drawn relative to the heard clock. Tuning it fixes "I see it late" vs "I hear it late". Keep it separate from audio offset.
-4. Sliders in the UI: audio offset, visual offset, judgement window width (preset Strict/Normal/Forgiving). Keep the test result and show the current value in ms.
-
-**Defaults (knowledge, tune on playtests):** audio offset 0 ms until calibrated; visual offset 0 ms; judgement preset Normal; show "calibrate" prompt once if `outputLatency > 0.05` or Bluetooth is suspected.
+Defaults **(knowledge)**: audio 0 ms until calibrated; visual 0 ms; judgement Normal; prompt to calibrate once if Bluetooth heuristic fires.
 
 ### 2.3 Input timestamps
 
-- Prefer `pointerdown` over `touchstart`/`mousedown`: one event model across mouse, pen and touch. Set `touch-action: none` on the play surface to stop scroll and double-tap zoom. [S17]
-- Record the event time with `event.timeStamp` (a `DOMHighResTimeStamp`) and convert it to song time as `event.timeStamp/1000 - performance-origin` mapping. The simplest correct approach in practice: read `performance.now()` in the handler and map via the same audio clock (see below). Event Timing API gives input delay for certain event types only, not for every pointer event, so it cannot be the timing source. [S17][S18]
-- **Mapping performance time to song time**: `songAt(perfMs) = heardSongTime(now) - (performance.now() - perfMs)/1000`. Use this, not `Date.now()`.
-- `keydown`: ignore `e.repeat === true`. Use `e.code` (Space, ArrowUp) not `e.key`, to avoid layout issues.
-- Do not use `touchstart` plus `pointerdown` together: they double-fire. Pick one. If `touchstart` is needed for iOS unlock only, use it just for the unlock.
-- Consider `requestAnimationFrame` vs input: input is processed as soon as the browser dispatches it; do not wait for the next frame to stamp it.
-
-### 2.4 Budgets
-
-A 60 Hz frame is 16.7 ms. Target input-to-stamp latency under 8 ms on desktop and 15 ms on mid phones. Do not run heavy GC during a level (preallocate judgement arrays, no per-frame object churn).
+- Use `pointerdown` (one model for mouse, pen, touch). Set `touch-action: none` on the play surface. Do not also listen to `touchstart` for taps; it double-fires. Use `touchend` only for unlock. [S17]
+- In the handler, read `performance.now()` and map to song time: `songAt(p) = heardSongTime() - (performance.now() - p)/1000`. `event.timeStamp` is a `DOMHighResTimeStamp`, but do not assume it shares a clock with your mapping across browsers. [S17][S18]
+- Event Timing API covers only some event types, is for diagnostics, and is not a timing source for games. [S17]
+- `keydown`: ignore `e.repeat === true`; use `e.code`, not `e.key`.
+- Input budget: under 8 ms stamp latency on desktop, under 15 ms on mid phones. Preallocate judgement arrays; no per-frame allocation.
 
 ---
 
 ## 3. Judgement windows
 
-Windows are not standardised across games. Reference points:
+Windows are not standardised. References: osu!mania PERFECT 16 ms [S19]; fluXis Flawless 19 / Perfect 49 / Great 82 ms at mid difficulty [S20]; Griff-style 45 / 90 ms [S22]; tutorial 20 / 50 / 100 ms [S21].
 
-- osu!mania PERFECT (Marvelous) 16 ms; GREAT window depends on OD. [S19]
-- fluXis at mid difficulty: Flawless ±19 ms, Perfect ±49 ms, Great ±82 ms; windows widen at lower difficulty. [S20]
-- Griff-style examples: Perfect ±45 ms, Great ±90 ms. [S21]
-- Tutorial-style ref: Perfect ±20 ms, Great ±50 ms, Good ±100 ms, miss beyond 150 ms. [S22]
+**Proposed (knowledge, tune by playtest):**
 
-**Proposed Neon Dash windows** (knowledge, to be tuned by playtest):
-
-| Grade | Window (abs. delta, after calibration) | Notes |
+| Grade | abs(delta) after calibration | Notes |
 |---|---|---|
-| PERFECT | <= 35 ms | about 2 frames at 60 Hz; the bonus target |
+| PERFECT | <= 35 ms | ~2 frames at 60 Hz; bonus target |
 | GREAT | <= 70 ms | normal reward |
 | GOOD | <= 110 ms | survives, reduced score |
-| MISS | > 110 ms, or no tap when obstacle reaches hit point | death/fail for hazards |
+| MISS | > 110 ms or no tap at hit point | fail for hazards |
+| Forgiving preset | 55 / 100 / 150 ms | accessibility |
 
 Fairness on the web:
-- Web jitter is roughly 1-3 frames (17-50 ms) on phones, so a PERFECT window under 25 ms punishes phones. 35 ms is a reasonable floor with calibration.
-- Make windows **time-based, not speed-based**, so raising speed does not shrink the window. Some games scale by BPM (see Rift of the NecroDancer discussion [S23]); you should not. Your beat-chart design already controls difficulty.
-- Ship a "Forgiving" preset at ±55/±100/±150 for accessibility.
-- Show a live offset histogram in calibration so players see their own bias.
-- Keep a debug overlay showing `delta` in ms for every judgement; it is the fastest way to find sync bugs.
-
-Judge taps against the **note time**, not the frame the obstacle was drawn. Inputs with `delta` outside the window that are early for a jump obstacle should be ignored, not counted as a miss, if the design allows "one tap per jump". Define this in the spec.
+- Phone input and frame jitter is roughly 17-50 ms, so PERFECT under 25 ms punishes phones. 35 ms is a reasonable floor with calibration.
+- Windows are **time-based, not speed-based**, so raising speed does not shrink them. Difficulty comes from chart design.
+- Show `delta` in ms on a debug overlay for every judgement; it is the fastest sync-bug finder.
+- Judge against the **note time**. Define in the spec whether one tap per jump is allowed, and whether early taps are ignored or counted as miss.
 
 ---
 
-## 4. Procedural electronic music (Web Audio)
+## 4. Procedural electronic music
 
-Recipes below are **(knowledge)**. Not verified against a source in this session. All use `OfflineAudioContext` for pre-rendering (section 4.8).
-
-Shared helpers:
+Recipes are **(knowledge)**, not source-verified. Pre-render with `OfflineAudioContext` (4.8).
 
 ```ts
 function noiseBuffer(ctx: BaseAudioContext, sec = 1): AudioBuffer {
@@ -217,26 +177,24 @@ function noiseBuffer(ctx: BaseAudioContext, sec = 1): AudioBuffer {
 }
 ```
 
-### 4.1 Kick (sine pitch sweep + click)
+### 4.1 Kick
 
 ```ts
 function kick(ctx: BaseAudioContext, out: AudioNode, t: number, vel = 1): void {
-  const o = ctx.createOscillator();
-  const g = ctx.createGain();
+  const o = ctx.createOscillator(), g = ctx.createGain();
   o.frequency.setValueAtTime(160, t);
   o.frequency.exponentialRampToValueAtTime(42, t + 0.12);   // pitch drop = punch
   g.gain.setValueAtTime(vel, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
-  o.connect(g).connect(out);
-  o.start(t); o.stop(t + 0.45);
+  o.connect(g).connect(out); o.start(t); o.stop(t + 0.45);
 }
-// Click layer: 5 ms highpassed noise at t, gain 0.3.
+// Click: 5 ms highpassed noise at t, gain 0.3.
 ```
 
-### 4.2 Snare / clap (noise + bandpass)
+### 4.2 Clap / snare
 
 ```ts
-function clap(ctx, out, t, vel = 0.8) {
+function clap(ctx: BaseAudioContext, out: AudioNode, t: number, vel = 0.8): void {
   const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.3);
   const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.9;
   const g = ctx.createGain();
@@ -245,107 +203,71 @@ function clap(ctx, out, t, vel = 0.8) {
   g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
   src.connect(bp).connect(g).connect(out); src.start(t); src.stop(t + 0.2);
 }
-// Snare: add a 180 Hz triangle body with a 0.08 s decay.
+// Snare: add 180 Hz triangle body, 0.08 s decay.
 ```
 
 ### 4.3 Hats
 
-```ts
-function hat(ctx, out, t, open = false) {
-  const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.5);
-  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7500;
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.25, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + (open ? 0.25 : 0.04));
-  src.connect(hp).connect(g).connect(out); src.start(t); src.stop(t + 0.3);
-}
-```
+Noise -> highpass 7500 Hz -> gain `0.25` decaying to 0.001 over 0.04 s (closed) or 0.25 s (open).
 
 ### 4.4 Sidechain-pumped saw bass
-
-Ducking via gain automation on the bass bus (no compressor needed):
 
 ```ts
 function duckBass(duck: GainNode, t: number, beatSec: number): void {
   duck.gain.cancelScheduledValues(t);
-  duck.gain.setValueAtTime(0.15, t);                       // dip at kick
+  duck.gain.setValueAtTime(0.15, t);                         // dip on kick
   duck.gain.linearRampToValueAtTime(1.0, t + beatSec * 0.85);
 }
 ```
+Bass: sawtooth -> lowpass (500-900 Hz, Q 3) -> `duck` gain -> bus. One note per 8th.
 
-Bass: sawtooth -> lowpass (cutoff 500-900 Hz, Q 3) -> `duck` gain -> bus. Use the root and octave, one note per 8th.
+### 4.5 Supersaw lead
 
-### 4.5 Supersaw lead (detune)
+Seven sawtooths at detune `[-22,-11,-4,0,4,11,22] * 1.6` cents, summed into one gain (0.12 each), then the output. Use one `start(t)` per voice.
 
-```ts
-function supersaw(ctx, out, t, freq, dur) {
-  const voices = 7, spread = [-22, -11, -4, 0, 4, 11, 22]; // cents
-  const mix = ctx.createGain(); mix.gain.value = 0.12;
-  for (let i = 0; i < voices; i++) {
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
-    o.frequency.value = freq; o.detune.value = spread[i] * 1.6;
-    o.connect(mix); o.start(t); o.stop(t + dur + 0.1);
-  }
-  mix.connect(out);
-}
-```
+### 4.6 Arp and 303 acid line
 
-### 4.6 Arpeggio, 303-style acid line
+- Arp: 16th-note triplets over chord tones, one-octave ping-pong.
+- 303: sawtooth -> lowpass, Q 10-14. Per note: `frequency` ramps from base to base*6 at t+0.04 then decays to base by 0.12 s. Accent = higher peak and gain. Slide = `linearRampToValueAtTime` on pitch over 0.05 s with no gap.
 
-- Arp: 16th-note triplets over the chord tones, 1-octave range, ping-pong order.
-- Acid 303: sawtooth into a lowpass with high `Q` (10-14). Per note `filter.frequency.setValueAtTime(base, t)` then `exponentialRampToValueAtTime(base*6, t+0.04)` then decay to `base` at 0.12 s. Accent: higher filter peak and gain. Slide: do not stop between notes, use `linearRampToValueAtTime` on frequency over 0.05 s.
+### 4.7 Risers, impacts, reverb, master
 
-### 4.7 Risers, impacts, reverb, bus
+- Riser: white noise -> bandpass sweeping 300 Hz -> 8 kHz exponentially over 2 bars, gain 0 -> 0.6. Drop impact: kick + 50 ms noise + sub sine pitch sweep.
+- Reverb: one shared `ConvolverNode` with a 1.2-2.5 s stereo noise IR, decay `(1-i/N)^3`, wet 0.2-0.3. Cheaper alternative: feedback `DelayNode` (0.23 s, feedback 0.35, lowpass in loop).
+- Master: `DynamicsCompressorNode` threshold -12 dB, ratio 4, attack 0.003, release 0.25; then limiter (threshold -1, ratio 20). Master gain under 0.8.
 
-- **Riser**: white noise -> bandpass with `frequency` ramped exponentially from 300 Hz to 8 kHz over 2 bars, gain ramped 0 -> 0.6. Impact at drop: kick + 50 ms noise burst + downward pitch sweep on sub sine.
-- **Reverb via generated impulse** (send bus): 2.5 s stereo noise with exponential decay `(1-i/N)^3`, into `ConvolverNode`, wet 0.2-0.3. Convolution is expensive on mobile; use one shared convolver with a short 1.2 s IR, or a feedback delay (`DelayNode` 0.23 s with feedback 0.35 and lowpass in loop) for cheaper reverb.
-- **Master chain**: `DynamicsCompressorNode` threshold -12 dB, ratio 4, attack 0.003, release 0.25; then a second compressor as a limiter (threshold -1, ratio 20, knee 0). Keep master gain below 0.8 to avoid clipping on mobile.
-
-### 4.8 Pre-rendering and cost
+### 4.8 Pre-render, cost, structure
 
 ```ts
 async function renderSong(seconds: number): Promise<AudioBuffer> {
-  const sr = 44100;
-  const off = new OfflineAudioContext(2, Math.ceil(seconds * sr), sr);
-  scheduleWholeSong(off, chart);     // same beat chart as level
+  const off = new OfflineAudioContext(2, Math.ceil(seconds * 44100), 44100);
+  scheduleWholeSong(off, chart);    // same beat chart the level reads
   return off.startRendering();
 }
 ```
 
-- Size: 90 s stereo at 44.1 kHz float32 = 90 * 44100 * 2 * 4 = **31.8 MB** in memory. Acceptable on modern phones; consider 22.05 kHz for mono ambience.
-- Render stems in parallel offline contexts if needed, then mix once. Stems let you mute sections for the break without re-rendering.
-- Voice count on phones: keep concurrent oscillators/noise sources under about 32 during live play (no live synthesis if pre-rendered).
-- Reuse one noise buffer and one convolver across all sounds.
-- Pre-render time on mobile for 90 s can take seconds; render on the title screen with a progress bar, and cache the `AudioBuffer` on the page (not in localStorage).
-
-### 4.9 Keys, progressions, structure
-
-Scales: A minor (natural), A Dorian for synthwave, A Phrygian for dark techno and hardstyle-lite.
-Progressions (**knowledge**): Am - F - C - G (synthwave); Dm - Bb - F - C (warm); Am - G - F - E (dark drive, E major as V); Em - C - G - D (hardstyle lift).
-
-Tempo and length:
-- 128 BPM, 32 bars = 60 s (intro 4 / build 4 / drop 8 / break 4 / drop2 8 / outro 4). One bar = 1.875 s.
-- 140 BPM, 48 bars = 82 s (intro 8 / build 8 / drop 12 / break 8 / drop2 8 / outro 4).
-- Hardstyle-lite 150 BPM; DnB-lite 170-174 is outside the 120-160 range you asked for, so only use it if you relax the spec.
-
-Chart and music from one source: every beat, drum hit, and obstacle is an entry `{beat: int (in 1/16 units), type}`. The song renderer and the obstacle spawner read the same list. Drops land on bar starts; obstacles on the downbeat of the chart. Use integer 1/16 indices so no rounding.
+- 90 s stereo at 44.1 kHz float32 = 90 * 44100 * 2 * 4 = **31.8 MB**. Render on title screen with a progress bar; cache the `AudioBuffer` in memory only.
+- Stems rendered separately allow muting for breaks without re-rendering.
+- Live play: keep under ~32 concurrent oscillator/noise sources; share one noise buffer and one convolver.
+- Scales: A minor; A Dorian (synthwave); A Phrygian (dark techno, hardstyle-lite).
+- Progressions **(knowledge)**: Am-F-C-G (synthwave); Dm-Bb-F-C (warm); Am-G-F-E (drive); Em-C-G-D (lift).
+- Tempo and length: 128 BPM x 32 bars = 60 s (intro 4 / build 4 / drop 8 / break 4 / drop2 8 / outro 4). 140 BPM x 48 bars = 82 s. DnB-lite (170+) is outside the 120-160 spec.
+- Drops land on bar starts; obstacles sit on chart beats. Song renderer and spawner read the same list.
 
 ---
 
 ## 5. Playtest bots
 
-### 5.1 Human timing model
+### 5.1 Human timing
 
-- **Reactive** (visual RT): median ~220 ms, distribution is ex-Gaussian (right tail). Use mu ~230 ms, tau ~30 ms for a young adult, shift up by about 0.5 ms per year over 30 (age effect from Woods et al.). [S16]
-- **Anticipatory** (rhythmic tap onto a predictable beat): mean asynchrony is negative (taps precede the beat) and SD is the stability index. Skilled tappers show small SD; the SD increases with less skill, and mean and SD are correlated across datasets. [S24][S25]
-- Numbers from the brief (skilled SD ~20-40 ms, casual SD ~50-80 ms) are consistent with the review evidence but I did not find a single paper with those exact tiers. **Treat as hypotheses; calibrate against your own playtests.**
+- **Reactive** (unpredictable obstacle): RT ex-Gaussian, median ~220 ms, long right tail. Age shifts RT about 0.55 ms/year [S15].
+- **Anticipatory** (rhythmic tap onto predictable beat): mean asynchrony is negative (taps precede the beat); SD is the stability index. Lower skill means larger SD, and less negative mean tends to go with lower SD [S23][S24].
+- The brief's tier numbers (skilled SD 20-40 ms, casual 50-80 ms) fit the review evidence, but I found no single paper with those exact tiers. **Hypotheses; calibrate with your own playtests.**
 
-### 5.2 Skill tiers (starting values, knowledge, to tune)
+### 5.2 Tiers (starting values, knowledge)
 
 ```ts
-// asynchrony (ms) ~ Normal(mu, sigma) for predictable beats
-// lapse = chance of a miss (missed input) per note
-// rtMs  = reaction-based (unpredictable) obstacle response median
+// asynchrony ~ Normal(mu, sigma) ms; lapse = missed input chance per note; rtMs = reactive median
 const TIERS = {
   expert:  { mu: -12, sigma: 12, lapse: 0.005, rtMs: 205 },
   skilled: { mu: -20, sigma: 24, lapse: 0.02,  rtMs: 220 },
@@ -353,70 +275,63 @@ const TIERS = {
   novice:  { mu: -35, sigma: 75, lapse: 0.15,  rtMs: 280 },
 } as const;
 ```
-
-Use a seeded PRNG (e.g. mulberry32) so runs replay exactly. Box-Muller for Normal samples.
+Seeded PRNG (mulberry32) plus Box-Muller, so runs replay exactly.
 
 ### 5.3 Learning across attempts
 
-Players memorise spots they failed before. Model per-obstacle failure count `k`:
-
 ```ts
-const learn = 1 - Math.pow(0.7, k);          // 0 -> 1 over repeated failures
-const cap = 0.8;                             // never fully perfect
-const L = Math.min(learn, cap);
+const L = Math.min(1 - Math.pow(0.7, k), 0.8);   // k = prior failures at this obstacle
 sigmaEff = sigma * (1 - 0.5 * L);
 lapseEff = lapse * (1 - 0.8 * L);
-muEff    = mu * (1 + 0.3 * L);               // anticipate earlier when memorised
+muEff    = mu * (1 + 0.3 * L);                   // anticipates earlier when memorised
 ```
+**(knowledge)** Tune so a casual bot's fail rate at a spot roughly halves after 3-5 failures.
 
-Knowledge-based constants; tune so that a casual bot's fail rate at a spot drops about by half after 3-5 failures, which is plausible for a rhythm game.
+### 5.4 Running bots
 
-### 5.4 Running bots on the deterministic sim
-
-- Bot outputs a list of tap step indices. Run `step(n)` offline without rendering; this is fast (no audio, no frames).
-- Each run: `attemptsToClear` (repeat until finish, counting checkpoint retries), `deathStep`, `deathObstacleId`.
-- Estimate attempts-to-clear by running N = 1000 per tier with a fresh learning state per run (and also a carry-over state across a session).
-- **Death heatmap**: count deaths per obstacle id per tier. Normalise by attempts that reached that obstacle, so the survival curve per obstacle is the metric.
-- **Difficulty spike flag**: obstacle where skilled pass rate < 50% while expert pass rate > 95% and neighbours (+/- 2) of skilled pass rate > 80%. This is where to add telegraphing or reduce density.
-- Sanity check bots against 5-10 real playtests per tier; compare death heatmap shape and attempts-to-clear before trusting them for tuning.
+- Bot emits tap step indices; run `step(n)` headless (no audio, no rendering), which is fast.
+- Per run record: attempts to clear (including checkpoint retries), death step, death obstacle id.
+- N = 1000 runs per tier for attempts-to-clear. Carry learning state across attempts for a session-level metric.
+- **Death heatmap**: deaths per obstacle / attempts that reached it, per tier. Survival curve per obstacle is the metric.
+- **Spike flag**: skilled pass rate < 50% while expert > 95% and skilled neighbours (+/-2 obstacles) > 80%. Add telegraphing or reduce density there.
+- Validate: compare bot death-heatmap shape and attempts-to-clear to 5-10 real playtests per tier before using bots for tuning.
 
 ---
 
-## 6. Open items and risks
+## 6. Open items
 
-- Verify `getOutputTimestamp` and `outputLatency` on real iOS, Android, Bluetooth before locking defaults.
-- Confirm the web.dev article's exact code if it becomes reachable (currently blocked).
-- Decide: one-tap per jump or hold? It changes the judgement rule in section 3.
-- Decide BPM range (spec says 120-160; DnB-lite falls outside).
+- Verify `getOutputTimestamp` / `outputLatency` on real iOS, Android and Bluetooth before locking defaults.
+- Re-fetch web.dev "A tale of two clocks" once the host is allowed, to confirm exact code.
+- Decide one-tap-per-jump vs hold. It changes section 3.
+- Spec says 120-160 BPM; DnB-lite falls outside.
 
 ---
 
 ## Sources
 
-- [S1] web.dev, "A tale of two clocks" (Chris Wilson), https://web.dev/articles/audio-scheduling (search snippet only; page not fetched)
-- [S2] IRCAM, "Timing and scheduling", https://ircam-ismm.github.io/webaudio-tutorials/scheduling/timing-and-scheduling.html
-- [S3] MDN, AudioContext outputLatency / baseLatency, https://developer.mozilla.org/docs/Web/API/AudioContext/outputLatency and https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/baseLatency
-- [S4] web.dev, "Synchronize audio and video playback on the web", https://web.dev/articles/audio-output-latency
+- [S1] web.dev, "A tale of two clocks" (C. Wilson), https://web.dev/articles/audio-scheduling (snippet only)
+- [S2] IRCAM, Web Audio timing and scheduling, https://ircam-ismm.github.io/webaudio-tutorials/scheduling/timing-and-scheduling.html
+- [S3] MDN, AudioContext outputLatency, https://developer.mozilla.org/docs/Web/API/AudioContext/outputLatency ; baseLatency, https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/baseLatency
+- [S4] web.dev, Synchronize audio and video playback, https://web.dev/articles/audio-output-latency
 - [S5] MDN, AudioContext getOutputTimestamp, https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/getOutputTimestamp
-- [S6] Apple Developer Forums, Web Audio getOutputTimestamp, https://developer.apple.com/forums/thread/696356
-- [S7] WebKit bug 263627, iOS AudioContext not resumed on foreground, https://bugs.webkit.org/show_bug.cgi?id=263627 ; WebKit bug 240646, https://bugs.webkit.org/show_bug.cgi?id=240646
+- [S6] Apple Developer Forums, getOutputTimestamp, https://developer.apple.com/forums/thread/696356
+- [S7] WebKit bugs 263627, https://bugs.webkit.org/show_bug.cgi?id=263627 ; 240646, https://bugs.webkit.org/show_bug.cgi?id=240646
 - [S8] WebKit bug 291892, https://bugs.webkit.org/show_bug.cgi?id=291892
-- [S9] Apple Developer Forums, Web Audio do not play after user interaction, https://developer.apple.com/forums/thread/23499
-- [S10] RTINGS, latency methodology, https://www.rtings.com/headphones/learn/research/latency ; changelog 1.6, https://rtings.com/headphones/tests/changelogs/1-6
-- [S11] keyboardTester.click, Bluetooth latency (cites SoundGuys averages), https://dev.to/keyboard-testerclick/your-bluetooth-headphones-are-300-ms-late-measure-it-in-one-browser-tab-2idp
+- [S9] Apple Developer Forums, Web Audio after user interaction, https://developer.apple.com/forums/thread/23499
+- [S10] RTINGS, latency research, https://www.rtings.com/headphones/learn/research/latency ; changelog 1.6, https://rtings.com/headphones/tests/changelogs/1-6
+- [S11] keyboardTester.click, Bluetooth latency, https://dev.to/keyboard-testerclick/your-bluetooth-headphones-are-300-ms-late-measure-it-in-one-browser-tab-2idp
 - [S12] SoundGuys, Android Bluetooth latency, https://soundguys.com/android-bluetooth-latency-22732
-- [S13] Android Authority, smartphone Bluetooth latency, https://androidauthority.com/smartphone-bluetooth-latency-973198/
-- [S14] PhoneArena, AirPods Pro reduced latency, https://www.phonearena.com/news/AirPods-Pro-reduced-latency_id121271
-- [S15] Woods et al. 2015 (simple RT, Frontiers in Human Neuroscience), https://www.frontiersin.org/journals/human-neuroscience/articles/10.3389/fnhum.2015.00131/full
-- [S16] Simple reaction time review, PMC, https://pmc.ncbi.nlm.nih.gov/articles/PMC4374455
+- [S13] Android Authority, phone Bluetooth latency, https://androidauthority.com/smartphone-bluetooth-latency-973198/
+- [S14] PhoneArena, AirPods latency, https://www.phonearena.com/news/AirPods-Pro-reduced-latency_id121271
+- [S15] Woods et al. 2015, simple RT, https://www.frontiersin.org/journals/human-neuroscience/articles/10.3389/fnhum.2015.00131/full
+- [S16] Simple RT review, PMC, https://pmc.ncbi.nlm.nih.gov/articles/PMC4374455
 - [S17] W3C Event Timing API, https://www.w3.org/TR/event-timing/ ; MDN PerformanceEventTiming, https://developer.mozilla.org/en-US/docs/Web/API/PerformanceEventTiming
-- [S18] Chrome, high-resolution event timestamps, https://developer.chrome.com/blog/high-res-timestamps?hl=ru
+- [S18] Chrome, high-resolution timestamps, https://developer.chrome.com/blog/high-res-timestamps?hl=ru
 - [S19] osu! wiki, osu!mania judgement, https://old.ppy.sh/wiki/Gameplay/Judgement/osu%21mania
-- [S20] fluXis gameplay scoring, https://mintlify.wiki/InventiveRhythm/fluXis/gameplay/scoring
-- [S21] DEV, building fair rhythm game judgement windows, https://dev.to/skywalker_2de7de5f97df567/building-fair-rhythm-game-judgement-windows-in-javascript-1og9
-- [S22] Griff's rhythm-game guide (search result), https://seanking11.github.io/gamebootcamp/modules/32-rhythm-game
-- [S23] Rift of the NecroDancer, Steam discussion on timing, https://steamcommunity.com/app/2073250/discussions/0/600770015625551529
-- [S24] Tapping variability review, Psychonomic Bulletin & Review, https://link.springer.com/article/10.3758/s13423-012-0371-2
-- [S25] Negative mean asynchrony and SD of tapping, PMC, https://pmc.ncbi.nlm.nih.gov/articles/PMC6882783
+- [S20] fluXis scoring, https://mintlify.wiki/InventiveRhythm/fluXis/gameplay/scoring
+- [S21] DEV, fair judgement windows in JavaScript, https://dev.to/skywalker_2de7de5f97df567/building-fair-rhythm-game-judgement-windows-in-javascript-1og9
+- [S22] Griff-style rhythm-game guide, https://seanking11.github.io/gamebootcamp/modules/32-rhythm-game
+- [S23] Tapping variability review, Psychonomic Bulletin & Review, https://link.springer.com/article/10.3758/s13423-012-0371-2
+- [S24] Negative mean asynchrony and SD, PMC, https://pmc.ncbi.nlm.nih.gov/articles/PMC6882783
 
-Citation note: [S22] and [S21] are search-result pages, not the primary rhythm-game source; verify before quoting numbers externally.
+Note: [S19]-[S22] are search-result pages, not primary sources; verify before quoting externally.
