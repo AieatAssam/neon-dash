@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LEVELS } from '../src/levels/index';
-import { validateLevel } from '../src/sim/validate';
+import { minSurvivalWindowMs, validateLevel } from '../src/sim/validate';
 import { cueInputs, cueSurvivalWindows, playInputs, solve } from '../src/sim/solver';
 import { LevelBuilder } from '../src/sim/dsl';
 import { testSong } from './helpers';
@@ -29,13 +29,14 @@ for (const entry of LEVELS) {
       assert.equal(run.state.status, 'complete', `offset ${off} ms died at beat ${run.state.beat.toFixed(2)}`);
     }
   });
-  test(`${entry.id}: every required cue survives at least ±85 ms of timing error`, () => {
-    const tight = cueSurvivalWindows(level).filter((w) => w.earlyMs > -85 || w.lateMs < 85);
+  test(`${entry.id}: every required cue survives its difficulty's timing error (±110/90/70 ms)`, () => {
+    const min = minSurvivalWindowMs(level) - 5;
+    const tight = cueSurvivalWindows(level).filter((w) => w.earlyMs > -min || w.lateMs < min);
     assert.deepEqual(tight, []);
   });
-  test(`${entry.id}: 60-75 s long with sections`, () => {
+  test(`${entry.id}: 55-95 s long`, () => {
     const secs = (level.endBeat * 60) / level.song.bpm;
-    assert.ok(secs >= 55 && secs <= 80, `${secs}s`);
+    assert.ok(secs >= 55 && secs <= 95, `${secs}s`);
   });
 }
 

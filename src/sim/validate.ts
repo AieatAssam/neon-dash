@@ -13,6 +13,16 @@ const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 /** Survival windows narrower than this (ms, either side) are flagged as unfair. */
 export const MIN_SURVIVAL_WINDOW_MS = 90;
 
+/**
+ * Fairness target per level difficulty (stars): ±110 ms for 1 star, ±90 ms up
+ * to 3 stars, ±70 ms for the hardest levels.
+ */
+export function minSurvivalWindowMs(level: Pick<Level, 'difficulty'>): number {
+  if (level.difficulty <= 1) return 110;
+  if (level.difficulty <= 3) return MIN_SURVIVAL_WINDOW_MS;
+  return 70;
+}
+
 export function validateLevel(level: Level, opts: { playtest?: boolean } = {}): ValidationReport {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -95,9 +105,10 @@ export function validateLevel(level: Level, opts: { playtest?: boolean } = {}): 
       if (c.miss || c.off) errors.push(`cue bot got ${c.miss} misses and ${c.off} off-beat inputs (cues unreachable?)`);
       if (c.great || c.ok) warnings.push(`cue bot got ${c.great} great / ${c.ok} ok (should be all perfect)`);
       if (st.shards !== 0) warnings.push('cue bot collects shards on the main line: hide them off-path');
+      const minWin = minSurvivalWindowMs(level);
       for (const w of cueSurvivalWindows(level)) {
-        if (-w.earlyMs < MIN_SURVIVAL_WINDOW_MS || w.lateMs < MIN_SURVIVAL_WINDOW_MS) {
-          warnings.push(`cue at beat ${w.beat}: survival window ${w.earlyMs}/+${w.lateMs} ms is tighter than ±${MIN_SURVIVAL_WINDOW_MS} ms`);
+        if (-w.earlyMs < minWin || w.lateMs < minWin) {
+          warnings.push(`cue at beat ${w.beat}: survival window ${w.earlyMs}/+${w.lateMs} ms is tighter than ±${minWin} ms`);
         }
       }
     }

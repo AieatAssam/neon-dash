@@ -41,7 +41,7 @@ export interface LevelMeta {
 }
 
 /** What a ground jump clears, placed under the apex (cue beat + 0.5). */
-export type JumpOver = 'none' | 'spike' | 'spike2' | 'spike3' | 'halfspike' | 'saw' | 'pit' | 'block' | 'step';
+export type JumpOver = 'none' | 'spike' | 'spike2' | 'spike3' | 'halfspike' | 'saw' | 'pit' | 'gap' | 'block' | 'step';
 
 interface Ctx { tl: Timeline; x: (beat: number) => number }
 
@@ -183,6 +183,52 @@ export class LevelBuilder {
           out.push({ kind: 'spike', beat: a + 0.75, x: xx, y: opp === 'floor' ? 0 : ceil, dir: opp === 'floor' ? 1 : -1, scale: 1 });
         }
       });
+    }
+    return this;
+  }
+
+  /**
+   * Spikes fitted to a traced path: every `every` beats from `from` to `to`,
+   * a floor spike where the path stays at least `clear` tiles (player centre)
+   * above the floor, and a ceiling spike where it stays `clear` below the
+   * ceiling, over the window [b - slack, b + slack] (slack = timing
+   * forgiveness in beats). Use it to arm Jet/Zig/Flip lanes so the floor and
+   * ceiling are lethal only where the on-beat line never goes.
+   */
+  hazardLane(from: number, to: number, tr: Trace, o: { ceil: number; floor?: number; every?: number; slack?: number; clear?: number; sides?: 'both' | 'floor' | 'ceil'; scale?: number }): this {
+    const every = o.every ?? 0.25;
+    const slack = o.slack ?? 0.25;
+    const clear = o.clear ?? 1.35;
+    const floor = o.floor ?? 0;
+    const sides = o.sides ?? 'both';
+    for (let b = from; b < to + 1e-9; b += every) {
+      const { lo, hi } = tr.range(b - slack, b + slack);
+      if (!Number.isFinite(lo)) continue;
+      if (sides !== 'ceil' && lo - floor >= clear) this.at(b).spike({ y: floor, scale: o.scale });
+      if (sides !== 'floor' && o.ceil - hi >= clear) this.at(b).spike({ y: o.ceil, dir: -1, scale: o.scale });
+    }
+    return this;
+  }
+
+  /**
+   * Beat gates fitted to a traced path: at each beat in `beats`, a thin wall
+   * from the floor and from the ceiling with an opening of `gap` tiles around
+   * where the on-beat path is during [b - slack, b + slack]. Flying through a
+   * gate on the beat is the Jet/Zig equivalent of a jump.
+   */
+  gates(beats: number[], tr: Trace, o: { ceil: number; floor?: number; gap?: number; slack?: number; w?: number; style?: 'solid' | 'glass' }): this {
+    const gap = o.gap ?? 2.6;
+    const slack = o.slack ?? 0.2;
+    const w = o.w ?? 0.6;
+    const floor = o.floor ?? 0;
+    for (const b of beats) {
+      const { lo, hi } = tr.range(b - slack, b + slack);
+      if (!Number.isFinite(lo)) continue;
+      const bottomTop = lo - gap / 2;
+      const topBottom = hi + gap / 2;
+      if (bottomTop > floor + 0.3) this.at(b).block({ dx: -w / 2, w, y: floor, h: bottomTop - floor, style: o.style });
+      if (topBottom < o.ceil - 0.3) this.at(b).block({ dx: -w / 2, w, y: topBottom, h: o.ceil - topBottom, style: o.style });
+      this.at(b).deco('gate', { y: (lo + hi) / 2 });
     }
     return this;
   }
@@ -392,6 +438,12 @@ export class At {
         const c = x(apex), half = 0.32 * (x(this.beat + 1) - x(this.beat));
         return { kind: 'pit', beat: apex, x: c - half, w: 2 * half } satisfies Dist<PitObj>;
       }); break;
+      // a wider pit centred under the apex, `len` beats wide (default 0.7): a precision jump
+      case 'gap': this.add(({ x }) => {
+        const len = o.len ?? 0.7;
+        const x0 = x(apex - len / 2), x1 = x(apex + len / 2);
+        return { kind: 'pit', beat: apex - len / 2, x: x0, w: x1 - x0 } satisfies Dist<PitObj>;
+      }); break;
       // jump up onto a block that starts under the apex; it lasts `len` beats (default 1.5)
       case 'block': L.at(apex).platform(apex + (o.len ?? 1.5), { y: inv ? y - h : y, h }); break;
       // a longer raised step (default 3 beats)
@@ -401,8 +453,8 @@ export class At {
   }
 
   /** Mid-air ring centred on this beat at height y. Press on this beat. */
-  ring(kind: RingKind = 'jump', o: { y?: number; hint?: boolean; dx?: number } = {}): this {
-    this.cue('press', 'ring', { hint: o.hint });
+  ring(kind: RingKind = 'jump', o: { y?: number; hint?: boolean; dx?: number; secret?: boolean; optional?: boolean } = {}): this {
+    this.cue('press', 'ring', { hint: o.hint, secret: o.secret, optional: o.optional });
     return this.add(({ x }) => ({ kind: 'ring', beat: this.beat, ring: kind, x: x(this.beat) + (o.dx ?? 0), y: o.y ?? 2.5 }) satisfies Dist<RingObj>);
   }
 

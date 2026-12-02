@@ -1,16 +1,45 @@
 import type { Level } from '../sim/level';
+import { buildFirstSpark } from './level-00-first-spark';
 import { buildVoltageAlley } from './level-01-voltage-alley';
+import { buildChromeHeartbeat } from './level-02-chrome-heartbeat';
 
 export interface LevelEntry {
   id: string;
   name: string;
   /** Build lazily: compiling a level is cheap but not free. */
   build: () => Level;
+  /** Difficulty in stars, 1 (easy) .. 5 (insane). */
+  difficulty?: number;
+  /** Menu label for the difficulty. */
+  difficultyLabel?: string;
+  bpm?: number;
+  /** Song chart id (src/songs). */
+  songId?: string;
+  /** Visual theme id (renderers/UI); equals the level id. */
+  themeId?: string;
+  /** One-line menu tagline. */
+  tagline?: string;
+  /** Play modes used, in order of appearance. */
+  modes?: string[];
 }
 
-/** Ordered level list (menu order). */
+/** Ordered level list (menu order, rising difficulty). */
 export const LEVELS: LevelEntry[] = [
-  { id: 'voltage-alley', name: 'VOLTAGE ALLEY', build: buildVoltageAlley },
+  {
+    id: 'first-spark', name: 'FIRST SPARK', build: buildFirstSpark,
+    difficulty: 1, difficultyLabel: 'EASY', bpm: 118, songId: 'first-spark', themeId: 'first-spark',
+    tagline: 'Jump on the beat. Climb the ring ladder.', modes: ['runner', 'jet'],
+  },
+  {
+    id: 'chrome-heartbeat', name: 'CHROME HEARTBEAT', build: buildChromeHeartbeat,
+    difficulty: 2, difficultyLabel: 'NORMAL', bpm: 128, songId: 'chrome-heartbeat', themeId: 'chrome-heartbeat',
+    tagline: 'Hop the void to a lub-dub pulse.', modes: ['runner', 'flip', 'hop'],
+  },
+  {
+    id: 'voltage-alley', name: 'VOLTAGE ALLEY', build: buildVoltageAlley,
+    difficulty: 3, difficultyLabel: 'HARD', bpm: 136, songId: 'voltage-alley', themeId: 'voltage-alley',
+    tagline: 'Fly the wire, flip the alley, zig at full voltage.', modes: ['runner', 'jet', 'flip', 'zig'],
+  },
 ];
 
 const cache = new Map<string, Level>();
