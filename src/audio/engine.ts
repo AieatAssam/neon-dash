@@ -15,7 +15,7 @@
 import type { SongChart } from '../sim/song';
 import { chartDurationSec } from '../sim/song';
 import { buildSfx, SfxDirector } from './sfx';
-import { synthFor } from './tracks/index';
+import { renderStemPCM, synthFor } from './tracks/index';
 import type { SfxName, SfxOptions, StemId } from './types';
 
 interface Rendered { stems: Map<StemId, AudioBuffer>; duration: number }
@@ -110,7 +110,7 @@ export class AudioEngine {
       const length = Math.ceil(duration * spec.sampleRate);
       if (synth.renderPCM) {
         if (!this.ctx) continue;
-        const data = synth.renderPCM(chart, spec, length);
+        const data = await renderStemPCM(synth, chart, spec, length);
         const buf = this.ctx.createBuffer(spec.channels, length, spec.sampleRate);
         for (let c = 0; c < spec.channels; c++) buf.copyToChannel(data[Math.min(c, data.length - 1)] as Float32Array<ArrayBuffer>, c);
         stems.set(spec.id, buf);

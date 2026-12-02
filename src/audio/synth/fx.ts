@@ -155,28 +155,34 @@ export function compress(L: Float32Array, R: Float32Array, sr: number, thresh: n
 }
 
 /**
- * Look-ahead brickwall limiter: the gain is the running minimum of
- * ceiling/|x| over the look-ahead window, smoothed by a moving average of the
- * same length (so it is always <= the needed gain at the peak), then released
- * slowly. Output peaks never exceed `ceiling`. circular = treat as a loop.
+ * Look-ahead brickwall limiter, computed on 16-sample blocks for speed:
+ * need[b] = ceiling / block peak; the gain is the running minimum of need
+ * over the look-ahead (+1 block), released slowly, then averaged backwards
+ * over the look-ahead. Every block value that touches block b is <= need[b],
+ * and per-sample gain interpolates between two such values, so peaks never
+ * exceed `ceiling` (a final clamp catches float rounding). circular = loop.
  */
 export function limit(L: Float32Array, R: Float32Array, sr: number, ceiling: number, lookSec = 0.003, releaseSec = 0.08, circular = false): void {
   const n = L.length;
-  const W = Math.max(2, Math.round(lookSec * sr));
-  // need[] holds ceiling/|x| for n + W samples (wrapped for loops, 1 past the end otherwise)
-  const m = n + W;
+  const B = 16;
+  const nb = Math.ceil(n / B);
+  const Wb = Math.max(2, Math.ceil((lookSec * sr) / B)) + 1;
+  const m = nb + Wb + 1;
   const need = new Float32Array(m);
-  for (let i = 0; i < m; i++) {
-    const j = i < n ? i : circular ? i - n : -1;
-    if (j < 0) {
-      need[i] = 1;
-      continue;
+  for (let b = 0; b < nb; b++) {
+    let p = 0;
+    const e = Math.min(n, (b + 1) * B);
+    for (let i = b * B; i < e; i++) {
+      const a = L[i] < 0 ? -L[i] : L[i];
+      const c = R[i] < 0 ? -R[i] : R[i];
+      if (a > p) p = a;
+      if (c > p) p = c;
     }
-    const p = Math.max(Math.abs(L[j]), Math.abs(R[j]));
-    need[i] = p > ceiling ? ceiling / p : 1;
+    need[b] = p > ceiling ? ceiling / p : 1;
   }
-  // forward running min over [i, i+W) with a monotonic deque
-  const minF = new Float32Array(n);
+  for (let b = nb; b < m; b++) need[b] = circular ? need[b - nb] : 1;
+  // forward running min over [b, b + Wb) (monotonic deque)
+  const minF = new Float32Array(nb + 1);
   const dq = new Int32Array(m);
   let h = 0;
   let t = 0;
@@ -184,45 +190,52 @@ export function limit(L: Float32Array, R: Float32Array, sr: number, ceiling: num
     const v = need[j];
     while (t > h && need[dq[t - 1]] >= v) t--;
     dq[t++] = j;
-    const i = j - W + 1;
-    if (i >= 0 && i < n) {
+    const i = j - Wb + 1;
+    if (i >= 0 && i <= nb) {
       while (dq[h] < i) h++;
       minF[i] = need[dq[h]];
     }
   }
-  // release smoothing (instant attack is fine: minF already looks ahead).
-  // rel[i] <= minF[i] always.
-  const aR = Math.exp(-1 / (releaseSec * sr));
+  // release (instant attack: minF already looks ahead). rel[b] <= minF[b].
+  const aR = Math.exp(-B / (releaseSec * sr));
   let g = 1;
   if (circular) {
-    for (let i = 0; i < n; i++) {
-      const v = minF[i];
+    for (let b = 0; b < nb; b++) {
+      const v = minF[b];
       g = v < g ? v : v + (g - v) * aR;
     }
   }
-  const rel = need; // reuse: rel occupies [W, W+n), the W slots before hold the history
-  for (let i = 0; i < n; i++) {
-    const v = minF[i];
+  // rel[Wb + b] = block b; the Wb slots before hold history
+  const rel = new Float32Array(Wb + nb + 1);
+  for (let b = 0; b <= nb; b++) {
+    const v = minF[b];
     g = v < g ? v : v + (g - v) * aR;
-    rel[W + i] = g;
+    rel[Wb + b] = g;
   }
-  // history before sample 0: the loop's tail (circular) or unity gain
-  for (let k = 0; k < W; k++) rel[k] = circular ? rel[n + k] : 1;
-  // backward moving average over [i-W+1, i]: every rel[j] in that window is
-  // <= need[i] (its forward window contains i), so the average is too.
+  for (let k = 0; k < Wb; k++) rel[k] = circular ? rel[nb + k] : 1;
+  // backward average over Wb blocks -> gb[b] for b = 0..nb
+  const gb = new Float32Array(nb + 1);
   let sum = 0;
-  for (let k = 1; k <= W; k++) sum += rel[k];
-  for (let i = 0; i < n; i++) {
-    const gg = sum / W;
-    L[i] *= gg;
-    R[i] *= gg;
-    if (i + 1 < n) sum += rel[W + i + 1] - rel[i + 1];
+  for (let k = 1; k <= Wb; k++) sum += rel[k];
+  for (let b = 0; b <= nb; b++) {
+    gb[b] = sum / Wb;
+    if (b < nb) sum += rel[Wb + b + 1] - rel[b + 1];
   }
-  // safety: exact ceiling (catches float rounding)
-  for (let i = 0; i < n; i++) {
-    if (L[i] > ceiling) L[i] = ceiling;
-    else if (L[i] < -ceiling) L[i] = -ceiling;
-    if (R[i] > ceiling) R[i] = ceiling;
-    else if (R[i] < -ceiling) R[i] = -ceiling;
+  for (let b = 0; b < nb; b++) {
+    const g0 = gb[b];
+    const dg = (gb[b + 1] - g0) / B;
+    const e = Math.min(n, (b + 1) * B);
+    let gg = g0;
+    for (let i = b * B; i < e; i++) {
+      let l = L[i] * gg;
+      let r = R[i] * gg;
+      if (l > ceiling) l = ceiling;
+      else if (l < -ceiling) l = -ceiling;
+      if (r > ceiling) r = ceiling;
+      else if (r < -ceiling) r = -ceiling;
+      L[i] = l;
+      R[i] = r;
+      gg += dg;
+    }
   }
 }

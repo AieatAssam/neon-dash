@@ -667,13 +667,13 @@ function finish(s: Song, out: Float32Array[], length: number, loopN: number, cei
   sectionFader(s, L, R, n);
   limit(L, R, sr, ceiling, 0.0015, 0.08, loopN > 0);
   // write output (loops repeat to fill the requested length)
+  if (loopN === 0 && channels === 2 && mx.dryL.length === length) return [mx.dryL, mx.dryR];
   for (let c = 0; c < channels; c++) {
-    const o = out[c];
-    for (let i = 0; i < length; i++) {
-      const j = loopN > 0 ? i % loopN : i;
-      if (j >= n) break;
-      o[i] = channels === 1 ? (L[j] + R[j]) * 0.5 : c === 0 ? L[j] : R[j];
-    }
+    const o = out[c] ?? (out[c] = new Float32Array(length));
+    const src = channels === 2 ? (c === 0 ? L : R) : null;
+    if (!src) for (let j = 0; j < n; j++) L[j] = (L[j] + R[j]) * 0.5;
+    const from = src ?? L;
+    for (let i = 0; i < length; i += n) o.set(from.subarray(0, Math.min(n, length - i)), i);
   }
   return out;
 }
@@ -697,8 +697,7 @@ export function renderMain(chart: SongChart, spec: StemSpec, length: number): Fl
     arp(s, c);
   }
   if (!s.loop) finalHit(s);
-  const out = Array.from({ length: spec.channels }, () => new Float32Array(length));
-  return finish(s, out, length, loopN, MAIN_CEILING, spec.channels, true);
+  return finish(s, [], length, loopN, MAIN_CEILING, spec.channels, true);
 }
 
 /** Hype/overdrive layer: 16th arp, 16th shaker, octave-up hook. Mono. */
@@ -726,8 +725,7 @@ export function renderHype(chart: SongChart, spec: StemSpec, length: number): Fl
     }
     void st;
   }
-  const out = [new Float32Array(length)];
-  return finish(s, out, length, loopN, HYPE_CEILING, 1, false);
+  return finish(s, [], length, loopN, HYPE_CEILING, 1, false);
 }
 
 export const neonSynth: TrackSynth = {
