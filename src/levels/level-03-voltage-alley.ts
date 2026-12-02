@@ -1,5 +1,5 @@
 /**
- * Level 1: VOLTAGE ALLEY (136 BPM, ~72 s).
+ * Level 3: VOLTAGE ALLEY (136 BPM, ~72 s). HARD.
  *
  *  bars  0- 8  INTRO   runner, teaches jump / step / pad / ring by doing
  *  bars  8-12  BUILD   denser runner, first pad+ring combo, staircase

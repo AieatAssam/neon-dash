@@ -220,7 +220,7 @@ Rules the validator enforces (`validateLevel`):
 - The cue bot should collect no shards (a warning only), since shards belong off the main line.
 - Every cue survives at least ±90 ms of timing error (a warning; the test enforces ±85 ms).
 
-Annotated example (from `src/levels/level-01-voltage-alley.ts`):
+Annotated example (from `src/levels/level-03-voltage-alley.ts`):
 
 ```ts
 L.at(24).jump('step', { len: 3 });             // 1-high step from 24.5 to 27.5, cue at 24

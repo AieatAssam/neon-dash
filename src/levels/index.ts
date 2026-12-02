@@ -1,7 +1,8 @@
 import type { Level } from '../sim/level';
-import { buildFirstSpark } from './level-00-first-spark';
-import { buildVoltageAlley } from './level-01-voltage-alley';
+import { buildFirstSpark } from './level-01-first-spark';
+import { buildVoltageAlley } from './level-03-voltage-alley';
 import { buildChromeHeartbeat } from './level-02-chrome-heartbeat';
+import { buildAcidRain } from './level-04-acid-rain';
 
 export interface LevelEntry {
   id: string;
@@ -39,6 +40,11 @@ export const LEVELS: LevelEntry[] = [
     id: 'voltage-alley', name: 'VOLTAGE ALLEY', build: buildVoltageAlley,
     difficulty: 3, difficultyLabel: 'HARD', bpm: 136, songId: 'voltage-alley', themeId: 'voltage-alley',
     tagline: 'Fly the wire, flip the alley, zig at full voltage.', modes: ['runner', 'jet', 'flip', 'zig'],
+  },
+  {
+    id: 'acid-rain', name: 'ACID RAIN', build: buildAcidRain,
+    difficulty: 4, difficultyLabel: 'HARDER', bpm: 144, songId: 'acid-rain', themeId: 'acid-rain',
+    tagline: 'Zig through the drops. Mind the off-beat.', modes: ['runner', 'jet', 'zig'],
   },
 ];
 
