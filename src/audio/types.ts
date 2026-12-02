@@ -38,7 +38,10 @@ export interface TrackSynth {
 export type SfxName =
   | 'perfect' | 'great' | 'ok' | 'miss' | 'off'
   | 'collect' | 'death' | 'pad' | 'ring' | 'portal' | 'checkpoint'
-  | 'combo' | 'overdrive' | 'complete' | 'ui' | 'countdown';
+  | 'combo' | 'overdrive' | 'complete' | 'ui' | 'countdown'
+  // added by the music pass (see docs/DESIGN.md section 8 for when to fire them)
+  | 'jump' | 'land' | 'combo2' | 'combo3' | 'combo4' | 'dash' | 'mode' | 'speed'
+  | 'overdriveOff' | 'respawn' | 'rank' | 'uiBack';
 
 export interface SfxOptions {
   /** Semitone shift. */

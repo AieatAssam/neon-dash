@@ -14,7 +14,7 @@
  */
 import type { SongChart } from '../sim/song';
 import { chartDurationSec } from '../sim/song';
-import { buildSfx } from './sfx';
+import { buildSfx, SfxDirector } from './sfx';
 import { synthFor } from './tracks/index';
 import type { SfxName, SfxOptions, StemId } from './types';
 
@@ -32,6 +32,9 @@ export class AudioEngine {
   private sources: AudioBufferSourceNode[] = [];
   private cache = new Map<string, Promise<Rendered>>();
   private sfx: Map<SfxName, AudioBuffer> | null = null;
+  /** Pitches gameplay SFX onto the chord that is playing (see sfx.ts). */
+  readonly sfxDirector = new SfxDirector();
+  private chart: SongChart | null = null;
   private volume = 0.8;
   private muted = false;
   /** User calibration (ms). Positive = sound reaches the player late (e.g. Bluetooth). */
@@ -128,6 +131,7 @@ export class AudioEngine {
    */
   async play(chart: SongChart, fromSec: number, delaySec = 0.05): Promise<void> {
     this.stopSources();
+    this.chart = chart;
     const ctx = this.ctx;
     const token = ++this.playToken;
     this.pausedAt = fromSec;
@@ -267,7 +271,8 @@ export class AudioEngine {
     if (!ctx || !buf || ctx.state !== 'running' || this.muted) return;
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    if (o.pitch) src.playbackRate.value = Math.pow(2, o.pitch / 12);
+    const pitch = (o.pitch ?? 0) + this.sfxDirector.pitchFor(name, this.playing ? this.chart : null, this.rawSongTimeAt(performance.now()));
+    if (pitch) src.playbackRate.value = Math.pow(2, pitch / 12);
     if (o.gain !== undefined && o.gain !== 1) {
       const g = ctx.createGain();
       g.gain.value = o.gain;

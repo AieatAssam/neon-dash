@@ -293,3 +293,18 @@ export function beatFlux(x: Float32Array, chart: SongChart, sr: number, fromBeat
   }
   return out;
 }
+
+/** 2nd-order (two cascaded one-pole) high-pass, new buffer. */
+export function highpass(x: Float32Array, sr: number, hz: number): Float32Array {
+  const a = Math.exp((-2 * Math.PI * hz) / sr);
+  const y = new Float32Array(x.length);
+  let z1 = 0;
+  let z2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    z1 = x[i] + a * (z1 - x[i]);
+    const h = x[i] - z1;
+    z2 = h + a * (z2 - h);
+    y[i] = h - z2;
+  }
+  return y;
+}

@@ -92,7 +92,7 @@ export const STYLES: Record<string, Style> = {
     chords: 'saw', lead: 'supersaw', breakLead: 'bell', leadOct: 24,
     // Am F C G
     hookA: '4:.75 4:.75 2:.5 0:1 2:1 | 0:.75 0:.75 -2:.5 0:1 2:1 | 4:.75 4:.75 6:.5 4:1 2:1 | 3:.75 1:.75 -1:.5 1:2',
-    hookB: '4:.75 4:.75 2:.5 0:1 2:1 | 0:.75 0:.75 -2:.5 0:1 2:1 | 7:.75 6:.75 4:.5 6:1 4:1 | 3:.75 4:.75 3:.5 1:1 -1:1',
+    hookB: '4:.75 4:.75 2:.5 0:1 2:1 | 0:.75 0:.75 -2:.5 0:1 2:1 | 6:.75 7:.75 6:.5 4:1 2:1 | 3:.75 4:.75 3:.5 1:1 -1:1',
     hats16: true, openHat: true, ride: 'drop2', toms: false, duck: 0.65,
   },
   'acid-rain': {
@@ -100,8 +100,8 @@ export const STYLES: Record<string, Style> = {
     kick: 'rumble', snare: 'clap', bass: 'acid', bassSound: 'saw', bassCutoff: 380, bassLo: 36,
     chords: 'stab', stabRhythm: [3, 11], lead: 'siren', breakLead: 'siren', leadOct: 24,
     // Em Em D F (phrygian), long siren notes over the acid
-    hookA: '7:3 8:1 | 7:2 5:1 3:1 | 6:3 5:1 | 8:2 7:2',
-    hookB: '7:3 8:1 | 10:2 8:1 7:1 | 6:2 8:2 | 8:3 7:1',
+    hookA: '7:3 8:1 | 7:2 4:1 3:1 | 6:3 5:1 | 8:2 7:2',
+    hookB: '7:3 8:1 | 9:2 7:1 8:1 | 6:2 8:2 | 8:3 7:1',
     arp: [0, 7, 12, 7, 0, 7, 12, 13, 0, 7, 12, 7, 0, 12, 10, 7], arpSquare: true, arpInDrop: false,
     hats16: true, openHat: true, ride: 'drop', toms: false, duck: 0.5, revSize: 0.5, revMix: 0.18, dlyMix: 0.3,
     acid: [

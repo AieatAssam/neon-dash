@@ -60,7 +60,7 @@ export const HYPE_CEILING = 0.2;
 type Bus = 'dry' | 'duck';
 
 /** Group gains (mix balance). The whole mix is then normalized so the loudest section hits MIX_RMS before the master bus. */
-const G = { kick: 0.75, bass: 0.6, acid: 0.8, hats: 1.5, chords: 1.35, lead: 1.4 };
+const G = { kick: 0.75, bass: 0.6, acid: 0.8, hats: 2.0, chords: 1.35, lead: 1.4 };
 const MIX_RMS = 0.2;
 
 class Mixer {
@@ -345,7 +345,7 @@ function fill(s: Song, c: BarCtx, big: boolean): void {
 function bassLine(s: Song, c: BarCtx): void {
   const { mx, kit, st, bpb, spb } = s;
   const kind = c.sec.kind;
-  if (kind === 'intro' || kind === 'break') return;
+  if (kind === 'break' || (kind === 'intro' && (st.bass !== 'acid' || c.p < 4))) return;
   if (kind === 'outro' && c.p >= Math.ceil(c.secLen / 2)) return;
   const b0 = c.bar * bpb;
   const m = bassMidi(s, c);
@@ -389,7 +389,7 @@ function acid(s: Song, c: BarCtx): void {
   if (c.intoDrop && c.last) for (let k = 14; k < 16; k++) steps[k] = { note: null, accent: false, slide: false };
   // cutoff "knob": slow sweep across the section, brighter in drops
   const u = (c.p % 8) / 8;
-  const base = kind === 'drop' ? 500 + 900 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * u)) + 200 * c.nth : kind === 'build' ? 300 + 700 * (c.p / c.secLen) : 260;
+  const base = kind === 'drop' ? 700 + 1300 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * u)) + 300 * c.nth : kind === 'build' ? 400 + 1000 * (c.p / c.secLen) : kind === 'intro' ? 200 + 60 * c.p : 350;
   const cut = Math.round(base / 50) * 50;
   const reso = kind === 'drop' ? 7 : 5;
   const root = fold(chart.rootMidi + c.chordSemi, st.bassLo);
@@ -415,10 +415,10 @@ function chords(s: Song, c: BarCtx): void {
   }
   if (kind === 'drop') {
     if (st.chords === 'stab') {
-      const o: ChordOpts = { voices: 7, detune: 0.2, cutoff: 1800, envCut: 4000, envDecay: 0.08, attack: 0.002, release: 0.05, decay: 0.18 };
+      const o: ChordOpts = { voices: 7, detune: 0.2, cutoff: 2600, envCut: 5000, envDecay: 0.08, attack: 0.002, release: 0.05, decay: 0.18 };
       for (const step of st.stabRhythm) mx.stereo(supersaw(kit, [...ms, ms[0] + 12], spb * 0.22, o), b0 + step / 4, 0.42 * G.chords, 'duck', 0.25, 0.3);
     } else if (st.chords === 'saw') {
-      const o: ChordOpts = { voices: 7, detune: 0.18, cutoff: 2600 + 600 * c.nth, envCut: 1500, envDecay: 0.15, attack: 0.004, release: 0.08, decay: 0 };
+      const o: ChordOpts = { voices: 7, detune: 0.18, cutoff: 3800 + 600 * c.nth, envCut: 2500, envDecay: 0.15, attack: 0.004, release: 0.08, decay: 0 };
       // two half-bar hits so the pump re-articulates
       for (const h of [0, 2]) mx.stereo(supersaw(kit, [...ms, ms[0] + 12], spb * 2 - 0.02, o), b0 + h, 0.3 * G.chords, 'duck', 0.25);
     } else {
@@ -438,7 +438,7 @@ function leadNote(s: Song, sound: LeadSound, midi: number, beat: number, len: nu
   const sec = len * spb;
   switch (sound) {
     case 'supersaw': {
-      const o: ChordOpts = { voices: 7, detune: 0.16, cutoff: 3500 * bright + 800, envCut: 2500, envDecay: 0.12, attack: 0.004, release: 0.12, decay: 0 };
+      const o: ChordOpts = { voices: 7, detune: 0.16, cutoff: 4500 * bright + 1200, envCut: 3000, envDecay: 0.12, attack: 0.004, release: 0.12, decay: 0 };
       mx.stereo(supersaw(kit, [midi], sec, o), beat, gain * 0.9, 'duck', rev, dly);
       mx.stereo(supersaw(kit, [midi + 12], sec, { ...o, voices: 3, cutoff: 3000 }), beat, gain * 0.22, 'duck', rev, dly);
       break;
@@ -580,6 +580,31 @@ function applyDuck(s: Song, n: number, loopN: number): void {
   }
 }
 
+/**
+ * Post-compressor section fader (0.72 + 0.28 * energy), ramped over one beat
+ * at section changes, so intros and breaks really sit below the drops even
+ * though the bus compressor evens things out.
+ */
+function sectionFader(s: Song, L: Float32Array, R: Float32Array, n: number): void {
+  const { chart, mx } = s;
+  const lvl = (e: number) => 0.72 + 0.28 * e;
+  const ramp = Math.round(s.spb * mx.sr);
+  for (let k = 0; k < chart.sections.length; k++) {
+    const sec = chart.sections[k];
+    const a = Math.max(0, mx.at(sec.startBar * s.bpb));
+    const b = Math.min(n, k === chart.sections.length - 1 && !s.loop ? n : mx.at(sec.endBar * s.bpb));
+    const g = lvl(sec.energy);
+    const prev = k > 0 ? chart.sections[k - 1] : s.loop ? chart.sections[chart.sections.length - 1] : sec;
+    const g0 = lvl(prev.energy);
+    for (let i = a; i < b; i++) {
+      const u = i - a < ramp ? (i - a) / ramp : 1;
+      const gg = g0 + (g - g0) * u;
+      L[i] *= gg;
+      R[i] *= gg;
+    }
+  }
+}
+
 function newSong(chart: SongChart, sr: number, n: number, sends: boolean): Song {
   const st = styleFor(chart);
   const spb = 60 / chart.bpm;
@@ -639,6 +664,7 @@ function finish(s: Song, out: Float32Array[], length: number, loopN: number, cei
     R[i] *= norm;
   }
   compress(L, R, sr, 0.3, 2.5, 0.01, 0.15, 1.3, loopN > 0 ? Math.max(0, n - sr) : -1);
+  sectionFader(s, L, R, n);
   limit(L, R, sr, ceiling, 0.0015, 0.08, loopN > 0);
   // write output (loops repeat to fill the requested length)
   for (let c = 0; c < channels; c++) {
