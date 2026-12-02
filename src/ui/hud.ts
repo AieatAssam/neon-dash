@@ -42,8 +42,17 @@ export class Hud {
     beatCore: $('beatCore'), count: $('count'), judges: $('judges'),
   };
 
+  private W = innerWidth;
+  private H = innerHeight;
+
   bind(game: Game): void {
     this.game = game;
+    // cache the overlay size (no layout reads in the per-frame path)
+    const size = () => { this.W = this.el.hud.clientWidth || innerWidth; this.H = this.el.hud.clientHeight || innerHeight; };
+    addEventListener('resize', size);
+    this.el.hud.hidden = false;
+    size();
+    this.el.hud.hidden = true;
     for (let i = 0; i < 4; i++) {
       const el = document.createElement('div');
       el.className = 'jg';
@@ -133,8 +142,8 @@ export class Hud {
     const E = this.el;
     if (v.screen === 'play') addPlayTime(v.dt);
     // player anchor for judgement popups (same mapping as the renderers)
-    const W = E.hud.clientWidth || innerWidth;
-    const H = E.hud.clientHeight || innerHeight;
+    const W = this.W;
+    const H = this.H;
     const s = H / v.camera.viewH;
     this.px = Math.max(80, Math.min(W - 80, (v.player.x - v.camera.x) * s + W / 2));
     this.py = H / 2 - (v.player.y + v.player.size * (v.player.gravity === 1 ? 1.9 : -0.9) - v.camera.y) * s;

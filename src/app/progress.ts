@@ -284,16 +284,22 @@ export function dailyToday(): { key: string; best: DailyState['days'][string] | 
 // ------------------------------------------------------------------ live counters
 
 /**
- * Feed sim events (once per frame) to count jumps/overdrives for stats.
- * Saved with the next recordRun().
+ * Feed sim events (once per frame) to count jumps/overdrives and the best
+ * combo live. Saved with the next recordRun(). Returns true on a combo
+ * milestone or overdrive (worth re-checking achievements mid-run).
  */
-export function noteEvents(events: readonly SimEvent[]): void {
-  const t = getProfile().totals;
+export function noteEvents(events: readonly SimEvent[]): boolean {
+  const p = getProfile();
+  const t = p.totals;
+  let milestone = false;
   for (const e of events) {
+    if (e.type === 'judge' && e.combo > p.bestCombo) p.bestCombo = e.combo;
+    else if (e.type === 'combo' || (e.type === 'overdrive' && e.on)) milestone = true;
     if (e.type === 'jump' && e.kind !== 'auto') t.jumps++;
     else if (e.type === 'flip') t.jumps++;
     else if (e.type === 'overdrive' && e.on) t.overdrives++;
   }
+  return milestone;
 }
 
 export function addPlayTime(sec: number): void {

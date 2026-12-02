@@ -230,7 +230,7 @@ export class DomUI implements GameUI {
   }
 
   onEvents(events: readonly SimEvent[]): void {
-    noteEvents(events);
+    if (noteEvents(events)) this.toastAchievements(checkAchievements(levelIds()));
     this.hud.onEvents(events);
   }
 
