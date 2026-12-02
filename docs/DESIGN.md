@@ -408,16 +408,17 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
   `event.timeStamp`. The engine converts them with `songTimeAt`, and they go
   to `run.input()`. Esc or P pauses, R retries, M mutes.
 - The UI implements the `GameUI` interface (`src/ui/types.ts`): `bind`,
-  `showMenu`, `showLoading`, `showPlay`, `showPause`, `showDeath`,
-  `showResults`, `updateHud` (once per frame; diff before touching the DOM)
-  and `onJudge`.
+  `showMenu`, `showLoading`, `showPlay`, `showPause`, `showDeath` (gets the
+  `RecordFlags` too), `showResults`, `updateHud` (once per frame; diff before
+  touching the DOM), `onJudge` and optional `onEvents` (every sim event
+  batch: stats counters, checkpoint flashes). See "UI and meta" below.
 - Bots implement `RuntimeBot { name; update(run, songTime); reset(run) }`
   (`game.ts`). `update` runs every frame before the sim advances and may only
   call `run.input()`. `cueBot(level)` is the reference implementation.
 - Persistence uses `storage.ts` (localStorage, guarded), `settings.ts`
-  (`Settings`: volume, muted, audioOffsetMs, reducedFlash, shake, quality,
-  haptics, showCueMarkers) and `progress.ts` (best score, rank, progress and
-  shards per level).
+  (`Settings` v2: volume (music), sfxVolume, muted, audioOffsetMs,
+  reducedFlash, reducedMotion, shake, quality, haptics, showCueMarkers;
+  validated + migrated by merge) and `progress.ts` (versioned save, below).
 - Harness: `window.__neon` (version 2):
 
 | Member | What it does |
@@ -431,6 +432,55 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
 | `events()` | Returns the event log for the current attempt. |
 | `seek(t)` | Fast-forwards the run, with the bot feeding inputs. |
 
+### UI and meta (`src/ui/**`, `progress.ts`, `cosmetics.ts`)
+
+Screens (DOM over the canvas, `src/ui/dom.ts` routes them): level select
+(`menu.ts`: carousel of level "flyers" with stars, BPM, tagline, section map,
+best %, rank, score, shards, tries; then DAILY REMIX and ENDLESS cards;
+Normal/Practice toggle), HUD (`hud.ts`), inline death flash (no modal; "so
+close" line only at >= 90%), pause (resume counts in 3-2-1 on the song's
+beats: `Game.resume()` restarts the music 3 to 4 beats early and the HUD
+counts while the song is behind the sim), results (`results.ts`: staged
+reveal, any key/tap skips), settings, tap calibration (`calibrate.ts`),
+locker (`locker.ts`, `preview.ts`) and stats + achievements (`stats.ts`).
+Keyboard: arrows move the carousel/focus, Enter/Space activate, Esc goes
+back. Gamepad: d-pad/stick navigate, A activates, B backs out.
+
+- HUD rules: text is written only on change, per-frame writes are
+  transform/opacity only, one-shot pops use WAAPI (no reflow). Judgement
+  popups are drawn by the renderers; the DOM ones are off
+  (`DOM_JUDGEMENTS_DEFAULT` in `hud.ts`).
+- Level metadata is read defensively (`levelinfo.ts`): `stars` or
+  `difficulty`, `bpm`, `tagline`, `accent`, `themeId` on the `LEVELS` entry,
+  else the built level.
+- Unlocks: level N+1 opens when level N is cleared or reached >= 60%
+  (`isLevelUnlocked`). Locked levels are always playable in practice.
+- Save (`neon-dash:save`, v2): `{ v, levels: Record<id, LevelProgress>,
+  profile: { xp, totals {attempts, deaths, clears, practiceClears,
+  fullCombos, soClose, jumps, perfects, greats, oks, misses, offs,
+  overdrives, playSec}, bestCombo, achievements {id: time}, cosmetics {skin,
+  trail, hue}, daily {streak, bestStreak, lastDay, days}, endless, deaths
+  {levelId: 24-bucket histogram}, calibrated, calibrationPrompted } }`. The
+  v1 `neon-dash:progress` map migrates on first load. `recordRun(all, r,
+  levelIds)` is the one write path and returns `RecordFlags` (new bests, XP,
+  new achievements, new cosmetics). Level ids starting `daily` update the
+  daily streak and per-day best; ids starting `endless` the endless best.
+- XP: a clear pays 100 + score/50, a death 5 + 60 x progress, practice a
+  third. Level n needs 250 n (n - 1) XP.
+- Cosmetics (`cosmetics.ts`) reach renderers as `ViewState.cosmetics =
+  { skin, trail, hue }` (hue -1 = stock colours). Unlocks: prism (clear a
+  level), ghost (50 combo), glitch (100 PERFECTs), halo (S rank), nova (all
+  3 shards in a level), fang (clear level 2), vector (3-day daily streak);
+  trails sparks (50% anywhere), pixels (100 attempts), comet (3 clears),
+  laser (9 shards), rainbow (S+); hue picker at player level 3.
+- 23 achievements (`ACHIEVEMENTS`), toasted in-game without blocking play.
+- Generated modes: `src/ui/modes.ts` `registerModeLauncher('daily' |
+  'endless', { start(game, mode), subtitle? })` enables the cards; until
+  then they show "coming soon".
+- Calibration: 4 count-in + 8 scored clicks at 100 BPM scheduled on the
+  engine's AudioContext; median (tap - heard click) becomes `audioOffsetMs`.
+  The menu suggests it once when output + base latency exceeds 80 ms.
+
 ## 11. How to run
 
 ```bash
@@ -438,7 +488,8 @@ npm ci
 npm run dev            # http://localhost:5173
 npm test               # node tests: timeline, judge, mechanics, determinism/purity, levels
 npm run verify-levels  # validator + cue bot + solver + per-cue survival windows
-npm run layout         # Playwright smoke at 3 viewports (needs Playwright's Chromium)
+npm run layout         # Playwright UI suite at 5 viewports + flows
+PW_PREVIEW=1 PORT=5184 npx playwright test   # against a fresh build on another port
 npm run build          # tsc strict + vite build to dist/
 ```
 
