@@ -3,6 +3,7 @@ import { buildFirstSpark } from './level-01-first-spark';
 import { buildVoltageAlley } from './level-03-voltage-alley';
 import { buildChromeHeartbeat } from './level-02-chrome-heartbeat';
 import { buildAcidRain } from './level-04-acid-rain';
+import { buildOverclock } from './level-05-overclock';
 
 export interface LevelEntry {
   id: string;
@@ -45,6 +46,11 @@ export const LEVELS: LevelEntry[] = [
     id: 'acid-rain', name: 'ACID RAIN', build: buildAcidRain,
     difficulty: 4, difficultyLabel: 'HARDER', bpm: 144, songId: 'acid-rain', themeId: 'acid-rain',
     tagline: 'Zig through the drops. Mind the off-beat.', modes: ['runner', 'jet', 'zig'],
+  },
+  {
+    id: 'overclock', name: 'OVERCLOCK', build: buildOverclock,
+    difficulty: 5, difficultyLabel: 'INSANE', bpm: 156, songId: 'overclock', themeId: 'overclock',
+    tagline: 'Every mode, every phrase. Then silence.', modes: ['runner', 'flip', 'hop', 'zig', 'jet'],
   },
 ];
 

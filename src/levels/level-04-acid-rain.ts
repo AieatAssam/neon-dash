@@ -173,7 +173,7 @@ export function buildAcidRain(): Level {
   }
   rain(L, tr, 80.5, 95.5, 3.5);
   L.hazardLane(80.5, 95.75, tr, { ceil: 3.5, slack: 0.3, clear: 0.85, every: 0.125, scale: 0.7 });
-  L.hazardLane(144.5, 159.5, tr, { ceil: 7, slack: 0.3, clear: 1.2, every: 0.125, scale: 0.8 });
+  L.hazardLane(144.5, 159.5, tr, { ceil: 7, slack: 0.36, clear: 1.25, every: 0.125, scale: 0.8 });
   for (const [a, b] of [[160.5, 165.5], [167.75, 171.5], [173.75, 175.75]]) {
     L.hazardLane(a, b, tr, { ceil: 3.6, slack: 0.3, clear: 1.1, every: 0.125, sides: 'floor' });
     L.hazardLane(a, b, tr, { ceil: 3.6, slack: 0.42, clear: 1.1, every: 0.125, sides: 'ceil' });

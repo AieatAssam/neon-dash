@@ -226,8 +226,9 @@ export class LevelBuilder {
       if (!Number.isFinite(lo)) continue;
       const bottomTop = lo - gap / 2;
       const topBottom = hi + gap / 2;
-      if (bottomTop > floor + 0.3) this.at(b).block({ dx: -w / 2, w, y: floor, h: bottomTop - floor, style: o.style });
-      if (topBottom < o.ceil - 0.3) this.at(b).block({ dx: -w / 2, w, y: topBottom, h: o.ceil - topBottom, style: o.style });
+      // no slivers: a wall shorter than 0.8 tiles would only snag a player sliding on the floor/ceiling
+      if (bottomTop > floor + 0.8) this.at(b).block({ dx: -w / 2, w, y: floor, h: bottomTop - floor, style: o.style });
+      if (topBottom < o.ceil - 0.8) this.at(b).block({ dx: -w / 2, w, y: topBottom, h: o.ceil - topBottom, style: o.style });
       this.at(b).deco('gate', { y: (lo + hi) / 2 });
     }
     return this;
