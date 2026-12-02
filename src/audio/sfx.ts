@@ -78,23 +78,24 @@ const SPECS: Record<SfxName, Spec> = {
   collect: { dur: 0.5, gen: () => arpGen([81, 85, 88, 93], 0.045, 0.1, 0.8, 0.3) },
   death: {
     dur: 0.32,
-    gen: (nz) => {
+    gen: (nz, sr) => {
       let lp = 0;
+      let ph = 0;
       return (t, i) => {
         // soft low "bwomp": falling sine + darkening noise, fast decay
-        const f = 220 * Math.exp(-t * 9) + 45;
-        const a = 1 - Math.exp(-(1800 * Math.exp(-t * 12) + 150) * TAU / 44100);
+        ph += (220 * Math.exp(-t * 9) + 45) / sr;
+        const a = 1 - Math.exp(-(1800 * Math.exp(-t * 12) + 150) * TAU / sr);
         lp += (nz[(i >> 1) % nz.length] - lp) * a;
-        return (Math.sin(TAU * f * t) * 0.6 + lp * 0.5) * env(t, 0.002, 0.08) * 0.6;
+        return (Math.sin(TAU * ph) * 0.6 + lp * 0.5) * env(t, 0.002, 0.08) * 0.6;
       };
     },
   },
   pad: {
     dur: 0.3,
-    gen: () => {
+    gen: (_nz, sr) => {
       let ph = 0;
       return (t) => {
-        ph += hz(57 + 24 * Math.min(1, t / 0.08)) / 44100;
+        ph += hz(57 + 24 * Math.min(1, t / 0.08)) / sr;
         return (Math.sin(TAU * ph) * 0.6 + saw(ph * 2) * 0.12) * env(t, 0.002, 0.08) * 0.5;
       };
     },
@@ -150,12 +151,12 @@ const SPECS: Record<SfxName, Spec> = {
   },
   dash: {
     dur: 0.22,
-    gen: (nz) => {
+    gen: (nz, sr) => {
       let bp = 0;
       let lp = 0;
       return (t, i) => {
         const f = 600 + 4000 * (t / 0.22);
-        const g = Math.min(0.9, (TAU * f) / 44100);
+        const g = Math.min(0.9, (TAU * f) / sr);
         lp += g * bp;
         bp += g * (nz[i % nz.length] - lp - bp * 0.6);
         return bp * Math.sin((Math.PI * t) / 0.22) * 0.5;

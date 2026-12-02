@@ -605,7 +605,7 @@ export function chop(k: Kit, midi: number, sec: number, v1: string, v2: string):
       for (let j = 0; j < 3; j++) y += f[j].tick(src) * g[j];
       let a = Math.min(1, i / (0.004 * sr)) * (0.75 + 0.25 * Math.exp(-t / 0.05));
       if (i >= ns) a *= 1 - (i - ns) / rel;
-      out[i] = ftanh(y * 1.4) * a;
+      out[i] = ftanh(y * 0.3) * a * 1.5; // formant peaks are ~q x louder than the source: keep it clean
     }
     return out;
   });
