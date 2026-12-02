@@ -13,7 +13,7 @@
 import {
   BEAT_SURVIVAL_SCORE, COMBO_MILESTONES, COYOTE_SEC, DT, GRADE_SCORE, HYPE, JUDGE_WINDOWS, JUMP_BUFFER_SEC,
   LAND_SNAP, PHYS, PLAYER_FOOT_SCALE, PLAYER_HAZARD_SCALE, PLAYER_SIZE, PLAYER_SIZE_MINI, RING_BUFFER_SEC,
-  SHARD_SCORE, SIM_HZ, TILES_PER_BEAT, WORLD_MAX_Y, WORLD_MIN_Y,
+  SHARD_SCORE, SIM_HZ, SPIKE_HITBOX, TILES_PER_BEAT, WORLD_MAX_Y, WORLD_MIN_Y,
 } from './constants';
 import type { DeathCause, Grade, RunResults, SimEvent } from './events';
 import { accuracyOf, gradeForOffset, multiplierForCombo, rankFor } from './judge';
@@ -566,8 +566,8 @@ export class Run {
       switch (o.kind) {
         case 'spike': {
           // hitbox: narrow rectangle around the spike's core
-          const w = 0.3 * o.scale;
-          const h = 0.55 * o.scale;
+          const w = SPIKE_HITBOX.w * o.scale;
+          const h = SPIKE_HITBOX.h * o.scale;
           const y0 = o.dir === 1 ? o.y : o.y - h;
           if (hb.x1 > o.x - w / 2 && hb.x0 < o.x + w / 2 && hb.y1 > y0 && hb.y0 < y0 + h) return this.die('spike', o.id);
           break;
@@ -586,9 +586,9 @@ export class Run {
         }
         case 'pad': {
           if (s.used[o.id]) break;
+          // pads fire when the player's centre reaches them (on the pad's beat), feet near the surface
           const py0 = o.dir === 1 ? o.y : o.y - 0.45;
-          const footBox = { x0: x - (size * PLAYER_FOOT_SCALE) / 2, x1: x + (size * PLAYER_FOOT_SCALE) / 2, y0: p.y, y1: p.y + size };
-          if (footBox.x1 > o.x - 0.45 && footBox.x0 < o.x + 0.45 && footBox.y1 > py0 && footBox.y0 < py0 + 0.45) {
+          if (x >= o.x - 0.15 && x <= o.x + 0.5 && p.y + size > py0 && p.y < py0 + 0.45) {
             s.used[o.id] = 1;
             if (o.pad === 'flip') {
               p.gravity = (p.gravity === 1 ? -1 : 1) as 1 | -1;

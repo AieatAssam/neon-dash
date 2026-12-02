@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LEVELS } from '../src/levels/index';
 import { validateLevel } from '../src/sim/validate';
-import { cueInputs, playInputs, solve } from '../src/sim/solver';
+import { cueInputs, cueSurvivalWindows, playInputs, solve } from '../src/sim/solver';
 import { LevelBuilder } from '../src/sim/dsl';
 import { testSong } from './helpers';
 
@@ -16,7 +16,7 @@ for (const entry of LEVELS) {
     const run = playInputs(level, cueInputs(level));
     const r = run.results();
     assert.equal(r.completed, true);
-    assert.equal(r.counts.perfect, level.cues.filter((c) => !c.secret).length - level.cues.filter((c) => c.optional && !c.secret && !c.action).length);
+    assert.equal(r.counts.perfect, level.cues.filter((c) => !c.secret).length);
     assert.equal(r.rank, 'S+');
   });
   test(`${entry.id}: reference solver clears and reaches every shard`, () => {
@@ -28,6 +28,10 @@ for (const entry of LEVELS) {
       const run = playInputs(level, cueInputs(level, { offsetMs: off }));
       assert.equal(run.state.status, 'complete', `offset ${off} ms died at beat ${run.state.beat.toFixed(2)}`);
     }
+  });
+  test(`${entry.id}: every required cue survives at least ±85 ms of timing error`, () => {
+    const tight = cueSurvivalWindows(level).filter((w) => w.earlyMs > -85 || w.lateMs < 85);
+    assert.deepEqual(tight, []);
   });
   test(`${entry.id}: 60-75 s long with sections`, () => {
     const secs = (level.endBeat * 60) / level.song.bpm;

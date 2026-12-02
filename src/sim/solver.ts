@@ -174,3 +174,64 @@ function countDev(path: Array<{ tick: number; held: boolean }>, cueAt: Map<numbe
   for (const p of path) if (cueAt.has(p.tick) && cueAt.get(p.tick) !== p.held) d++;
   return d;
 }
+
+export interface CueWindow {
+  cueId: number;
+  beat: number;
+  /** Earliest (negative) and latest shift in ms of this one press that still survives. */
+  earlyMs: number;
+  lateMs: number;
+}
+
+/**
+ * Survival window of every required press cue: shift that single press
+ * (others stay perfect) and find how early/late it can be without dying in
+ * the following beats. Fairness target: windows wider than the OK judgement
+ * window, so any judged input survives. Uses snapshots, so it is fast.
+ */
+export function cueSurvivalWindows(level: Level, o: { maxMs?: number; stepMs?: number } = {}): CueWindow[] {
+  const maxMs = o.maxMs ?? 250;
+  const stepMs = o.stepMs ?? 5;
+  const base = cueInputs(level);
+  const tl = level.timeline;
+  const out: CueWindow[] = [];
+  const run = new Run(level, { record: false });
+  for (const e of base) run.input(e.down, e.t);
+  const cues = level.cues.filter((c) => c.edge === 'press' && !c.optional);
+  for (const c of cues) {
+    const snapT = c.t - maxMs / 1000 - 0.02;
+    if (snapT <= run.state.t) continue;
+    run.advanceTo(snapT);
+    run.drainEvents();
+    if (run.state.status !== 'running') break;
+    const snap = run.snapshot();
+    // the press edge for this cue and its release
+    const iPress = base.findIndex((e) => e.down && Math.abs(e.t - c.t) < 1e-9);
+    const rel = base[iPress + 1];
+    const tapLen = rel && !rel.down ? rel.t - c.t : 0.08;
+    const endT = timeAtBeat(tl, c.beat + 2.5);
+    const survives = (ms: number): boolean => {
+      run.restore(snap);
+      const edges = base.filter((e) => e.t > snapT && e.t <= endT + 1);
+      // rebuild pending inputs with this press shifted
+      (run as unknown as { pending: InputEdge[] }).pending = [];
+      for (const e of edges) {
+        if (e === base[iPress]) run.input(true, c.t + ms / 1000);
+        else if (e === rel && rel && !rel.down) run.input(false, c.t + ms / 1000 + tapLen);
+        else run.input(e.down, e.t);
+      }
+      run.advanceTo(endT);
+      run.drainEvents();
+      return run.state.status !== 'dead';
+    };
+    let early = 0;
+    for (let ms = -stepMs; ms >= -maxMs; ms -= stepMs) { if (!survives(ms)) break; early = ms; }
+    let late = 0;
+    for (let ms = stepMs; ms <= maxMs; ms += stepMs) { if (!survives(ms)) break; late = ms; }
+    out.push({ cueId: c.id, beat: c.beat, earlyMs: early, lateMs: late });
+    run.restore(snap);
+    (run as unknown as { pending: InputEdge[] }).pending = [];
+    for (const e of base) if (e.t > snapT) run.input(e.down, e.t);
+  }
+  return out;
+}

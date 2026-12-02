@@ -31,7 +31,7 @@ export function buildVoltageAlley(): Level {
   L.at(12).jump('spike', { hint: true });
   L.at(16).jump('spike');
   L.at(18).jump('spike');
-  L.at(20).jump('spike2');
+  L.at(20).jump('spike');
   L.at(22).jump('spike');
   L.at(24).jump('step', { len: 3 }); // up onto a 1-high step (24.5 .. 27.5)
   L.at(25).cue('press', 'jump', { secret: true }); // secret: an extra on-beat hop reaches shard 0
@@ -47,15 +47,15 @@ export function buildVoltageAlley(): Level {
   L.at(34).jump('spike2');
   L.at(36).jump('saw');
   // pad -> ring: the ring carries you over the pit
-  L.at(37).pad();
-  L.at(38).ring('jump', { y: 5.1, hint: true });
-  L.at(38.2).pit(1.05);
+  L.at(37.25).pad(); // pad apex lands exactly on beat 38
+  L.at(38).ring('jump', { y: 5.65, hint: true });
+  L.at(38.45).pit(0.55);
   L.at(40).jump('spike');
   L.at(41).jump('spike');
   L.at(42).jump('spike2');
   // staircase into the jet portal
   L.at(44).jump('step', { len: 2.5 }); // y 1 from 44.5 to 47
-  L.at(46).jump('block', { y: 1, h: 2, len: 2 }); // y 0..2 block? (top 3) from 46.5
+  L.at(46).jump('step', { y: 1, h: 1, len: 1.5 }); // second stair (top 2) from 46.5 to 48
 
   // ---------------- BUILD part 2: JET (48-64)
   L.at(48).portal({ mode: 'jet' }).corridor(64, 10);
@@ -66,7 +66,7 @@ export function buildVoltageAlley(): Level {
   L.at(64).portal({ mode: 'runner' }).speed(1.3);
 
   // ---------------- DROP part 1 (64-80) at 1.3x
-  L.at(65).jump('spike3');
+  L.at(65).jump('spike2');
   L.at(66).jump('spike');
   L.at(67).jump('spike2');
   L.at(68).jump('step', { len: 2.5 }); // 68.5 .. 71 at y 1
@@ -113,24 +113,25 @@ export function buildVoltageAlley(): Level {
   L.at(145).jump('spike');
   L.at(146).jump('spike2');
   L.at(147).jump('saw');
-  L.at(148).pad();
-  L.at(149).ring('jump', { y: 5.1 });
-  L.at(149.2).pit(1.05);
+  L.at(148.25).pad();
+  L.at(149).ring('jump', { y: 5.65 });
+  L.at(149.45).pit(0.55);
   L.at(151).jump('spike');
   L.at(152).jump('spike3');
   L.at(153).jump('spike');
-  L.at(154).jump('step', { len: 2.5 });
-  L.at(156).jump('spike', { y: 1 });
-  L.at(157).jump('none');
-  L.at(157.5).ring('dash', { y: 2.8 });
-  L.at(157.75).spike({ count: 6, dx: 1.5 });
+  L.at(154).jump('spike');
+  L.at(155).jump('spike2');
+  L.at(156).jump('none');
+  L.at(156.5).ring('dash', { y: 2.8 });
+  L.at(156.75).spike({ count: 5, dx: 1.5 });
+  L.at(158).jump('spike');
   L.at(160).jump('spike');
 
   // ---- fitted geometry: tunnels around the traced on-beat paths
   const tr1 = L.trace();
-  L.tunnel(48.5, 63.5, tr1, { gap: 4.2, ceil: 10, every: 0.5 });
-  L.tunnel(113, 127.5, tr1, { gap: 5, ceil: 10, every: 0.5, style: 'glass' });
-  L.beatLasers(114, 127, tr1, { ceil: 10, every: 1, on: 0.5 });
+  L.tunnel(48.5, 63.5, tr1, { gap: 4.6, ceil: 10, every: 0.5 });
+  L.tunnel(113, 127.5, tr1, { gap: 5.4, ceil: 10, every: 0.5, style: 'glass' });
+  L.beatLasers(114, 127, tr1, { ceil: 10, every: 1, on: 0.5, margin: 1.7 });
   L.tunnel(128.5, 143.5, tr1, { gap: 3.4, ceil: 9, every: 0.5 });
   void tr1;
 

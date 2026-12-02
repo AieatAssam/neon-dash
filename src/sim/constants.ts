@@ -15,7 +15,7 @@ export const TILES_PER_BEAT = 4;
 export const PLAYER_SIZE = 1;
 export const PLAYER_SIZE_MINI = 0.6;
 /** Hazard hitbox of the player as a fraction of its visual size (forgiveness). */
-export const PLAYER_HAZARD_SCALE = 0.7;
+export const PLAYER_HAZARD_SCALE = 0.66;
 /** Width fraction used when testing whether the player stands on a surface. */
 export const PLAYER_FOOT_SCALE = 0.9;
 /** Falling into a surface this far below its top still lands (corner forgiveness), in tiles. */
@@ -23,7 +23,7 @@ export const LAND_SNAP = 0.3;
 
 /** Forgiveness windows in seconds. */
 export const COYOTE_SEC = 0.085;
-export const JUMP_BUFFER_SEC = 0.11;
+export const JUMP_BUFFER_SEC = 0.15;
 /** Rings accept a press this long before the player enters them. */
 export const RING_BUFFER_SEC = 0.11;
 
@@ -82,6 +82,9 @@ export const PHYS = {
   /** Dash ring: straight horizontal glide for this many beats. */
   dashBeats: 1,
 } as const;
+
+/** Spike hitbox (fraction of the spike's visual size): a narrow core, tips are harmless. */
+export const SPIKE_HITBOX = { w: 0.26, h: 0.5 } as const;
 
 /** Death below this y (tiles) or above this when no ceiling. */
 export const WORLD_MIN_Y = -4;
