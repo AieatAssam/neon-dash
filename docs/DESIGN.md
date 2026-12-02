@@ -273,6 +273,100 @@ stem, length)` (preferred: pure JS, deterministic, beat 0 at `offsetSec`) or
 | `setOffsetMs()` | Sets the calibration offset. |
 | `clockSource` | Either `audio` or `silent`. Without Web Audio, a performance.now clock stands in, which is what headless tests use. |
 
+### Music (`src/audio/synth`, `src/songs`)
+
+Roster (bpm and section bar ranges are frozen, levels are built on them):
+
+| id | BPM | key | bars / s | sections (bars) |
+| --- | --- | --- | --- | --- |
+| `first-spark` | 118 | F major synthwave | 40 / 81 | intro 0-8, verse 8-16, build 16-20, drop 20-32, break 32-36, outro 36-40 |
+| `chrome-heartbeat` | 128 | G minor electro house | 48 / 90 | intro 0-8, verse 8-16, build 16-20, drop 20-32, break 32-36, drop 36-44, outro 44-48 |
+| `voltage-alley` | 136 | A minor neon rave | 42 / 74 | intro 0-8, build 8-16, drop 16-28, break 28-32, drop 32-40, outro 40-42 |
+| `acid-rain` | 144 | E phrygian acid techno | 48 / 80 | intro 0-8, build 8-16, drop 16-28, break 28-32, build 32-36, drop 36-44, outro 44-48 |
+| `overclock` | 156 | F# minor hard dance | 56 / 86 | intro 0-8, build 8-16, drop 16-28, break 28-32, build 32-36, fake-out break 36-40, drop 40-52, outro 52-56 |
+| `endless-grid` | 132 | C minor, loops | 32 / 58 | verse 0-8, drop 8-16, break 16-24, drop 24-32; `parts.loop = true` |
+
+All use the `neon` synth (`synth/neon.ts`, styles and hooks in `synth/styles.ts`;
+charts without a style entry get a tempo preset and a generated hook, so
+generated charts also get full music). Guarantees, checked by
+`tests/audio-tracks.test.ts`:
+
+- A transient on every beat of every section (kick; in breaks a muffled kick +
+  rim + pluck), placed at `round((offsetSec + beat * 60 / bpm) * sr)` from the
+  integer beat index. Measured attack error <= 1.3 ms, every beat is the
+  strongest attack of its beat interval in the median.
+- Builds: snare roll 1/4 -> 1/8 -> 1/16 -> 1/32, riser, a half-beat gap and a
+  reverse cymbal ending exactly on the drop downbeat. A break that leads into
+  a drop gets a one-bar mini build.
+- Main peak <= 0.82, hype peak <= 0.2 (sum stays <= ~1.0). Intros and breaks
+  sit >= 1.5 dB below the drops.
+- Endless loop: the buffer past `chartDurationSec` repeats the loop sample for
+  sample (reverb/delay tails and sidechain wrap). For gapless looping set
+  `src.loop = true; src.loopEnd = chartDurationSec(chart)` on the main and hype
+  sources (engine change, not done yet).
+
+Stems: `main` (stereo) and `hype` (mono 16th arp, 16th shaker, octave-up
+hook). The game fades `hype` in on hype level and sets it to 1 in overdrive.
+
+Memory and speed (90 s song): `main` 44.1 kHz stereo float = 32 MB, `hype`
+24 kHz mono = 8.6 MB. Rendering also needs about 45 MB of scratch memory that
+is freed afterwards. One render takes about 1.0-1.3 s for main and 0.2 s for
+hype in Node on a desktop core. `setTrackQuality('low')` (from
+`audio/tracks`) renders main at 22.05 kHz and hype at 16 kHz, which is 2.5x
+faster and needs 22 MB. Low quality is picked automatically when
+`deviceMemory <= 2` or there are 2 cores or fewer. The engine caches every
+prepared chart, so evict old charts if memory gets tight.
+
+Inspect by ear or with numbers: `npx tsx scripts/render-wav.ts [--low] [id...]`
+writes `id.wav`, `id-hype.wav`, and `id-overdrive.wav` (main + hype) and prints
+per-section RMS, crest, centroid, bass share, correlation and beat alignment.
+
+### SFX (`src/audio/sfx.ts`)
+
+`SfxName` adds `jump`, `land`, `combo2`, `combo3`, `combo4` (multiplier x2, x3
+and x4 stingers), `dash`, `mode`, `speed`, `overdriveOff`, `respawn`, `rank`
+and `uiBack` to the original set. The game still has to fire the new ones:
+
+| SFX | Fire on |
+| --- | --- |
+| jump / land | `jump` and `land` events (quiet, about 0.25 gain) |
+| combo2/3/4 | `multiplier` event |
+| mode / speed | `portal` events (mode/gravity vs speed) |
+| overdriveOff | `overdrive` with on = false |
+| respawn | restart after death |
+| rank | rank stamp on results |
+| uiBack | back or close buttons |
+
+`AudioEngine.playSfx` runs `engine.sfxDirector.pitchFor(name, chart, t)`.
+Tonal SFX (perfect, great, ok, collect, pad, ring, checkpoint, combo*,
+complete, jump, respawn, overdrive) are retuned to the root of the chord
+playing at song time t. Consecutive PERFECTs climb that chord: root, 3rd,
+5th, octave, 10th. A great, ok, miss, off or death resets the climb. The
+`pitch` you pass is added on top, and UI sounds are never retuned.
+`renderSfxPCM(name, sr)` renders any SFX in Node.
+
+### Tap calibration (`src/audio/calibration.ts`)
+
+```ts
+const cal = new TapCalibrator(game.audio, { bpm: 100, clicks: 16 }); // after unlock()
+cal.onClick = (i, perfMs) => pulse(i);   // UI flash, fires near each heard click
+cal.onDone = (r) => { if (r.reliable) game.updateSettings({ audioOffsetMs: Math.round(r.offsetMs) }); };
+await cal.start();                        // false if no running AudioContext
+el.onpointerdown = (e) => cal.tap(e.timeStamp);
+cal.stop();                               // abort
+computeCalibration(clickMs[], tapMs[], opts) // pure: { offsetMs, spreadMs, used, rejected, reliable, offsets }
+```
+
+- Clicks are scheduled on the AudioContext clock. They are mapped to
+  `performance.now()` the same way the engine maps song time, so `offsetMs`
+  is exactly the residual the engine needs.
+- Each tap is matched to its nearest click, within 45% of the interval.
+- The first 2 clicks are warm-up and are ignored.
+- Outliers more than 3 MADs (minimum 35 ms) from the median are dropped.
+- A result is `reliable` when there are at least 6 taps and the spread is at
+  most 40 ms.
+- A positive offset means the player hears the music late.
+
 ## 9. Rendering contracts (`src/render/types.ts`)
 
 ```ts
@@ -314,16 +408,17 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
   `event.timeStamp`. The engine converts them with `songTimeAt`, and they go
   to `run.input()`. Esc or P pauses, R retries, M mutes.
 - The UI implements the `GameUI` interface (`src/ui/types.ts`): `bind`,
-  `showMenu`, `showLoading`, `showPlay`, `showPause`, `showDeath`,
-  `showResults`, `updateHud` (once per frame; diff before touching the DOM)
-  and `onJudge`.
+  `showMenu`, `showLoading`, `showPlay`, `showPause`, `showDeath` (gets the
+  `RecordFlags` too), `showResults`, `updateHud` (once per frame; diff before
+  touching the DOM), `onJudge` and optional `onEvents` (every sim event
+  batch: stats counters, checkpoint flashes). See "UI and meta" below.
 - Bots implement `RuntimeBot { name; update(run, songTime); reset(run) }`
   (`game.ts`). `update` runs every frame before the sim advances and may only
   call `run.input()`. `cueBot(level)` is the reference implementation.
 - Persistence uses `storage.ts` (localStorage, guarded), `settings.ts`
-  (`Settings`: volume, muted, audioOffsetMs, reducedFlash, shake, quality,
-  haptics, showCueMarkers) and `progress.ts` (best score, rank, progress and
-  shards per level).
+  (`Settings` v2: volume (music), sfxVolume, muted, audioOffsetMs,
+  reducedFlash, reducedMotion, shake, quality, haptics, showCueMarkers;
+  validated + migrated by merge) and `progress.ts` (versioned save, below).
 - Harness: `window.__neon` (version 2):
 
 | Member | What it does |
@@ -337,6 +432,55 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
 | `events()` | Returns the event log for the current attempt. |
 | `seek(t)` | Fast-forwards the run, with the bot feeding inputs. |
 
+### UI and meta (`src/ui/**`, `progress.ts`, `cosmetics.ts`)
+
+Screens (DOM over the canvas, `src/ui/dom.ts` routes them): level select
+(`menu.ts`: carousel of level "flyers" with stars, BPM, tagline, section map,
+best %, rank, score, shards, tries; then DAILY REMIX and ENDLESS cards;
+Normal/Practice toggle), HUD (`hud.ts`), inline death flash (no modal; "so
+close" line only at >= 90%), pause (resume counts in 3-2-1 on the song's
+beats: `Game.resume()` restarts the music 3 to 4 beats early and the HUD
+counts while the song is behind the sim), results (`results.ts`: staged
+reveal, any key/tap skips), settings, tap calibration (`calibrate.ts`),
+locker (`locker.ts`, `preview.ts`) and stats + achievements (`stats.ts`).
+Keyboard: arrows move the carousel/focus, Enter/Space activate, Esc goes
+back. Gamepad: d-pad/stick navigate, A activates, B backs out.
+
+- HUD rules: text is written only on change, per-frame writes are
+  transform/opacity only, one-shot pops use WAAPI (no reflow). Judgement
+  popups are drawn by the renderers; the DOM ones are off
+  (`DOM_JUDGEMENTS_DEFAULT` in `hud.ts`).
+- Level metadata is read defensively (`levelinfo.ts`): `stars` or
+  `difficulty`, `bpm`, `tagline`, `accent`, `themeId` on the `LEVELS` entry,
+  else the built level.
+- Unlocks: level N+1 opens when level N is cleared or reached >= 60%
+  (`isLevelUnlocked`). Locked levels are always playable in practice.
+- Save (`neon-dash:save`, v2): `{ v, levels: Record<id, LevelProgress>,
+  profile: { xp, totals {attempts, deaths, clears, practiceClears,
+  fullCombos, soClose, jumps, perfects, greats, oks, misses, offs,
+  overdrives, playSec}, bestCombo, achievements {id: time}, cosmetics {skin,
+  trail, hue}, daily {streak, bestStreak, lastDay, days}, endless, deaths
+  {levelId: 24-bucket histogram}, calibrated, calibrationPrompted } }`. The
+  v1 `neon-dash:progress` map migrates on first load. `recordRun(all, r,
+  levelIds)` is the one write path and returns `RecordFlags` (new bests, XP,
+  new achievements, new cosmetics). Level ids starting `daily` update the
+  daily streak and per-day best; ids starting `endless` the endless best.
+- XP: a clear pays 100 + score/50, a death 5 + 60 x progress, practice a
+  third. Level n needs 250 n (n - 1) XP.
+- Cosmetics (`cosmetics.ts`) reach renderers as `ViewState.cosmetics =
+  { skin, trail, hue }` (hue -1 = stock colours). Unlocks: prism (clear a
+  level), ghost (50 combo), glitch (100 PERFECTs), halo (S rank), nova (all
+  3 shards in a level), fang (clear level 2), vector (3-day daily streak);
+  trails sparks (50% anywhere), pixels (100 attempts), comet (3 clears),
+  laser (9 shards), rainbow (S+); hue picker at player level 3.
+- 23 achievements (`ACHIEVEMENTS`), toasted in-game without blocking play.
+- Generated modes: `src/ui/modes.ts` `registerModeLauncher('daily' |
+  'endless', { start(game, mode), subtitle? })` enables the cards; until
+  then they show "coming soon".
+- Calibration: 4 count-in + 8 scored clicks at 100 BPM scheduled on the
+  engine's AudioContext; median (tap - heard click) becomes `audioOffsetMs`.
+  The menu suggests it once when output + base latency exceeds 80 ms.
+
 ## 11. How to run
 
 ```bash
@@ -344,7 +488,8 @@ npm ci
 npm run dev            # http://localhost:5173
 npm test               # node tests: timeline, judge, mechanics, determinism/purity, levels
 npm run verify-levels  # validator + cue bot + solver + per-cue survival windows
-npm run layout         # Playwright smoke at 3 viewports (needs Playwright's Chromium)
+npm run layout         # Playwright UI suite at 5 viewports + flows
+PW_PREVIEW=1 PORT=5184 npx playwright test   # against a fresh build on another port
 npm run build          # tsc strict + vite build to dist/
 ```
 

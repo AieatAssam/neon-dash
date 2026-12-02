@@ -4,7 +4,7 @@
  */
 import type { Game } from '../app/game';
 import { achievementById, cosmeticById } from '../app/cosmetics';
-import { getProfile, markCalibrationPrompted, noteEvents, persist, type LevelProgress } from '../app/progress';
+import { checkAchievements, getProfile, markCalibrationPrompted, noteEvents, persist, type LevelProgress } from '../app/progress';
 import type { Grade, RunResults, SimEvent } from '../sim/events';
 import type { ViewState } from '../render/types';
 import { Calibrator } from './calibrate';
@@ -40,6 +40,8 @@ export class DomUI implements GameUI {
 
   bind(game: Game): void {
     this.game = game;
+    // grant achievements already earned by migrated/older saves (silently, no toasts on boot)
+    if (checkAchievements(levelIds()).length) persist();
     this.hud.bind(game);
     this.applyRoot();
     const click = (id: string, fn: () => void) => $(id).addEventListener('click', (e) => {

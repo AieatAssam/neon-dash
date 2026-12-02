@@ -11,6 +11,13 @@ import { xAtBeat } from '../sim/timeline';
 import type { ViewState } from '../render/types';
 import { $, fmt, pop, reducedMotion } from './util';
 
+/**
+ * The renderers now draw world-anchored judgement text themselves, so the DOM
+ * popups are off by default to avoid showing every grade twice. Flip this (or
+ * set `hud.domJudgements = true`) if a renderer stops drawing them.
+ */
+export const DOM_JUDGEMENTS_DEFAULT = false;
+
 const GRADE_TEXT: Record<Grade, string> = { perfect: 'PERFECT', great: 'GREAT', ok: 'OK', miss: 'MISS', off: 'OFF BEAT' };
 
 interface Popup { el: HTMLElement; b: HTMLElement; s: HTMLElement }
@@ -19,6 +26,7 @@ export class Hud {
   private game!: Game;
   private last = { score: -1, combo: -1, mult: -1, hype: -1, prog: -1, od: false, shards: -1, count: -2, levelId: '', serial: -1, lvl: -1 };
   private popups: Popup[] = [];
+  domJudgements = DOM_JUDGEMENTS_DEFAULT;
   private popIdx = 0;
   private px = 0;
   private py = 0;
@@ -94,6 +102,7 @@ export class Hud {
   }
 
   judge(grade: Grade, offsetMs: number): void {
+    if (!this.domJudgements) return;
     if (grade === 'ok' && Math.abs(offsetMs) < 1e-6) return; // auto jumps from holding: no popup
     const p = this.popups[this.popIdx++ % this.popups.length];
     p.el.dataset.g = grade;
@@ -127,7 +136,7 @@ export class Hud {
     const W = E.hud.clientWidth || innerWidth;
     const H = E.hud.clientHeight || innerHeight;
     const s = H / v.camera.viewH;
-    this.px = (v.player.x - v.camera.x) * s + W / 2;
+    this.px = Math.max(80, Math.min(W - 80, (v.player.x - v.camera.x) * s + W / 2));
     this.py = H / 2 - (v.player.y + v.player.size * (v.player.gravity === 1 ? 1.9 : -0.9) - v.camera.y) * s;
     this.py = Math.max(80, Math.min(H - 60, this.py));
 
