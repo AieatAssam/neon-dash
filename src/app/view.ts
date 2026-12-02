@@ -23,6 +23,8 @@ export interface ViewInputs {
   sinceComplete: number | null;
   settings: ViewState['settings'];
   energy: number;
+  cosmetics?: ViewState['cosmetics'];
+  reducedMotion?: boolean;
 }
 
 export function buildView(i: ViewInputs): { view: ViewState; alpha: number } {
@@ -88,6 +90,8 @@ export function buildView(i: ViewInputs): { view: ViewState; alpha: number } {
     realTime: i.realTime,
     dt: i.dt,
     settings: i.settings,
+    cosmetics: i.cosmetics,
+    reducedMotion: i.reducedMotion,
   };
   return { view, alpha };
 }

@@ -1,0 +1,220 @@
+/**
+ * Title + level select: a swipe / arrow-key carousel of level "flyers", plus
+ * DAILY REMIX and ENDLESS cards (enabled once a launcher is registered, see
+ * modes.ts), a Normal/Practice toggle and the main PLAY button.
+ */
+import type { Game, PlayMode } from '../app/game';
+import { dailyToday, getProfile, isLevelUnlocked, levelProgress, UNLOCK_PROGRESS } from '../app/progress';
+import { levelForXp } from '../app/cosmetics';
+import { levelIds, levelInfo } from './levelinfo';
+import { modeLauncher, onModesChanged, type GenMode } from './modes';
+import { $, esc, fmt, pct, reducedMotion, setUiPref, uiPref } from './util';
+
+type Card = { kind: 'level'; id: string } | { kind: GenMode };
+
+const STAR = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 .6l1.3 2.9 3.1.3-2.4 2.1.7 3.1L5 7.4 2.3 9l.7-3.1L.6 3.8l3.1-.3z"/></svg>';
+
+export class Menu {
+  private game!: Game;
+  private cards: Card[] = [];
+  index = 0;
+  mode: PlayMode = 'normal';
+  private track = $('carTrack');
+  private dragX: number | null = null;
+  private dragDx = 0;
+  private dragId = -1;
+
+  bind(game: Game, onPlay: () => void): void {
+    this.game = game;
+    this.mode = uiPref<PlayMode>('mode', 'normal') === 'practice' ? 'practice' : 'normal';
+    $('carPrev').addEventListener('click', (e) => { e.stopPropagation(); this.go(this.index - 1); });
+    $('carNext').addEventListener('click', (e) => { e.stopPropagation(); this.go(this.index + 1); });
+    $('modeNormal').addEventListener('click', (e) => { e.stopPropagation(); this.setMode('normal'); });
+    $('modePractice').addEventListener('click', (e) => { e.stopPropagation(); this.setMode('practice'); });
+    $('playBtn').addEventListener('click', (e) => { e.stopPropagation(); onPlay(); });
+    $('practiceBtn').addEventListener('click', (e) => { e.stopPropagation(); this.setMode('practice'); onPlay(); });
+    // swipe (pointer events; touch-action: pan-y on the track keeps vertical scroll)
+    const t = this.track;
+    t.addEventListener('pointerdown', (e) => {
+      this.dragX = e.clientX;
+      this.dragDx = 0;
+      this.dragId = e.pointerId;
+    });
+    t.addEventListener('pointermove', (e) => {
+      if (this.dragX === null || e.pointerId !== this.dragId) return;
+      this.dragDx = e.clientX - this.dragX;
+      if (Math.abs(this.dragDx) > 6) this.place(this.dragDx);
+    });
+    const end = (e: PointerEvent) => {
+      if (this.dragX === null || e.pointerId !== this.dragId) return;
+      const dx = this.dragDx;
+      this.dragX = null;
+      const w = this.cardWidth();
+      if (Math.abs(dx) > Math.min(60, w * 0.18)) this.go(this.index + (dx < 0 ? 1 : -1));
+      else this.place(0);
+    };
+    t.addEventListener('pointerup', end);
+    t.addEventListener('pointercancel', end);
+    t.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('.card');
+      if (!btn) return;
+      e.stopPropagation();
+      if (Math.abs(this.dragDx) > 6) return;
+      const i = Number(btn.dataset.i);
+      if (i === this.index) onPlay();
+      else this.go(i);
+    });
+    window.addEventListener('resize', () => this.place(0));
+    onModesChanged(() => this.render());
+  }
+
+  get selectedCard(): Card {
+    return this.cards[this.index] ?? { kind: 'level', id: levelIds()[0] };
+  }
+
+  /** Selected campaign level id (or null for a generated mode). */
+  get selectedLevel(): string | null {
+    const c = this.selectedCard;
+    return c.kind === 'level' ? c.id : null;
+  }
+
+  render(selectedId?: string): void {
+    const ids = levelIds();
+    this.cards = [...ids.map((id) => ({ kind: 'level' as const, id })), { kind: 'daily' as const }, { kind: 'endless' as const }];
+    if (selectedId) {
+      const i = ids.indexOf(selectedId);
+      if (i >= 0) this.index = i;
+    } else {
+      this.index = Math.min(this.cards.length - 1, Math.max(0, uiPref('card', 0)));
+    }
+    this.track.innerHTML = this.cards.map((c, i) => this.cardHtml(c, i)).join('');
+    $('carDots').innerHTML = this.cards.map((c, i) => `<i class="${c.kind !== 'level' ? 'gen' : ''}" data-i="${i}"></i>`).join('');
+    this.renderHeader();
+    this.select(this.index, false);
+  }
+
+  private renderHeader(): void {
+    const p = getProfile();
+    const lv = levelForXp(p.xp);
+    $('pcLevel').textContent = String(lv.level);
+    $('pcBar').style.transform = `scaleX(${(lv.into / lv.span).toFixed(3)})`;
+    $('playerChip').setAttribute('aria-label', `Player level ${lv.level}, ${fmt(lv.into)} of ${fmt(lv.span)} XP. Open stats.`);
+  }
+
+  private cardHtml(c: Card, i: number): string {
+    const g = this.game;
+    if (c.kind !== 'level') {
+      const l = modeLauncher(c.kind);
+      const daily = c.kind === 'daily';
+      const d = dailyToday();
+      const end = getProfile().endless;
+      const sub = l?.subtitle?.() ?? (daily ? `A new remix every day · ${d.key}` : 'Generated forever from the beat');
+      const stat = daily
+        ? `<div class="stat"><b>${d.streak}</b><small>DAY STREAK</small></div><div class="stat"><b>${d.best ? pct(d.best.progress) : '—'}</b><small>TODAY BEST</small></div>`
+        : `<div class="stat"><b>${end.bestScore ? fmt(end.bestScore) : '—'}</b><small>BEST SCORE</small></div>`;
+      return `<button class="card gen ${c.kind}${l ? '' : ' soon'}" data-i="${i}" role="option" aria-label="${daily ? 'Daily Remix' : 'Endless'}${l ? '' : ', coming soon'}" ${l ? '' : 'aria-disabled="true"'}>
+        <span class="card-num">${daily ? 'DAY' : '∞'}</span>
+        <span class="card-top"><span class="tag-pill">${daily ? 'DAILY' : 'ENDLESS'}</span>${l ? '' : '<span class="soon-pill">SOON</span>'}</span>
+        <span class="card-name">${daily ? 'DAILY REMIX' : 'ENDLESS'}</span>
+        <span class="card-tag">${esc(sub)}</span>
+        <span class="card-stats">${stat}</span>
+      </button>`;
+    }
+    const info = levelInfo(c.id);
+    const p = levelProgress(g.progress, c.id);
+    const unlocked = isLevelUnlocked(levelIds(), c.id, g.progress);
+    const prevName = info.index > 0 ? levelInfo(levelIds()[info.index - 1]).name : '';
+    const stars = Array.from({ length: 5 }, (_, k) => `<i class="${k < info.stars ? 'on' : ''}">${STAR}</i>`).join('');
+    const shards = [0, 1, 2].map((k) => `<i class="${p.shards & (1 << k) ? 'got' : ''}"></i>`).join('');
+    const rank = p.bestRank ? `<span class="rank-badge" data-rank="${p.bestRank}">${p.bestRank}</span>` : '';
+    const best = p.clears ? 1 : p.bestProgress;
+    const map = info.sections.length
+      ? `<span class="card-map" aria-hidden="true">${info.sections.map((s) => `<i class="sm-${s.kind}" style="flex-grow:${(s.to - s.from).toFixed(4)};--e:${(0.25 + 0.75 * s.energy).toFixed(2)}"></i>`).join('')}${best > 0.005 ? `<b style="left:${(best * 100).toFixed(1)}%"></b>` : ''}</span>`
+      : '';
+    return `<button class="card${unlocked ? '' : ' locked'}${p.clears ? ' cleared' : ''}" data-i="${i}" role="option" style="--acc:${esc(info.accent)}"
+      aria-label="${esc(info.name)}, ${info.stars} of 5 stars, ${info.bpm} BPM${unlocked ? '' : ', locked'}">
+      <span class="card-num">${String(info.index + 1).padStart(2, '0')}</span>
+      <span class="card-top"><span class="stars" aria-hidden="true">${stars}</span><span class="bpm"><b>${info.bpm}</b> BPM</span></span>
+      <span class="card-name">${esc(info.name)}</span>
+      ${map}
+      <span class="card-tag">${unlocked ? esc(info.tagline) : `Reach ${Math.round(UNLOCK_PROGRESS * 100)}% on ${esc(prevName)} to unlock. Practice is open.`}</span>
+      <span class="card-stats">
+        <span class="stat"><b>${p.clears ? '100%' : pct(p.bestProgress)}</b><small>BEST</small></span>
+        <span class="stat"><b>${p.bestScore ? fmt(p.bestScore) : '—'}</b><small>SCORE</small></span>
+        <span class="stat"><b class="shards">${shards}</b><small>SHARDS</small></span>
+        <span class="stat"><b>${p.attempts}</b><small>TRIES</small></span>
+      </span>
+      ${rank}
+      ${unlocked ? '' : '<span class="lock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="5" y="11" width="14" height="10" rx="1"/></svg></span>'}
+    </button>`;
+  }
+
+  private cardWidth(): number {
+    const c = this.track.firstElementChild as HTMLElement | null;
+    return c ? c.offsetWidth + 14 : 300;
+  }
+
+  private place(dx: number): void {
+    const w = this.cardWidth();
+    const view = this.track.parentElement!.clientWidth;
+    const x = view / 2 - w / 2 + 7 - this.index * w + dx;
+    this.track.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`;
+    this.track.classList.toggle('dragging', dx !== 0);
+  }
+
+  go(i: number): void {
+    const n = this.cards.length;
+    if (!n) return;
+    const j = Math.max(0, Math.min(n - 1, i));
+    if (j !== this.index) this.game.audio.playSfx('ui', { gain: 0.4 * this.game.settings.sfxVolume, pitch: j > this.index ? 2 : -2 });
+    this.select(j, true);
+  }
+
+  private select(i: number, animate: boolean): void {
+    this.index = i;
+    setUiPref('card', i);
+    this.track.classList.toggle('instant', !animate || reducedMotion());
+    Array.from(this.track.children).forEach((el, k) => {
+      el.classList.toggle('sel', k === i);
+      el.setAttribute('aria-selected', String(k === i));
+      (el as HTMLElement).tabIndex = k === i ? 0 : -1;
+    });
+    Array.from($('carDots').children).forEach((el, k) => el.classList.toggle('on', k === i));
+    $('carPrev').toggleAttribute('disabled', i === 0);
+    $('carNext').toggleAttribute('disabled', i === this.cards.length - 1);
+    this.place(0);
+    this.updateCta();
+  }
+
+  setMode(m: PlayMode): void {
+    this.mode = m;
+    setUiPref('mode', m);
+    this.updateCta();
+  }
+
+  private updateCta(): void {
+    const c = this.selectedCard;
+    const play = $<HTMLButtonElement>('playBtn');
+    $('modeNormal').setAttribute('aria-checked', String(this.mode === 'normal'));
+    $('modePractice').setAttribute('aria-checked', String(this.mode === 'practice'));
+    let label = this.mode === 'practice' ? 'PRACTICE' : 'PLAY';
+    let disabled = false;
+    if (c.kind === 'level') {
+      if (this.mode === 'normal' && !isLevelUnlocked(levelIds(), c.id, this.game.progress)) label = 'LOCKED · PRACTICE IT';
+    } else if (!modeLauncher(c.kind)) {
+      label = 'COMING SOON';
+      disabled = true;
+    }
+    $('playLabel').textContent = label;
+    play.disabled = disabled;
+    play.classList.toggle('alt', label !== 'PLAY');
+  }
+
+  /** The effective (id, mode) the PLAY button starts. */
+  effective(): { card: Card; mode: PlayMode } {
+    const c = this.selectedCard;
+    let mode = this.mode;
+    if (c.kind === 'level' && mode === 'normal' && !isLevelUnlocked(levelIds(), c.id, this.game.progress)) mode = 'practice';
+    return { card: c, mode };
+  }
+}

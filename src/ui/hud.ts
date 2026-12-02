@@ -1,0 +1,219 @@
+/**
+ * In-game HUD (DOM overlay). Rules: text is written only when it changes,
+ * per-frame writes are transform/opacity only, one-shot pops use the Web
+ * Animations API (no forced reflow).
+ */
+import type { Game } from '../app/game';
+import { addPlayTime, levelProgress } from '../app/progress';
+import type { Grade, SimEvent } from '../sim/events';
+import type { Level } from '../sim/level';
+import { xAtBeat } from '../sim/timeline';
+import type { ViewState } from '../render/types';
+import { $, fmt, pop, reducedMotion } from './util';
+
+const GRADE_TEXT: Record<Grade, string> = { perfect: 'PERFECT', great: 'GREAT', ok: 'OK', miss: 'MISS', off: 'OFF BEAT' };
+
+interface Popup { el: HTMLElement; b: HTMLElement; s: HTMLElement }
+
+export class Hud {
+  private game!: Game;
+  private last = { score: -1, combo: -1, mult: -1, hype: -1, prog: -1, od: false, shards: -1, count: -2, levelId: '', serial: -1, lvl: -1 };
+  private popups: Popup[] = [];
+  private popIdx = 0;
+  private px = 0;
+  private py = 0;
+  private best = 0;
+  private passedBest = false;
+  private lastBeatInt = -1;
+  private practice = false;
+  private cpCount = 0;
+  private el = {
+    hud: $('hud'), score: $('score'), combo: $('combo'), comboNum: $('comboNum'), mult: $('mult'), hypeFill: $('hypeFill'), hype: $('hype'),
+    hypeLabel: $('hypeLabel'), progFill: $('progressFill'), progText: $('progressText'), progHead: $('progHead'), progBest: $('progBest'),
+    marks: $('progMarks'), pips: $('pips'), attempt: $('attempt'), badge: $('practiceBadge'), cp: $('cpLabel'), beatRing: $('beatRing'),
+    beatCore: $('beatCore'), count: $('count'), judges: $('judges'),
+  };
+
+  bind(game: Game): void {
+    this.game = game;
+    for (let i = 0; i < 4; i++) {
+      const el = document.createElement('div');
+      el.className = 'jg';
+      el.innerHTML = '<div class="jg-in"><b></b><small></small></div>';
+      this.el.judges.appendChild(el);
+      this.popups.push({ el, b: el.querySelector('b')!, s: el.querySelector('small')! });
+    }
+  }
+
+  /** Called on every (re)start of an attempt. */
+  begin(o: { practice: boolean; attempt: number }): void {
+    const g = this.game;
+    this.practice = o.practice;
+    this.el.badge.hidden = !o.practice;
+    if (!o.practice) this.cpCount = 0;
+    this.el.attempt.textContent = `ATTEMPT ${o.attempt}`;
+    pop(this.el.attempt, [{ transform: 'scale(1.35)', opacity: 0.4 }, { transform: 'scale(1)', opacity: 1 }], 200);
+    if (this.last.levelId !== g.level.id) this.layoutLevel(g.level);
+    this.best = o.practice ? 0 : levelProgress(g.progress, g.level.id).bestProgress;
+    this.passedBest = false;
+    this.el.progBest.hidden = this.best <= 0.005 || this.best >= 0.995 || o.practice;
+    this.el.progBest.style.transform = `translateX(${(this.best * 100).toFixed(2)}cqw)`;
+    this.el.progBest.classList.remove('passed');
+    this.el.progHead.classList.remove('best');
+    for (const k of ['score', 'combo', 'mult', 'hype', 'prog', 'shards', 'count'] as const) this.last[k] = -2;
+    this.last.od = !this.last.od; // force refresh
+    this.el.count.textContent = '';
+    for (const p of this.popups) p.el.style.opacity = '0';
+  }
+
+  private layoutLevel(L: Level): void {
+    this.last.levelId = L.id;
+    const bpb = L.song.beatsPerBar;
+    const marks: string[] = [];
+    L.song.sections.forEach((s, i) => {
+      if (i === 0) return;
+      const f = Math.min(1, xAtBeat(L.timeline, s.startBar * bpb) / L.endX);
+      if (f > 0.01 && f < 0.99) marks.push(`<i class="mk mk-${s.kind}" style="left:${(f * 100).toFixed(2)}%"></i>`);
+    });
+    for (const o of L.objects) {
+      if (o.kind === 'checkpoint') marks.push(`<i class="cpk" style="left:${((o.x / L.endX) * 100).toFixed(2)}%"></i>`);
+    }
+    this.el.marks.innerHTML = marks.join('');
+  }
+
+  onEvents(events: readonly SimEvent[]): void {
+    for (const e of events) {
+      if (e.type === 'checkpoint' && this.practice) {
+        this.cpCount++;
+        this.el.cp.textContent = `· CP ${this.cpCount}`;
+        pop(this.el.badge, [{ transform: 'scale(1.25)', filter: 'brightness(2)' }, { transform: 'scale(1)', filter: 'none' }], 320);
+      } else if (e.type === 'overdrive' && e.on) {
+        pop(this.el.hype, [{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], 380);
+      }
+    }
+  }
+
+  judge(grade: Grade, offsetMs: number): void {
+    if (grade === 'ok' && Math.abs(offsetMs) < 1e-6) return; // auto jumps from holding: no popup
+    const p = this.popups[this.popIdx++ % this.popups.length];
+    p.el.dataset.g = grade;
+    p.b.textContent = GRADE_TEXT[grade];
+    const ms = Math.round(offsetMs);
+    p.s.textContent = grade === 'miss' || grade === 'off' || grade === 'perfect' ? '' : `${ms < 0 ? 'EARLY' : 'LATE'} ${Math.abs(ms)}ms`;
+    p.el.style.transform = `translate3d(${this.px.toFixed(1)}px, ${this.py.toFixed(1)}px, 0)`;
+    p.el.style.opacity = '1';
+    const inner = p.el.firstElementChild as HTMLElement;
+    const rm = reducedMotion();
+    try {
+      inner.animate(
+        rm
+          ? [{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }]
+          : [
+            { transform: 'translate(-50%, 0) scale(1.45)', opacity: 0 },
+            { transform: 'translate(-50%, -6px) scale(1)', opacity: 1, offset: 0.12 },
+            { transform: 'translate(-50%, -18px) scale(1)', opacity: 1, offset: 0.65 },
+            { transform: 'translate(-50%, -30px) scale(.92)', opacity: 0 },
+          ],
+        { duration: grade === 'perfect' ? 560 : 640, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' },
+      );
+    } catch { /* WAAPI unsupported */ }
+  }
+
+  update(v: ViewState, game: Game): void {
+    const L = this.last;
+    const E = this.el;
+    if (v.screen === 'play') addPlayTime(v.dt);
+    // player anchor for judgement popups (same mapping as the renderers)
+    const W = E.hud.clientWidth || innerWidth;
+    const H = E.hud.clientHeight || innerHeight;
+    const s = H / v.camera.viewH;
+    this.px = (v.player.x - v.camera.x) * s + W / 2;
+    this.py = H / 2 - (v.player.y + v.player.size * (v.player.gravity === 1 ? 1.9 : -0.9) - v.camera.y) * s;
+    this.py = Math.max(80, Math.min(H - 60, this.py));
+
+    if (v.score !== L.score) { E.score.textContent = fmt(v.score); L.score = v.score; }
+    if (v.combo !== L.combo) {
+      E.comboNum.textContent = String(v.combo);
+      E.combo.classList.toggle('hot', v.combo >= 10);
+      E.combo.classList.toggle('zero', v.combo === 0);
+      if (v.combo > L.combo && L.combo >= 0 && v.combo % 10 === 0) pop(E.comboNum, [{ transform: 'scale(1.5)' }, { transform: 'scale(1)' }], 220);
+      L.combo = v.combo;
+    }
+    if (v.multiplier !== L.mult) {
+      E.mult.textContent = `×${v.multiplier}`;
+      E.mult.dataset.m = String(v.multiplier);
+      if (L.mult > 0 && v.multiplier > L.mult) pop(E.mult, [{ transform: 'scale(1.9) rotate(-8deg)' }, { transform: 'scale(1) rotate(0)' }], 260);
+      L.mult = v.multiplier;
+    }
+    const hype = Math.round(v.hype * 200);
+    if (hype !== L.hype || v.overdrive !== L.od) {
+      const fill = v.overdrive ? Math.max(0, v.overdriveLeft / 16) : v.hype;
+      E.hypeFill.style.transform = `scaleX(${Math.min(1, fill).toFixed(3)})`;
+      if (v.overdrive !== L.od) {
+        E.hypeLabel.textContent = v.overdrive ? 'OVERDRIVE ×2' : 'HYPE';
+        E.hud.classList.toggle('od', v.overdrive);
+      }
+      E.hype.dataset.lv = String(v.hypeLevel);
+      L.hype = hype;
+      L.od = v.overdrive;
+    }
+    const prog = Math.floor(v.progress * 1000);
+    if (prog !== L.prog) {
+      E.progFill.style.transform = `scaleX(${v.progress.toFixed(4)})`;
+      E.progHead.style.transform = `translateX(${(v.progress * 100).toFixed(2)}cqw)`;
+      const p100 = Math.floor(v.progress * 100);
+      if (Math.floor(L.prog / 10) !== p100) E.progText.textContent = `${p100}%`;
+      if (!this.passedBest && this.best > 0.02 && !this.practice && v.progress > this.best + 0.002 && v.screen === 'play') {
+        this.passedBest = true;
+        E.progBest.classList.add('passed');
+        E.progHead.classList.add('best');
+        pop(E.progText, [{ transform: 'scale(1.6)', color: '#b6ff2e' }, { transform: 'scale(1)' }], 400);
+      }
+      L.prog = prog;
+    }
+    const shards = v.run.shards;
+    if (shards !== L.shards) {
+      const best = levelProgress(game.progress, game.level.id).shards;
+      Array.from(E.pips.children).forEach((pip, i) => {
+        const got = !!(shards & (1 << i));
+        pip.className = got ? 'got' : best & (1 << i) ? 'had' : '';
+        if (got && L.shards >= 0 && !(L.shards & (1 << i))) pop(pip, [{ transform: 'scale(2.2) rotate(45deg)' }, { transform: 'scale(1) rotate(45deg)' }], 360);
+      });
+      L.shards = shards;
+    }
+    // beat indicator: an approach ring that closes onto the core on every beat
+    const phase = v.beatPhase;
+    const bi = Math.floor(v.beat);
+    if (v.screen === 'play' && v.run.status === 'running') {
+      const rm = reducedMotion();
+      E.beatRing.style.transform = `scale(${(1 + (rm ? 0.3 : 0.75) * (1 - phase)).toFixed(3)})`;
+      E.beatRing.style.opacity = (0.25 + 0.75 * phase).toFixed(2);
+      if (bi !== this.lastBeatInt && v.beat >= 0) {
+        const down = ((bi % v.level.song.beatsPerBar) + v.level.song.beatsPerBar) % v.level.song.beatsPerBar === 0;
+        E.beatCore.dataset.down = down ? '1' : '0';
+        pop(E.beatCore, [{ transform: `scale(${down ? 1.9 : 1.5})`, opacity: 1 }, { transform: 'scale(1)', opacity: 0.7 }], 180, 'ease-out');
+      }
+    }
+    this.lastBeatInt = bi;
+    // count-in (pause resume and practice lead-in): the song plays ahead of the sim
+    let count = -1;
+    if (v.screen === 'play') {
+      const st = game.run.state;
+      const song = game.level.song;
+      const t = game.songTime();
+      if (st.t > 0.1 && t < st.t - 0.004) {
+        const sb = ((t - song.offsetSec) * song.bpm) / 60;
+        count = Math.max(0, Math.floor(st.beat + 1e-6) - Math.floor(sb));
+      }
+    }
+    if (count !== L.count) {
+      E.count.textContent = count > 0 ? String(count) : count === 0 ? 'GO' : '';
+      E.count.dataset.n = String(count);
+      if (count >= 0) {
+        pop(E.count, [{ transform: 'scale(1.8)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], 200);
+        game.audio.playSfx('countdown', { pitch: count === 0 ? 7 : 0, gain: 0.5 * game.settings.sfxVolume });
+      }
+      L.count = count;
+    }
+  }
+}

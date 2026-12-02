@@ -6,6 +6,7 @@ import type { Game } from './game';
 import type { RuntimeBot } from './game';
 import { LEVELS } from '../levels/index';
 import type { SimEvent } from '../sim/events';
+import { equippedCosmetics } from './progress';
 
 export interface NeonHarness {
   version: 2;
@@ -52,6 +53,8 @@ export interface HarnessState {
   fps: number;
   quality: string;
   shards: number;
+  /** Equipped cosmetics as passed to the renderer (ViewState.cosmetics). */
+  cosmetics: { skin: string; trail: string; hue: number };
 }
 
 export function installHarness(game: Game): NeonHarness {
@@ -70,6 +73,7 @@ export function installHarness(game: Game): NeonHarness {
         score: s.score, combo: s.combo, counts: { ...s.counts }, hype: s.hype, overdrive: s.overdriveLeft > 0,
         progress: Math.max(0, Math.min(1, s.x / game.level.endX)), attempts: game.attempts, clock: game.audio.clockSource,
         fps: Math.round(game.fps), quality: game.currentQuality, shards: s.shards,
+        cosmetics: { ...equippedCosmetics(LEVELS.map((l) => l.id)) },
       };
     },
     press: () => game.input.inject(true),

@@ -1,0 +1,39 @@
+/**
+ * Hook point for the generated modes (DAILY REMIX, ENDLESS).
+ *
+ * The level-select shows both as cards. They stay in a disabled "coming soon"
+ * state until something registers a launcher, e.g. in src/app/main.ts:
+ *
+ *   registerModeLauncher('daily', {
+ *     start: (game, mode) => game.startLevel(buildDaily(dayKey()), mode),
+ *   });
+ *
+ * Generated runs should use level ids `daily-YYYY-MM-DD` / `endless-<seed>` so
+ * progress.recordRun() files them under the daily streak / endless records.
+ */
+import type { Game, PlayMode } from '../app/game';
+
+export type GenMode = 'daily' | 'endless';
+
+export interface ModeLauncher {
+  /** Start the mode (called from a user gesture). */
+  start(game: Game, mode: PlayMode): void | Promise<void>;
+  /** Optional subtitle for the card (e.g. today's seed name). */
+  subtitle?(): string;
+}
+
+const launchers: Partial<Record<GenMode, ModeLauncher>> = {};
+const listeners = new Set<() => void>();
+
+export function registerModeLauncher(kind: GenMode, l: ModeLauncher): void {
+  launchers[kind] = l;
+  for (const f of listeners) f();
+}
+
+export function modeLauncher(kind: GenMode): ModeLauncher | null {
+  return launchers[kind] ?? null;
+}
+
+export function onModesChanged(f: () => void): void {
+  listeners.add(f);
+}

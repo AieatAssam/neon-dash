@@ -17,7 +17,7 @@ import { Camera } from '../render/camera';
 import { createRenderer } from '../render/index';
 import type { Quality, Renderer, Screen } from '../render/types';
 import { InputRouter } from './input';
-import { levelProgress, loadProgress, recordRun, type LevelProgress } from './progress';
+import { equippedCosmetics, levelProgress, loadProgress, recordRun, type LevelProgress } from './progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { buildView } from './view';
 import type { GameUI } from '../ui/types';
@@ -219,7 +219,9 @@ export class Game {
   resume(): void {
     if (this.screen !== 'paused') return;
     this.screen = 'play';
-    const lead = (2 * 60) / this.level.song.bpm;
+    // count-in: restart the music on the beat 3 to 4 beats before the pause point (UI shows 3-2-1)
+    const b = this.run.state.beat;
+    const lead = ((b - (Math.floor(b + 1e-6) - 3)) * 60) / this.level.song.bpm;
     void this.audio.play(this.level.song, this.run.state.t - lead);
     this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name });
   }
@@ -286,8 +288,10 @@ export class Game {
       songTime, camera: this.camera, aspect: this.cssW / this.cssH, realTime: now / 1000, dt,
       sinceDeath: this.deathAt !== null ? (now - this.deathAt) / 1000 : null,
       sinceComplete: this.completeAt !== null ? (now - this.completeAt) / 1000 : null,
-      settings: { reducedFlash: this.settings.reducedFlash, shake: this.settings.shake, showCueMarkers: this.settings.showCueMarkers },
+      settings: { reducedFlash: this.settings.reducedFlash, shake: this.settings.reducedMotion ? 0 : this.settings.shake, showCueMarkers: this.settings.showCueMarkers },
       energy: this.energy,
+      cosmetics: equippedCosmetics(LEVELS.map((e) => e.id)),
+      reducedMotion: this.settings.reducedMotion,
     });
     if (this.screen !== 'menu' && this.screen !== 'loading') {
       this.renderer.render(view, alpha, this.frameEvents);
@@ -320,7 +324,7 @@ export class Game {
   }
 
   private sfx(name: SfxName, pitch = 0, gain = 1): void {
-    this.audio.playSfx(name, { pitch, gain });
+    this.audio.playSfx(name, { pitch, gain: gain * this.settings.sfxVolume });
   }
 
   private haptic(ms: number): void {
@@ -329,6 +333,7 @@ export class Game {
   }
 
   private onSimEvents(events: SimEvent[]): void {
+    this.ui.onEvents?.(events);
     for (const e of events) {
       if (e.type !== 'beat' && e.type !== 'input') {
         this.eventLog.push(e);
@@ -374,8 +379,8 @@ export class Game {
     this.sfx('death', 0, 0.8);
     this.haptic(25);
     const r = this.run.results();
-    const flags = recordRun(this.progress, r);
-    this.ui.showDeath({ progress: r.progress, attempt: this.attempts, best: levelProgress(this.progress, this.level.id).bestProgress, newBest: flags.newBestProgress, practice: this.mode === 'practice' });
+    const flags = recordRun(this.progress, r, LEVELS.map((e) => e.id));
+    this.ui.showDeath({ progress: r.progress, attempt: this.attempts, best: levelProgress(this.progress, this.level.id).bestProgress, newBest: flags.newBestProgress, practice: this.mode === 'practice', flags });
   }
 
   private onComplete(r: RunResults): void {
@@ -384,7 +389,7 @@ export class Game {
     this.lastResults = r;
     this.sfx('complete', 0, 0.7);
     this.haptic(40);
-    const flags = recordRun(this.progress, r);
+    const flags = recordRun(this.progress, r, LEVELS.map((e) => e.id));
     this.ui.showResults(r, levelProgress(this.progress, this.level.id), flags);
   }
 
