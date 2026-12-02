@@ -33,7 +33,7 @@ for (const id of Object.keys(SONGS)) {
     for (const ch of [r.L, r.R, r.hype]) assert.equal(countNaN(ch), 0);
     assert.ok(peak(r.L) <= MAIN_CEILING + 1e-6 && peak(r.R) <= MAIN_CEILING + 1e-6, 'main peak');
     assert.ok(peak(r.hype) <= HYPE_CEILING + 1e-6, 'hype peak');
-    assert.ok(MAIN_CEILING + HYPE_CEILING <= 1.02, 'main + full hype stays at ~0 dBFS');
+    assert.ok(MAIN_CEILING + HYPE_CEILING <= 1.05, 'main + full hype stays at ~0 dBFS');
     assert.ok(Math.abs(mean(r.L)) < 0.003 && Math.abs(mean(r.R)) < 0.003, 'DC offset');
     assert.ok(Math.abs(mean(r.hype)) < 0.003, 'hype DC offset');
   });

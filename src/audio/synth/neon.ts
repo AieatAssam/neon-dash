@@ -54,8 +54,8 @@ export function trackQuality(): AudioQuality {
 }
 
 /** Master ceilings: main + hype at full level still stays at ~1.0. */
-export const MAIN_CEILING = 0.82;
-export const HYPE_CEILING = 0.2;
+export const MAIN_CEILING = 0.79;
+export const HYPE_CEILING = 0.25;
 
 type Bus = 'dry' | 'duck';
 
@@ -658,7 +658,7 @@ function finish(s: Song, out: Float32Array[], length: number, loopN: number, cei
     for (let i = a; i < b; i += 4) ss += L[i] * L[i] + R[i] * R[i];
     loud = Math.max(loud, Math.sqrt((4 * ss) / Math.max(1, 2 * (b - a))));
   }
-  const norm = loud > 0 ? (mixSends ? MIX_RMS : MIX_RMS * 0.5) / loud : 1;
+  const norm = loud > 0 ? (mixSends ? MIX_RMS : MIX_RMS * 0.32) / loud : 1;
   for (let i = 0; i < n; i++) {
     L[i] *= norm;
     R[i] *= norm;

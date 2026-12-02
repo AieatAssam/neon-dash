@@ -322,8 +322,9 @@ generated charts also get full music). Guarantees, checked by
 - Builds: snare roll 1/4 -> 1/8 -> 1/16 -> 1/32, riser, a half-beat gap and a
   reverse cymbal ending exactly on the drop downbeat. A break that leads into
   a drop gets a one-bar mini build.
-- Main peak <= 0.82, hype peak <= 0.2 (sum stays <= ~1.0). Intros and breaks
-  sit >= 1.5 dB below the drops.
+- Main peak <= 0.79, hype peak <= 0.25, so main and hype at full level stay
+  at about 0 dBFS. The hype layer sits about 10 dB under main in drops and is
+  quieter elsewhere. Intros and breaks sit >= 1.5 dB below the drops.
 - Endless loop: the buffer past `chartDurationSec` repeats the loop sample for
   sample (reverb/delay tails and sidechain wrap). For gapless looping set
   `src.loop = true; src.loopEnd = chartDurationSec(chart)` on the main and hype
