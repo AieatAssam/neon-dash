@@ -101,7 +101,7 @@ strict green, and update this file.
 | Mode | Input | Notes |
 | --- | --- | --- |
 | runner | press = jump (holding re-jumps on landing as an OK "auto" jump) | |
-| jet | hold = thrust up, release = fall | needs a corridor; scored only by optional cues |
+| jet | hold = thrust up, release = fall | needs a corridor; levels judge it with required holds (`hold(n, 'jet', { optional: false })`) |
 | flip | press = flip gravity | needs a corridor |
 | zig | hold = diagonal up, release = diagonal down | needs a corridor; mini doubles the slope |
 | hop | press = small mid-air hop (multi-jump) | |
@@ -191,8 +191,9 @@ Every event has `step` and `t` (song time).
 const L = new LevelBuilder({ id, name, song, startMode: 'runner', difficulty: 3, accent: '#ff2bd6' });
 L.at(beat)                // cursor at a beat; every method returns the cursor for chaining
   .jump(over, o)          // obstacle + the press cue that clears it. over: 'none'|'spike'|'spike2'|
-                          //   'spike3'|'halfspike'|'saw'|'pit'|'block'|'step'; o: {y, ceil, hint, len, h}
-  .ring(kind, {y})        // ring + press cue (jump|flip|dash|drop)
+                          //   'spike3'|'halfspike'|'saw'|'pit'|'block'|'step'|'gap'; o: {y, ceil, hint, len, h}
+                          //   'gap' = a pit `len` beats wide (default 0.7) centred under the apex
+  .ring(kind, {y, secret, optional})  // ring + press cue (jump|flip|dash|drop)
   .flip() .hop()          // flip / hop cue
   .hold(beats, 'jet'|'zig'|'jump', {optional})  // press cue + release cue
   .zig(beats)             // zig hold
@@ -205,6 +206,10 @@ L.trace()                 // run the cue bot and return the on-beat path: y(beat
 L.tunnel(a, b, trace, {gap, ceil, every, style})   // fit floor/ceiling blocks around the path
 L.beatLasers(a, b, trace, {ceil, every, on, margin}) // pulses that avoid the path
 L.flipLane(a, b, flipBeats, ceil)                  // flip cues + alternating floor/ceiling spikes
+L.hazardLane(a, b, trace, {ceil, every, slack, clear, sides, scale})
+                          // floor/ceiling spikes wherever the path stays `clear` tiles away over
+                          // [beat - slack, beat + slack]; slack/clear are the timing-difficulty knob
+L.gates(beats, trace, {ceil, gap, slack, w, style}) // wall pairs around the path (no pieces < 0.8 tall)
 L.build(): Level
 ```
 
@@ -218,7 +223,8 @@ Rules the validator enforces (`validateLevel`):
 - Pulses are telegraphed for at least 1 beat.
 - There are exactly 3 shards, and the cue bot clears the level with 0 MISS and 0 OFF.
 - The cue bot should collect no shards (a warning only), since shards belong off the main line.
-- Every cue survives at least ±90 ms of timing error (a warning; the test enforces ±85 ms).
+- Every cue survives the difficulty's timing window, `minSurvivalWindowMs(level)`:
+  ±110 ms (difficulty 1), ±90 ms (2-3), ±70 ms (4-5). A warning; the test allows 5 ms less.
 
 Annotated example (from `src/levels/level-03-voltage-alley.ts`):
 
@@ -237,7 +243,25 @@ L.tunnel(48.5, 63.5, tr, { gap: 4.6, ceil: 10, every: 0.5 }); // walls fitted to
 
 Workflow: write cues and obstacles, call `trace()` then fitted geometry, run
 `npm run verify-levels` (validation, cue bot result, solver result, windows),
-then `npm test`.
+then `npm test`. `npx tsx scripts/level-report.ts <id>` prints density, tight
+windows, per-shard solver results and noisy-bot clear rates;
+`npx tsx scripts/level-noise-check.ts [ids] [sigmas] [seeds]` runs the gaussian
+open-loop bot alone and lists the beats that cause the most deaths.
+
+Roster (menu order, `src/levels/index.ts` carries difficulty, bpm, songId,
+themeId, tagline and modes):
+
+| # | Level | BPM | Modes | Signature |
+| --- | --- | --- | --- | --- |
+| 1 | first-spark | 118 | runner, jet | ring ladder onto a glass ledge |
+| 2 | chrome-heartbeat | 128 | runner, flip, hop | heartbeat monitor: lub-dub hops over the void |
+| 3 | voltage-alley | 136 | runner, jet, flip, zig | the wire jet, the flip alley |
+| 4 | acid-rain | 144 | runner, jet, zig (+mini) | acid rain: mini zig under off-beat laser drops |
+| 5 | overclock | 156 | all five | fake-out, silence bar, floating zig tightrope |
+
+Each level has three shards (easy, medium, devious) off the main line,
+checkpoints at every section, and mode/speed changes only on 4-bar phrases.
+`tests/levels-roster.test.ts` enforces these.
 
 ## 8. Song and audio contracts
 
@@ -501,8 +525,9 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   only been checked by its structure, never listened to. Agent C replaces it.
   There is no tap-to-calibrate screen yet. The game uses
   `calibrateFromLastRun()` (mean offset) and the settings slider instead.
-- **Jet.** Jet sections are judged only by optional cues, so a run can clear
-  them without scoring.
+- **Jet.** Shipped levels judge jet with required holds. The open-loop noise
+  bot drifts in floating jet/zig sections (errors compound), so its clear
+  rates there understate what a player who corrects by eye achieves.
 - **Late window on chained jumps.** On back-to-back beat jumps (beats
   32-34), the late window is capped at about +100 ms. A late jump lands late,
   so the next buffered jump also fires late.
@@ -520,6 +545,6 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
 - **Rendering.** There is no WebGL tier yet (agent B). In portrait the
   playfield is small: the minimum view width of 20 tiles is kept, so the
   world is letterboxed vertically.
-- **Content.** There is one level and no menus beyond the basics (level
+- **Content.** There are five levels (section 7) and no menus beyond the basics (level
   list, settings, results). The visuals have been checked only through
   Playwright screenshots.
