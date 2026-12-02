@@ -1,0 +1,106 @@
+/**
+ * Renderer contract. A renderer draws one frame from a read-only ViewState
+ * plus the sim events drained since the previous frame. It never mutates
+ * game state and never feeds back into the sim, so any number of renderers
+ * (Canvas 2D low tier, WebGL2 high tier) can sit behind this interface.
+ */
+import type { SimEvent } from '../sim/events';
+import type { Level, PlayMode } from '../sim/level';
+import type { RunState } from '../sim/run';
+import type { SectionKind } from '../sim/song';
+
+export type Quality = 'low' | 'med' | 'high' | 'ultra';
+export type QualitySetting = Quality | 'auto';
+
+export interface CameraView {
+  /** World-space point at the centre of the screen (tiles). */
+  x: number;
+  y: number;
+  /** Visible world size in tiles (already includes zoom). */
+  viewW: number;
+  viewH: number;
+  /** 1 = default framing; < 1 shows more (zoomed out). */
+  zoom: number;
+}
+
+export interface PlayerView {
+  x: number;
+  /** Bottom edge, interpolated. */
+  y: number;
+  vy: number;
+  size: number;
+  mode: PlayMode;
+  gravity: 1 | -1;
+  mini: boolean;
+  grounded: boolean;
+  holding: boolean;
+  dashing: boolean;
+  alive: boolean;
+}
+
+export interface SectionView {
+  index: number;
+  kind: SectionKind;
+  name: string;
+  energy: number;
+  /** 0..1 through the current section. */
+  progress: number;
+  /** Beats until the next section starts (Infinity in the last one). */
+  beatsToNext: number;
+  nextKind: SectionKind | null;
+}
+
+export type Screen = 'menu' | 'loading' | 'play' | 'dead' | 'paused' | 'complete';
+
+export interface ViewState {
+  level: Level;
+  /** Current sim state. Read-only: renderers must not mutate it. */
+  run: Readonly<RunState>;
+  /** Increments on every (re)start/restore; clear trails/particles when it changes. */
+  runSerial: number;
+  screen: Screen;
+  practice: boolean;
+  /** Render song time (s), fractional beat/bar and phases (0..1). */
+  t: number;
+  beat: number;
+  beatPhase: number;
+  bar: number;
+  barPhase: number;
+  /** Current speed multiplier. */
+  speed: number;
+  player: PlayerView;
+  camera: CameraView;
+  section: SectionView;
+  /** Smoothed (crossfaded) section energy 0..1. */
+  energy: number;
+  /** Hype 0..1, tier 0..4, overdrive flag and beats left. */
+  hype: number;
+  hypeLevel: number;
+  overdrive: boolean;
+  overdriveLeft: number;
+  combo: number;
+  multiplier: number;
+  score: number;
+  /** 0..1 level progress. */
+  progress: number;
+  /** Real seconds since death (null while alive). */
+  sinceDeath: number | null;
+  /** Real seconds since completion (null otherwise). */
+  sinceComplete: number | null;
+  /** performance.now()/1000 for decorative animation; dt = real frame delta (s). */
+  realTime: number;
+  dt: number;
+  settings: { reducedFlash: boolean; shake: number; showCueMarkers: boolean };
+}
+
+export interface Renderer {
+  readonly kind: string;
+  /** Returns false if this renderer cannot run here (caller falls back). */
+  init(canvas: HTMLCanvasElement, quality: Quality): boolean;
+  /** CSS pixel size and the device pixel ratio the renderer may use (already capped). */
+  resize(cssW: number, cssH: number, dpr: number): void;
+  setQuality(q: Quality): void;
+  /** alpha = sub-step interpolation factor in [0,1) (ViewState is already interpolated). */
+  render(view: ViewState, alpha: number, events: readonly SimEvent[]): void;
+  dispose(): void;
+}

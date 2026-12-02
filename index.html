@@ -1,50 +1,98 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#070b19"><meta name="description" content="Jump. Switch. Survive. A neon arcade runner.">
-<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/apple-touch-icon.png"><link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png"><link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png"><title>Neon Dash</title><link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#07021a">
+<meta name="description" content="Neon Dash: a one-tap rhythm runner. Every jump lands on the beat.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
+<title>Neon Dash</title>
+<link rel="stylesheet" href="./src/ui/style.css">
 </head>
 <body>
-<main class="viewport" id="viewport" aria-label="Neon Dash game">
-<canvas id="game" aria-label="Playfield. Space or tap to jump. X or Shift to switch color."></canvas>
-<div class="hud" id="hud">
-  <div class="progress" id="progress"><div class="progress-track"><div id="progressFill"></div><i id="bestMark" hidden></i></div><span id="progressText">0%</span></div>
-  <div class="hud-actions"><button class="icon-button" id="soundBtn" aria-label="Mute sound" aria-pressed="true" title="Sound">♫</button><button class="icon-button" id="pauseBtn" aria-label="Pause game" aria-pressed="false" title="Pause (P)" hidden>Ⅱ</button></div>
-</div>
-<div class="practice-badge" id="practiceBadge" hidden>PRACTICE</div>
-<div class="banner" id="banner" role="status" hidden></div>
-<div class="teach" id="teach" role="status" hidden></div>
-<div class="game-overlay" id="overlay">
-  <div class="menu title-card" id="titleCard">
-    <h1 class="logo" id="overlayTitle"><span class="logo-neon">NEON</span><span class="logo-dash">DASH</span></h1>
-    <span class="best-line" id="bestLine"></span>
-    <button class="primary-button" id="playBtn"><span id="playLabel">PLAY</span></button>
-    <fieldset class="mode-chips" aria-label="Mode">
-      <label><input type="radio" name="gameMode" value="challenge" checked><span>LEVEL</span></label>
-      <label><input type="radio" name="gameMode" value="endless"><span>ENDLESS</span></label>
-      <label><input type="radio" name="gameMode" value="practice"><span>PRACTICE</span></label>
-    </fieldset>
-    <p class="hint" id="overlayHint">Tap to jump</p>
+<main class="app" id="app" aria-label="Neon Dash">
+  <canvas id="game" aria-label="Playfield. Tap, click or press Space on the beat."></canvas>
+
+  <div class="hud" id="hud" hidden>
+    <div class="hud-top">
+      <div class="progress"><div class="progress-fill" id="progressFill"></div><span class="progress-text" id="progressText">0%</span></div>
+      <button class="icon-btn" id="pauseBtn" aria-label="Pause">II</button>
+    </div>
+    <div class="hud-score">
+      <div class="score" id="score">0</div>
+      <div class="combo" id="combo"><span id="comboNum">0</span><small>COMBO</small><b id="mult">x1</b></div>
+      <div class="hype" aria-label="Hype meter"><div class="hype-fill" id="hypeFill"></div><span id="hypeLabel">HYPE</span></div>
+    </div>
+    <div class="badge" id="practiceBadge" hidden>PRACTICE</div>
+    <div class="attempt" id="attempt">ATTEMPT 1</div>
   </div>
-  <div class="menu result-card" id="resultCard" hidden>
-    <span class="result-kicker" id="resultKicker">ATTEMPT 1</span>
-    <div class="result-score" id="resultScore">0%</div>
-    <span class="result-best" id="resultBest"></span>
-    <button class="primary-button" id="retryBtn"><span>RETRY</span></button>
-    <button class="text-button" id="menuBtn">MENU</button>
+
+  <div class="death" id="death" hidden>
+    <div class="death-pct" id="deathPct">0%</div>
+    <div class="death-sub" id="deathSub">ATTEMPT 1</div>
   </div>
-</div>
-<div class="pause-overlay" id="pauseOverlay" hidden><div class="menu">
-  <h2>PAUSED</h2>
-  <button class="primary-button" id="resumeBtn"><span>RESUME</span></button>
-  <div class="pause-row"><button class="text-button" id="restartBtn">RESTART</button><button class="text-button" id="titleBtn">MENU</button></div>
-  <div class="pause-row"><button class="toggle" id="vibrationBtn" aria-pressed="true" hidden>VIBRATION ON</button></div>
-  <small class="audio-credit">MUSIC · SPACE CITY BY MINTODOG · CC0</small>
-</div></div>
-<button id="phaseBtn" class="phase-button" aria-label="Switch color" hidden><span class="phase-dot"></span></button>
-<button id="jumpBtn" class="jump-button" aria-label="Jump" hidden>▲</button>
-<div class="sr-only" id="status" aria-live="polite"></div>
+
+  <section class="screen menu" id="menu">
+    <h1 class="logo"><span class="logo-a">NEON</span><span class="logo-b">DASH</span></h1>
+    <p class="tag">tap on the beat</p>
+    <div class="level-card" id="levelCard">
+      <div class="level-name" id="levelName">VOLTAGE ALLEY</div>
+      <div class="level-meta" id="levelMeta"></div>
+      <div class="shards" id="levelShards"></div>
+    </div>
+    <div class="menu-actions">
+      <button class="btn primary" id="playBtn">PLAY</button>
+      <button class="btn" id="practiceBtn">PRACTICE</button>
+      <button class="btn ghost" id="settingsBtn">SETTINGS</button>
+    </div>
+    <p class="hint">Space / tap / click / gamepad. Hold to keep jumping.</p>
+  </section>
+
+  <section class="screen" id="loading" hidden>
+    <div class="loading-name" id="loadingName"></div>
+    <div class="loading-bar"><i></i></div>
+    <p class="hint">mixing the track…</p>
+  </section>
+
+  <section class="screen" id="pause" hidden>
+    <h2>PAUSED</h2>
+    <button class="btn primary" id="resumeBtn">RESUME</button>
+    <button class="btn" id="restartBtn">RESTART</button>
+    <button class="btn ghost" id="pauseMenuBtn">MENU</button>
+  </section>
+
+  <section class="screen results" id="results" hidden>
+    <div class="rank" id="rank">S</div>
+    <div class="res-title" id="resTitle">CLEAR</div>
+    <div class="res-score" id="resScore">0</div>
+    <div class="res-grid">
+      <div><b id="resAcc">0%</b><small>ACCURACY</small></div>
+      <div><b id="resCombo">0</b><small>MAX COMBO</small></div>
+      <div><b id="resShards">0/3</b><small>SHARDS</small></div>
+    </div>
+    <div class="res-counts" id="resCounts"></div>
+    <div class="res-offset" id="resOffset"></div>
+    <div class="menu-actions">
+      <button class="btn primary" id="resRetryBtn">RETRY</button>
+      <button class="btn ghost" id="resMenuBtn">MENU</button>
+    </div>
+  </section>
+
+  <section class="screen settings" id="settings" hidden>
+    <h2>SETTINGS</h2>
+    <label>Volume <input type="range" id="setVolume" min="0" max="1" step="0.05"></label>
+    <label>Audio offset <span id="setOffsetVal">0 ms</span><input type="range" id="setOffset" min="-250" max="250" step="5"></label>
+    <label class="row"><input type="checkbox" id="setReduced"> Reduced flashing &amp; motion</label>
+    <label class="row"><input type="checkbox" id="setCues"> Beat markers on the floor</label>
+    <label class="row"><input type="checkbox" id="setHaptics"> Vibration</label>
+    <label>Quality
+      <select id="setQuality"><option value="auto">Auto</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select>
+    </label>
+    <button class="btn primary" id="settingsBack">DONE</button>
+  </section>
 </main>
-<script type="module" src="/main.ts"></script>
-</body></html>
+<script type="module" src="./src/app/main.ts"></script>
+</body>
+</html>
