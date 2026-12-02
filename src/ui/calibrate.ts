@@ -6,22 +6,18 @@
  * click is mapped to the performance.now clock with getOutputTimestamp() when
  * available (that already includes output latency), else currentTime plus
  * outputLatency + baseLatency. Without Web Audio the flow still runs on a
- * visual pulse and says so.
+ * visual pulse and says so. The statistics (nearest-click matching, outlier
+ * rejection, reliability) come from the audio module's computeCalibration().
  */
 import type { Game } from '../app/game';
 import { markCalibrated } from '../app/progress';
+import { computeCalibration } from '../audio/calibration';
 import { $, pop } from './util';
 
 const BPM = 100;
 const LEAD = 4;
 const CLICKS = 8;
 const MATCH_MS = 260;
-
-function median(a: number[]): number {
-  const s = [...a].sort((x, y) => x - y);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-}
 
 function clickBuffer(ctx: BaseAudioContext, freq: number): AudioBuffer {
   const len = Math.floor(ctx.sampleRate * 0.05);
@@ -182,18 +178,17 @@ export class Calibrator {
   private finish(): void {
     this.running = false;
     $('calibPad').classList.remove('live');
-    const offs = this.offsets();
+    const r = computeCalibration(this.clicksPerf.slice(LEAD), this.taps, { skipClicks: 0, minTaps: 5, windowMs: MATCH_MS, maxSpreadMs: 45 });
     $('calibStart').hidden = false;
     $('calibStart').textContent = 'TRY AGAIN';
-    if (offs.length < 5) {
-      $('calibOut').textContent = `Only ${offs.length} of ${CLICKS} taps matched a click. Try again and tap with the sound.`;
+    if (r.used < 5) {
+      $('calibOut').textContent = `Only ${r.used} of ${CLICKS} taps matched a click. Try again and tap with the sound.`;
       return;
     }
-    const m = median(offs);
-    const spread = median(offs.map((o) => Math.abs(o - m)));
+    const m = r.offsetMs;
     this.result = Math.max(-300, Math.min(300, Math.round(m / 5) * 5));
-    $('calibOut').innerHTML = `You tap <b>${Math.abs(Math.round(m))} ms ${m >= 0 ? 'after' : 'before'}</b> you hear the click (spread ±${Math.round(spread)} ms).`
-      + (spread > 45 ? ' That was loose; another try may be steadier.' : '');
+    $('calibOut').innerHTML = `You tap <b>${Math.abs(Math.round(m))} ms ${m >= 0 ? 'after' : 'before'}</b> you hear the click (spread ±${Math.round(r.spreadMs)} ms).`
+      + (r.reliable ? '' : ' That was loose; another try may be steadier.');
     $('calibApply').hidden = false;
     $('calibApply').textContent = `USE ${this.result > 0 ? '+' : ''}${this.result} MS`;
     $<HTMLButtonElement>('calibApply').focus({ preventScroll: true });

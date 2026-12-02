@@ -523,8 +523,8 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
 
 - **Audio.** The placeholder synth (`src/audio/synth/placeholder.ts`) has
   only been checked by its structure, never listened to. Agent C replaces it.
-  There is no tap-to-calibrate screen yet. The game uses
-  `calibrateFromLastRun()` (mean offset) and the settings slider instead.
+  Tap calibration lives in Settings (`src/ui/calibrate.ts`, maths from
+  `src/audio/calibration.ts`); results also offer `calibrateFromLastRun()`.
 - **Jet.** Shipped levels judge jet with required holds. The open-loop noise
   bot drifts in floating jet/zig sections (errors compound), so its clear
   rates there understate what a player who corrects by eye achieves.
