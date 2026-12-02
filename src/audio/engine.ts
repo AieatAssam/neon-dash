@@ -160,10 +160,18 @@ export class AudioEngine {
     const when = ctx.currentTime + delaySec;
     this.startCtxTime = when;
     this.startOffset = fromSec;
+    // looping charts (parts.loop, e.g. endless-grid) loop sample-exactly at
+    // the chart length; song time keeps counting up across loops
+    const loopSec = (chart.parts as { loop?: boolean } | undefined)?.loop ? chartDurationSec(chart) : 0;
     for (const [id, buf] of rendered.stems) {
-      if (fromSec >= buf.duration) continue;
+      if (fromSec >= buf.duration && !loopSec) continue;
       const src = ctx.createBufferSource();
       src.buffer = buf;
+      if (loopSec) {
+        src.loop = true;
+        src.loopStart = 0;
+        src.loopEnd = Math.round(loopSec * buf.sampleRate) / buf.sampleRate;
+      }
       let g = this.layerGains.get(id);
       if (!g) {
         g = ctx.createGain();
@@ -173,7 +181,7 @@ export class AudioEngine {
       g.gain.cancelScheduledValues(0);
       g.gain.value = this.layerLevels.get(id) ?? 0;
       src.connect(g);
-      if (fromSec >= 0) src.start(when, fromSec);
+      if (fromSec >= 0) src.start(when, loopSec ? fromSec % src.loopEnd : fromSec);
       else src.start(when - fromSec, 0);
       this.sources.push(src);
     }

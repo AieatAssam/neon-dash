@@ -326,9 +326,9 @@ generated charts also get full music). Guarantees, checked by
   at about 0 dBFS. The hype layer sits about 10 dB under main in drops and is
   quieter elsewhere. Intros and breaks sit >= 1.5 dB below the drops.
 - Endless loop: the buffer past `chartDurationSec` repeats the loop sample for
-  sample (reverb/delay tails and sidechain wrap). For gapless looping set
-  `src.loop = true; src.loopEnd = chartDurationSec(chart)` on the main and hype
-  sources (engine change, not done yet).
+  sample (reverb/delay tails and sidechain wrap). `engine.play()` loops such
+  charts gaplessly, with `loopEnd` set to the chart length. Song time keeps
+  counting up across loops, so the beat grid simply continues.
 
 Stems: `main` (stereo) and `hype` (mono 16th arp, 16th shaker, octave-up
 hook). The game fades `hype` in on hype level and sets it to 1 in overdrive.
