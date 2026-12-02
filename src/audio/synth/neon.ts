@@ -1,0 +1,719 @@
+/**
+ * 'neon' track synth: full offline arrangement of a SongChart straight into
+ * PCM (no Web Audio). The arrangement follows the chart's sections:
+ *
+ *   intro  kick (soft for gentle tracks) + hats + pad + filtered arp
+ *   verse  full drums, light bass, pad/stabs, hook preview on a pluck
+ *   build  bass + arp opening up, snare roll 1/4 -> 1/8 -> 1/16 -> 1/32,
+ *          riser, half-beat gap and a reverse cymbal into the drop
+ *   drop   everything: sidechained bass, chords, lead hook (A/B answer,
+ *          octave doubling later), open hats/ride, crash + impact on entry
+ *   break  no main kick, but a muffled kick + rim + pluck on EVERY beat so
+ *          the pulse is always audible; pad + hook on a soft lead; a short
+ *          break that leads into a drop gets a mini-build in its last bar
+ *   outro  drums thin out, hook B on a pluck, final hit on the last downbeat
+ *
+ * Every beat has a transient placed at round((offsetSec + beat*60/bpm)*sr),
+ * computed from the integer beat index, so there is no drift. Fills land on
+ * phrase ends (every 8 bars, smaller ones every 4).
+ *
+ * Stems: main (stereo) and hype (mono, lower rate): 16th arp, 16th shaker and
+ * an octave-up hook, faded in by the game on hype/overdrive.
+ *
+ * Memory (90 s, high quality): main 2 x 44.1 kHz float = 32 MB (as an
+ * AudioBuffer), hype 1 x 24 kHz = 8.6 MB. While rendering, two more stereo
+ * buses and two half-rate sends exist (~+45 MB transient). Low quality
+ * renders main at 22.05 kHz and hype at 16 kHz (16 MB + 5.8 MB).
+ */
+import type { SongChart, SongSection } from '../../sim/song';
+import { chartDurationSec } from '../../sim/song';
+import type { StemSpec, TrackSynth } from '../types';
+import { addInto, panGains } from './dsp';
+import { compress, limit, pingPong, reverb, upsampleAdd } from './fx';
+import {
+  acidBar, bass, chop, clap, crash, downlifter, hat, impact, Kit, kick, lead, pluck, reverseCymbal, rim, ride, riser, snare, supersaw, tom,
+  type AcidStep, type ChordOpts, type Mono, type Stereo,
+} from './instruments';
+import { styleFor, type LeadSound, type Style } from './styles';
+import { chordDegAt, chordSemiAt, degSemi, fold, parseMelody, type MelNote } from './theory';
+
+export type AudioQuality = 'high' | 'low';
+
+let quality: AudioQuality | null = null;
+
+/** Force the render quality (null = auto-detect from the device). */
+export function setTrackQuality(q: AudioQuality | null): void {
+  quality = q;
+}
+
+export function trackQuality(): AudioQuality {
+  if (quality) return quality;
+  const nav = (globalThis as { navigator?: { hardwareConcurrency?: number; deviceMemory?: number } }).navigator;
+  if (nav && ((nav.deviceMemory !== undefined && nav.deviceMemory <= 2) || (nav.hardwareConcurrency !== undefined && nav.hardwareConcurrency <= 2))) return 'low';
+  return 'high';
+}
+
+/** Master ceilings: main + hype at full level still stays at ~1.0. */
+export const MAIN_CEILING = 0.82;
+export const HYPE_CEILING = 0.2;
+
+type Bus = 'dry' | 'duck';
+
+/** Group gains (mix balance). The whole mix is then normalized so the loudest section hits MIX_RMS before the master bus. */
+const G = { kick: 0.75, bass: 0.6, acid: 0.8, hats: 1.5, chords: 1.35, lead: 1.4 };
+const MIX_RMS = 0.2;
+
+class Mixer {
+  readonly dryL: Float32Array;
+  readonly dryR: Float32Array;
+  readonly duckL: Float32Array;
+  readonly duckR: Float32Array;
+  readonly rev: Float32Array;
+  readonly dly: Float32Array;
+  constructor(readonly n: number, readonly sr: number, private spb: number, private offset: number, sends: boolean) {
+    this.dryL = new Float32Array(n);
+    this.dryR = new Float32Array(n);
+    this.duckL = new Float32Array(n);
+    this.duckR = new Float32Array(n);
+    const h = sends ? (n >> 1) + 1 : 1;
+    this.rev = new Float32Array(h);
+    this.dly = new Float32Array(h);
+  }
+  /** Sample index of a beat (float beats allowed; computed from the beat, never accumulated). */
+  at(beat: number): number {
+    return Math.round((this.offset + beat * this.spb) * this.sr);
+  }
+  private send(buf: Float32Array, src: Float32Array, at: number, g: number): void {
+    if (g === 0 || buf.length <= 1) return;
+    const k0 = Math.max(0, -at);
+    const k1 = Math.min(src.length, 2 * buf.length - at - 2);
+    const gg = g * 0.5;
+    for (let k = k0; k < k1; k++) buf[(at + k) >> 1] += src[k] * gg;
+  }
+  mono(src: Mono, beat: number, gain: number, pan: number, bus: Bus, rev = 0, dly = 0): void {
+    const at = this.at(beat);
+    const [gl, gr] = panGains(pan);
+    addInto(bus === 'dry' ? this.dryL : this.duckL, src, at, gain * gl);
+    addInto(bus === 'dry' ? this.dryR : this.duckR, src, at, gain * gr);
+    this.send(this.rev, src, at, gain * rev);
+    this.send(this.dly, src, at, gain * dly);
+  }
+  stereo(src: Stereo, beat: number, gain: number, bus: Bus, rev = 0, dly = 0, width = 1): void {
+    const at = this.at(beat);
+    const a = (1 + width) / 2;
+    const b = (1 - width) / 2;
+    const L = bus === 'dry' ? this.dryL : this.duckL;
+    const R = bus === 'dry' ? this.dryR : this.duckR;
+    addInto(L, src[0], at, gain * a);
+    addInto(R, src[1], at, gain * a);
+    if (b > 0) {
+      addInto(L, src[1], at, gain * b);
+      addInto(R, src[0], at, gain * b);
+    }
+    this.send(this.rev, src[0], at, gain * rev * 0.5);
+    this.send(this.rev, src[1], at, gain * rev * 0.5);
+    this.send(this.dly, src[0], at, gain * dly);
+  }
+}
+
+interface BarCtx {
+  bar: number;
+  sec: SongSection;
+  secIdx: number;
+  /** Bar index within the section. */
+  p: number;
+  secLen: number;
+  e: number;
+  next: SongSection | null;
+  prev: SongSection | null;
+  last: boolean;
+  /** Which occurrence of this section kind (0 = first drop, 1 = second ...). */
+  nth: number;
+  /** Break that sits between a build and a drop. */
+  fakeout: boolean;
+  /** Section transitions into a drop at its end. */
+  intoDrop: boolean;
+  chordSemi: number;
+  chordDeg: number;
+}
+
+function sectionIdx(chart: SongChart, bar: number): number {
+  const s = chart.sections;
+  for (let i = 0; i < s.length; i++) if (bar >= s[i].startBar && bar < s[i].endBar) return i;
+  return -1;
+}
+
+function barCtx(chart: SongChart, bar: number, loop: boolean): BarCtx | null {
+  const i = sectionIdx(chart, bar);
+  if (i < 0) return null;
+  const S = chart.sections;
+  const sec = S[i];
+  const p = bar - sec.startBar;
+  const secLen = sec.endBar - sec.startBar;
+  const next = i + 1 < S.length ? S[i + 1] : loop ? S[0] : null;
+  const prev = i > 0 ? S[i - 1] : loop ? S[S.length - 1] : null;
+  let nth = 0;
+  for (let j = 0; j < i; j++) if (S[j].kind === sec.kind) nth++;
+  return {
+    bar, sec, secIdx: i, p, secLen, e: sec.energy, next, prev, last: p === secLen - 1, nth,
+    fakeout: sec.kind === 'break' && prev?.kind === 'build' && next?.kind === 'drop',
+    intoDrop: next?.kind === 'drop' && sec.kind !== 'drop',
+    chordSemi: chordSemiAt(chart, bar), chordDeg: chordDegAt(chart, bar),
+  };
+}
+
+/** Snap a semitone (from tonic) onto the chart's scale. */
+function snapScale(scale: number[], semi: number): number {
+  const o = Math.floor(semi / 12);
+  const pc = semi - o * 12;
+  let best = scale[0];
+  for (const s of scale) if (Math.abs(s - pc) < Math.abs(best - pc)) best = s;
+  return best + o * 12;
+}
+
+function parseAcid(src: string): AcidStep[] {
+  return src.trim().split(/\s+/).map((t) => {
+    if (t === '.') return { note: null, accent: false, slide: false };
+    const accent = t.includes('!');
+    const slide = t.includes('~');
+    return { note: parseInt(t.replace(/[!~]/g, ''), 10), accent, slide };
+  });
+}
+
+interface Song {
+  chart: SongChart;
+  st: Style;
+  kit: Kit;
+  mx: Mixer;
+  bpb: number;
+  spb: number;
+  loop: boolean;
+  hookA: MelNote[];
+  hookB: MelNote[];
+  /** Beats where a sidechaining kick sounds. */
+  kicks: number[];
+}
+
+// ----------------------------------------------------------- arrangement
+
+const PAD: ChordOpts = { voices: 4, detune: 0.13, cutoff: 1100, envCut: 0, envDecay: 1, attack: 0.35, release: 0.7, decay: 0 };
+
+function chordMidis(s: Song, c: BarCtx, lo: number): number[] {
+  const { chart } = s;
+  const tones = [0, 2, 4].map((d) => degSemi(chart.scale, c.chordDeg + d));
+  return tones.map((t) => fold(chart.rootMidi + t, lo)).sort((a, b) => a - b);
+}
+
+function bassMidi(s: Song, c: BarCtx): number {
+  return fold(s.chart.rootMidi + c.chordSemi, s.st.bassLo);
+}
+
+function drums(s: Song, c: BarCtx): void {
+  const { mx, kit, st, bpb } = s;
+  const b0 = c.bar * bpb;
+  const kind = c.sec.kind;
+  const e = c.e;
+  const tail = st.tunedKick ? (440 * Math.pow(2, (fold(s.chart.rootMidi, 28) - 69) / 12)) : 0;
+  const K = kick(kit, st.kick, tail);
+  const quietBreak = kind === 'break';
+  // --- kick / pulse on every beat
+  for (let bt = 0; bt < bpb; bt++) {
+    const beat = b0 + bt;
+    if (quietBreak) {
+      const lastBar = c.last && c.intoDrop;
+      mx.mono(kick(kit, 'muffled'), beat, lastBar ? 0.75 : 0.6, 0, 'dry');
+      mx.mono(rim(kit), beat, 0.55, 0.1, 'dry', 0.12);
+      continue;
+    }
+    let v = 0.95;
+    if (kind === 'intro') v = st.gentle ? 0.55 + 0.25 * (c.p / c.secLen) : 0.8 + 0.15 * (c.p / c.secLen);
+    if (kind === 'outro') v = 0.9 - 0.25 * (c.p / c.secLen);
+    mx.mono(K, beat, v * G.kick, 0, 'dry');
+    s.kicks.push(beat);
+    if (st.gentle && (kind === 'intro' || kind === 'outro')) mx.mono(rim(kit), beat, 0.18, -0.2, 'dry', 0.1);
+  }
+  // --- backbeat
+  const roll = kind === 'build' && c.p >= Math.floor(c.secLen / 2);
+  const backbeat = (kind === 'verse' || kind === 'drop' || kind === 'outro' || (kind === 'build' && !roll) || (kind === 'intro' && c.p >= 4 && !st.gentle) || (kind === 'intro' && st.gentle && c.p >= c.secLen - 2));
+  if (backbeat) {
+    for (const bt of [1, 3]) {
+      if (st.snare === 'clap') mx.mono(clap(kit), b0 + bt, 0.5 + 0.1 * e, 0.05, 'dry', 0.25);
+      else if (st.snare === 'gated') mx.mono(snare(kit, true), b0 + bt, 0.5, 0, 'dry', 0.5);
+      else {
+        mx.mono(snare(kit, false), b0 + bt, 0.45, 0, 'dry', 0.2);
+        if (kind === 'drop') mx.mono(clap(kit), b0 + bt, 0.25, 0.1, 'dry', 0.2);
+      }
+    }
+  }
+  if (quietBreak) {
+    // soft clap on 2 & 4 keeps the groove readable
+    for (const bt of [1, 3]) mx.mono(clap(kit), b0 + bt, 0.16, 0.1, 'dry', 0.5);
+  }
+  // --- hats
+  const hatsOn = kind !== 'intro' || c.p >= 2 || !st.gentle;
+  if (hatsOn) {
+    const sixteenths = kind === 'drop' && st.hats16;
+    for (let st16 = 0; st16 < bpb * 4; st16++) {
+      const pos = st16 % 4;
+      const beat = b0 + st16 / 4;
+      if (pos === 2) {
+        const open = kind === 'drop' && st.openHat;
+        if (open) mx.mono(hat(kit, true), beat, (0.14 + 0.04 * e) * G.hats, 0.25, 'dry', 0.05);
+        else mx.mono(hat(kit, false), beat, (quietBreak ? 0.07 : 0.2 + 0.12 * e) * G.hats, 0.25, 'dry');
+      } else if (sixteenths || (kind === 'build' && c.p >= c.secLen - 2)) {
+        const v = pos === 0 ? 0.1 : 0.15;
+        mx.mono(hat(kit, false), beat, (v + ((st16 * 7) % 5) * 0.012) * G.hats, -0.3, 'dry');
+      }
+    }
+    // little variation on every 4th bar
+    if (c.p % 4 === 3 && kind !== 'break' && kind !== 'build') mx.mono(hat(kit, true), b0 + 3.75, 0.12, -0.35, 'dry', 0.1);
+  }
+  // --- ride
+  if (kind === 'drop' && (st.ride === 'drop' || (st.ride === 'drop2' && c.nth >= 1))) {
+    for (let bt = 0; bt < bpb; bt++) mx.mono(ride(kit), b0 + bt + 0.5, 0.11 * G.hats, 0.4, 'dry', 0.1);
+  }
+  // --- builds: snare roll + riser + gap + reverse cymbal
+  if (kind === 'build' || (c.intoDrop && kind === 'break' && c.last) || (c.intoDrop && kind === 'verse' && c.last)) {
+    buildRoll(s, c);
+  }
+  // --- fills at phrase ends (not where a build roll is running)
+  const rolling = kind === 'build' || c.intoDrop && c.last;
+  if (!rolling && kind !== 'break' && (c.p % 8 === 7 || (c.last && c.secLen % 8 !== 0))) fill(s, c, true);
+  else if (!rolling && kind === 'drop' && c.p % 4 === 3) fill(s, c, false);
+  // --- crashes
+  if ((kind === 'drop' && c.p % 8 === 0) || (c.p === 0 && (kind === 'verse' || kind === 'outro'))) {
+    mx.stereo(crash(kit), b0, kind === 'drop' ? 0.32 : 0.2, 'dry', 0.15);
+  }
+  if (kind === 'drop' && c.p === 0) {
+    mx.mono(impact(kit), b0, 0.55, 0, 'dry', 0.35);
+    mx.mono(downlifter(kit, s.spb * bpb * 2), b0, 0.18, -0.2, 'dry', 0.3);
+  }
+  if (kind === 'break' && c.p === 0) {
+    mx.stereo(crash(kit), b0, 0.2, 'dry', 0.4);
+    mx.mono(downlifter(kit, s.spb * bpb * 2), b0, 0.2, 0.2, 'dry', 0.4);
+    if (c.fakeout) mx.mono(chop(kit, s.chart.rootMidi + 24 + 7, s.spb * 0.75, 'e', 'o'), b0, 0.4, 0, 'dry', 0.6, 0.4);
+  }
+}
+
+function buildRoll(s: Song, c: BarCtx): void {
+  const { mx, kit, bpb, st } = s;
+  const b0 = c.bar * bpb;
+  const isBuild = c.sec.kind === 'build';
+  const half = Math.floor(c.secLen / 2);
+  if (isBuild && c.p < half) return;
+  const rem = isBuild ? c.secLen - c.p : 1; // bars until the drop (1 = last bar)
+  const prog = isBuild ? (c.p - half + 1) / Math.max(1, c.secLen - half) : 1;
+  const sn = (pitch: number) => (st.snare === 'clap' ? clap(kit) : snare(kit, st.snare === 'gated', pitch));
+  const div = rem >= 4 ? 1 : rem === 3 ? 2 : rem === 2 ? 2 : 4;
+  for (let bt = 0; bt < bpb; bt++) {
+    let d = div;
+    if (rem === 2 && bt >= 2) d = 4;
+    if (rem === 1 && bt === bpb - 1) d = 8;
+    for (let k = 0; k < d; k++) {
+      const beat = b0 + bt + k / d;
+      if (rem === 1 && bt === bpb - 1 && k / d >= 0.5) continue; // the gap before the drop
+      const u = (bt + k / d) / bpb;
+      const v = 0.18 + 0.32 * Math.min(1, (prog - 1 / Math.max(1, c.secLen - half)) + u / Math.max(1, c.secLen - half));
+      const pitch = Math.round(prog * 6 + u * 2);
+      mx.mono(st.snare === 'clap' ? snare(kit, false, pitch) : sn(pitch), beat, v, (k % 2 ? 0.1 : -0.1), 'dry', 0.2);
+    }
+  }
+  if (c.p === half || (!isBuild && c.last)) {
+    const bars = isBuild ? c.secLen - half : 1;
+    mx.stereo(riser(kit, s.spb * bpb * bars), b0, 0.32, 'dry', 0.2);
+  }
+  if (c.last) {
+    const rc = reverseCymbal(kit, s.spb * 2);
+    mx.stereo(rc, b0 + bpb - 2 + 2 - rc[0].length / mx.sr / s.spb, 0.35, 'dry', 0.1);
+  }
+}
+
+function fill(s: Song, c: BarCtx, big: boolean): void {
+  const { mx, kit, st, bpb } = s;
+  const b0 = c.bar * bpb;
+  if (big && st.toms) {
+    const base = 90 * Math.pow(2, ((s.chart.rootMidi % 12) - 3) / 12);
+    const hz = [base * 2, base * 1.6, base * 1.33, base];
+    for (let k = 0; k < 4; k++) mx.mono(tom(kit, hz[k]), b0 + 3 + k / 4, 0.38, 0.4 - k * 0.25, 'dry', 0.25);
+  } else if (big) {
+    for (let k = 0; k < 4; k++) mx.mono(snare(kit, false, k), b0 + 3 + k / 4, 0.18 + k * 0.06, k % 2 ? 0.2 : -0.2, 'dry', 0.2);
+  } else {
+    mx.mono(snare(kit, false, 2), b0 + 3.75, 0.2, 0.2, 'dry', 0.15);
+  }
+}
+
+function bassLine(s: Song, c: BarCtx): void {
+  const { mx, kit, st, bpb, spb } = s;
+  const kind = c.sec.kind;
+  if (kind === 'intro' || kind === 'break') return;
+  if (kind === 'outro' && c.p >= Math.ceil(c.secLen / 2)) return;
+  const b0 = c.bar * bpb;
+  const m = bassMidi(s, c);
+  const full = kind === 'drop';
+  const gap = (c.intoDrop && c.last) ? bpb - 0.5 : bpb; // silence before a drop
+  const e = c.e;
+  const cut = st.bassCutoff * (0.6 + 0.6 * e);
+  if (st.bass === 'acid') {
+    acid(s, c);
+    return;
+  }
+  const put = (beat: number, len: number, midi: number, g: number, env = 1) => {
+    if (beat - b0 >= gap) return;
+    mx.mono(bass(kit, st.bassSound, midi, Math.min(len, gap - (beat - b0)) * spb, cut, env), beat, g * G.bass, 0, 'duck');
+  };
+  const pat = full ? st.bass : st.bass === 'pulse8' ? 'pulse8' : 'offbeat';
+  if (pat === 'pulse8') {
+    for (let k = 0; k < bpb * 2; k++) put(b0 + k / 2, 0.42, m + (k % 4 === 3 && full ? 12 : 0), 0.5);
+  } else if (pat === 'offbeat') {
+    for (let bt = 0; bt < bpb; bt++) put(b0 + bt + 0.5, 0.42, m, 0.55);
+    if (full && c.bar % 2 === 1) put(b0 + 3.75, 0.2, m + 12, 0.4);
+  } else if (pat === 'rolling') {
+    for (let k = 0; k < bpb * 4; k++) {
+      if (k % 4 === 0) continue;
+      const oct = (k === 14 && c.bar % 2 === 1) || (k === 7 && c.bar % 4 === 3) ? 12 : 0;
+      put(b0 + k / 4, 0.22, m + oct, 0.5, k % 4 === 2 ? 0.6 : 0.3);
+    }
+  } else if (pat === 'swell') {
+    // hard dance off-beat "reverse" bass: swells into the next kick
+    for (let bt = 0; bt < bpb; bt++) put(b0 + bt + 0.45, 0.5, m + 12, 0.45);
+  }
+}
+
+function acid(s: Song, c: BarCtx): void {
+  const { mx, kit, st, bpb, spb, chart } = s;
+  const kind = c.sec.kind;
+  const pats = st.acid ?? [];
+  if (!pats.length) return;
+  const pi = kind === 'drop' ? (c.p % 4) : (c.p % 2) * 2;
+  const steps = parseAcid(pats[pi % pats.length]).map((x) => (x.note === null ? x : { ...x, note: snapScale(chart.scale, c.chordSemi + x.note) - c.chordSemi }));
+  if (c.intoDrop && c.last) for (let k = 14; k < 16; k++) steps[k] = { note: null, accent: false, slide: false };
+  // cutoff "knob": slow sweep across the section, brighter in drops
+  const u = (c.p % 8) / 8;
+  const base = kind === 'drop' ? 500 + 900 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * u)) + 200 * c.nth : kind === 'build' ? 300 + 700 * (c.p / c.secLen) : 260;
+  const cut = Math.round(base / 50) * 50;
+  const reso = kind === 'drop' ? 7 : 5;
+  const root = fold(chart.rootMidi + c.chordSemi, st.bassLo);
+  const buf = acidBar(kit, root, steps, spb / 4, cut, reso, kind === 'drop' ? 4 : 2.5, 0.16);
+  mx.mono(buf, c.bar * bpb, (kind === 'drop' ? 0.42 : 0.34) * G.acid, 0.05, 'duck', 0.08, 0.15);
+}
+
+function chords(s: Song, c: BarCtx): void {
+  const { mx, kit, st, bpb, spb } = s;
+  const kind = c.sec.kind;
+  const b0 = c.bar * bpb;
+  const barSec = bpb * spb;
+  const lo = s.chart.rootMidi + 12 + 3;
+  const ms = chordMidis(s, c, lo);
+  const padOn = kind !== 'drop' || st.chords === 'pad';
+  if (padOn) {
+    let cutoff = 700 + 900 * c.e;
+    if (kind === 'build') cutoff = 600 + 2400 * (c.p + 1) / c.secLen;
+    if (kind === 'intro') cutoff = 500 + 900 * (c.p + 1) / c.secLen;
+    const opts: ChordOpts = { ...PAD, cutoff: Math.round(cutoff / 300) * 300 };
+    const g = (kind === 'drop' ? 0.26 : kind === 'break' ? 0.3 : 0.24) * G.chords;
+    mx.stereo(supersaw(kit, [...ms, ms[0] + 12], barSec - 0.02, opts), b0, g, 'duck', 0.45, 0, 0.9);
+  }
+  if (kind === 'drop') {
+    if (st.chords === 'stab') {
+      const o: ChordOpts = { voices: 7, detune: 0.2, cutoff: 1800, envCut: 4000, envDecay: 0.08, attack: 0.002, release: 0.05, decay: 0.18 };
+      for (const step of st.stabRhythm) mx.stereo(supersaw(kit, [...ms, ms[0] + 12], spb * 0.22, o), b0 + step / 4, 0.42 * G.chords, 'duck', 0.25, 0.3);
+    } else if (st.chords === 'saw') {
+      const o: ChordOpts = { voices: 7, detune: 0.18, cutoff: 2600 + 600 * c.nth, envCut: 1500, envDecay: 0.15, attack: 0.004, release: 0.08, decay: 0 };
+      // two half-bar hits so the pump re-articulates
+      for (const h of [0, 2]) mx.stereo(supersaw(kit, [...ms, ms[0] + 12], spb * 2 - 0.02, o), b0 + h, 0.3 * G.chords, 'duck', 0.25);
+    } else {
+      // synthwave: chord stabs on the off-beats on top of the pad
+      const o: ChordOpts = { voices: 5, detune: 0.12, cutoff: 1600, envCut: 2500, envDecay: 0.1, attack: 0.003, release: 0.08, decay: 0.3 };
+      for (const bt of [0.5, 1.5, 2.5, 3.5]) mx.stereo(supersaw(kit, ms, spb * 0.4, o), b0 + bt, 0.22 * G.chords, 'duck', 0.3, 0.2);
+    }
+  }
+  if (kind === 'verse' && st.chords === 'stab' && c.p % 8 >= 4) {
+    const o: ChordOpts = { voices: 5, detune: 0.18, cutoff: 900, envCut: 1500, envDecay: 0.06, attack: 0.002, release: 0.05, decay: 0.15 };
+    for (const step of st.stabRhythm) mx.stereo(supersaw(kit, ms, spb * 0.2, o), b0 + step / 4, 0.24, 'duck', 0.2, 0.35);
+  }
+}
+
+function leadNote(s: Song, sound: LeadSound, midi: number, beat: number, len: number, gain: number, idx: number, rev: number, dly: number, bright = 1): void {
+  const { mx, kit, spb, st } = s;
+  const sec = len * spb;
+  switch (sound) {
+    case 'supersaw': {
+      const o: ChordOpts = { voices: 7, detune: 0.16, cutoff: 3500 * bright + 800, envCut: 2500, envDecay: 0.12, attack: 0.004, release: 0.12, decay: 0 };
+      mx.stereo(supersaw(kit, [midi], sec, o), beat, gain * 0.9, 'duck', rev, dly);
+      mx.stereo(supersaw(kit, [midi + 12], sec, { ...o, voices: 3, cutoff: 3000 }), beat, gain * 0.22, 'duck', rev, dly);
+      break;
+    }
+    case 'chop': {
+      const vs = st.vowels ?? ['ao'];
+      const v = vs[idx % vs.length];
+      mx.mono(chop(kit, midi, Math.min(sec, spb * 0.9), v[0], v[1] ?? v[0]), beat, gain * 1.1, (idx % 3 - 1) * 0.15, 'duck', rev, dly);
+      break;
+    }
+    default:
+      mx.stereo(lead(kit, sound, midi, sec, bright), beat, gain, 'duck', rev, dly);
+  }
+}
+
+function hook(s: Song, c: BarCtx, notes: MelNote[], sound: LeadSound, gain: number, octave: number, rev: number, dly: number, bright = 1): void {
+  const { chart, bpb, st } = s;
+  const hb = c.bar % 4;
+  const b0 = c.bar * bpb;
+  const cut = c.intoDrop && c.last ? bpb - 0.5 : 99;
+  notes.forEach((n, idx) => {
+    if (n.beat < hb * 4 || n.beat >= hb * 4 + 4) return;
+    const rel = n.beat - hb * 4;
+    if (rel >= cut) return;
+    const midi = chart.rootMidi + st.leadOct + octave + degSemi(chart.scale, n.deg);
+    leadNote(s, sound, midi, b0 + rel, Math.min(n.len, cut - rel) * 0.95, gain * (n.accent ? 1.15 : 1), idx, rev, dly, bright);
+  });
+}
+
+function melody(s: Song, c: BarCtx): void {
+  const { st } = s;
+  const kind = c.sec.kind;
+  const answer = (c.p >> 2) % 2 === 1;
+  const notes = answer ? s.hookB : s.hookA;
+  if (kind === 'drop') {
+    const sound = c.nth >= 1 && st.lead2 ? st.lead2 : st.lead;
+    const g = (sound === 'chop' ? 0.4 : sound === 'screech' ? 0.26 : 0.3) * G.lead;
+    hook(s, c, notes, sound, g, 0, 0.25, 0.22);
+    // third phrase / second drop: octave doubling for lift
+    if (c.p >= 8 || c.nth >= 1) hook(s, c, notes, 'bell', 0.12, 12, 0.3, 0.3);
+  } else if (kind === 'break') {
+    const g = (st.breakLead === 'chop' ? 0.3 : st.breakLead === 'supersaw' ? 0.22 : 0.26) * G.lead;
+    const bright = c.fakeout ? 0.3 : 0.6;
+    hook(s, c, notes, st.breakLead, g, 0, 0.5, 0.3, bright);
+  } else if (kind === 'verse' && c.p % 8 >= 4) {
+    hook(s, c, notes, 'bell', 0.16, 0, 0.4, 0.3);
+  } else if (kind === 'outro' && c.p < Math.max(2, c.secLen - 2)) {
+    hook(s, c, s.hookB, 'bell', 0.14, 0, 0.5, 0.35);
+  } else if (kind === 'build' && c.p < Math.floor(c.secLen / 2)) {
+    hook(s, c, s.hookA, 'bell', 0.12, 0, 0.4, 0.3);
+  }
+}
+
+function arp(s: Song, c: BarCtx): void {
+  const { mx, kit, st, bpb, spb, chart } = s;
+  const kind = c.sec.kind;
+  const b0 = c.bar * bpb;
+  const cn = ((c.chordDeg % 7) + 7) % 7;
+  const base = chart.rootMidi + 12;
+  if (kind === 'break') {
+    // quarter-note pluck pulse: one chord tone per beat
+    for (let bt = 0; bt < bpb; bt++) {
+      const d = cn + [0, 2, 4, 2][bt];
+      mx.mono(pluck(kit, base + 12 + degSemi(chart.scale, d), spb * 0.5, 0.5), b0 + bt, 0.2, bt % 2 ? 0.3 : -0.3, 'duck', 0.3, 0.3);
+    }
+    return;
+  }
+  let gain = 0;
+  let bright = 0.5;
+  if (kind === 'intro' && (c.p >= 2 || st.gentle)) {
+    gain = 0.13;
+    bright = 0.15 + 0.5 * (c.p / c.secLen);
+  } else if (kind === 'verse') {
+    gain = 0.13;
+    bright = 0.5;
+  } else if (kind === 'build') {
+    gain = 0.15;
+    bright = 0.3 + 0.7 * ((c.p + 1) / c.secLen);
+  } else if (kind === 'drop' && st.arpInDrop) {
+    gain = 0.09;
+    bright = 0.8;
+  } else if (kind === 'outro') {
+    gain = 0.1;
+    bright = 0.4;
+  }
+  if (!gain) return;
+  const gap = c.intoDrop && c.last ? bpb * 4 - 2 : bpb * 4;
+  for (let k = 0; k < gap; k++) {
+    const d = cn + st.arp[k % st.arp.length];
+    const midi = base + degSemi(chart.scale, d);
+    const acc = k % 4 === 0 ? 1.25 : 1;
+    mx.mono(pluck(kit, midi, spb * 0.22, bright, st.arpSquare), b0 + k / 4, gain * acc, k % 2 ? 0.35 : -0.35, 'duck', 0.15, 0.25);
+  }
+}
+
+function finalHit(s: Song): void {
+  const { mx, kit, st, bpb, chart } = s;
+  const beat = chart.lengthBars * bpb;
+  const c = barCtx(chart, chart.lengthBars - 1, false);
+  if (!c) return;
+  mx.mono(kick(kit, st.kick), beat, 0.9, 0, 'dry');
+  mx.stereo(crash(kit), beat, 0.32, 'dry', 0.3);
+  mx.mono(impact(kit), beat, 0.4, 0, 'dry', 0.4);
+  const ms = chordMidis(s, { ...c, chordDeg: chordDegAt(chart, 0), chordSemi: chordSemiAt(chart, 0) }, chart.rootMidi + 15);
+  mx.stereo(supersaw(kit, [...ms, ms[0] + 12], s.spb * 3, { ...PAD, attack: 0.005, cutoff: 2400, envCut: 2000, envDecay: 0.3, decay: 0.8, release: 0.5 }), beat, 0.3, 'dry', 0.5);
+}
+
+// ----------------------------------------------------------- render
+
+/** Sidechain gain curve from kick beats (sample-accurate). */
+function applyDuck(s: Song, n: number, loopN: number): void {
+  const { mx, st } = s;
+  const sr = mx.sr;
+  const depth = st.duck;
+  const relN = Math.round(s.spb * 0.55 * sr);
+  const attN = Math.max(1, Math.round(0.003 * sr));
+  const shape = new Float32Array(relN);
+  for (let k = 0; k < relN; k++) {
+    const u = k / relN;
+    const down = k < attN ? k / attN : 1;
+    const rec = u < 0.12 ? 0 : Math.pow((u - 0.12) / 0.88, 1.6);
+    shape[k] = 1 - depth * down * (1 - rec);
+  }
+  const starts = [...new Set(s.kicks)].map((b) => mx.at(b)).sort((a, b) => a - b);
+  if (loopN > 0 && starts.length) {
+    // the previous loop's last kick ducks the start of this one
+    starts.unshift(starts[starts.length - 1] - loopN);
+  }
+  const L = mx.duckL;
+  const R = mx.duckR;
+  for (let j = 0; j < starts.length; j++) {
+    const a = Math.max(0, starts[j]);
+    const end = Math.min(n, starts[j] + relN, j + 1 < starts.length ? starts[j + 1] : n);
+    for (let i = a; i < end; i++) {
+      const g = shape[i - starts[j]];
+      L[i] *= g;
+      R[i] *= g;
+    }
+  }
+}
+
+function newSong(chart: SongChart, sr: number, n: number, sends: boolean): Song {
+  const st = styleFor(chart);
+  const spb = 60 / chart.bpm;
+  return {
+    chart, st, kit: new Kit(sr), mx: new Mixer(n, sr, spb, chart.offsetSec, sends), bpb: chart.beatsPerBar, spb,
+    loop: !!(chart.parts && (chart.parts as { loop?: boolean }).loop),
+    hookA: parseMelody(st.hookA), hookB: parseMelody(st.hookB), kicks: [],
+  };
+}
+
+/** Fold everything past loopN back onto the start (circular buffer). */
+function foldTail(buf: Float32Array, loopN: number): void {
+  for (let i = loopN; i < buf.length; i++) buf[i - loopN] += buf[i];
+}
+
+function finish(s: Song, out: Float32Array[], length: number, loopN: number, ceiling: number, channels: number, mixSends: boolean): Float32Array[] {
+  const { mx } = s;
+  const sr = mx.sr;
+  const n = loopN > 0 ? loopN : mx.n;
+  if (loopN > 0) {
+    foldTail(mx.dryL, loopN);
+    foldTail(mx.dryR, loopN);
+    foldTail(mx.duckL, loopN);
+    foldTail(mx.duckR, loopN);
+    const h = (loopN + 1) >> 1;
+    foldTail(mx.rev, h);
+    foldTail(mx.dly, h);
+  }
+  applyDuck(s, n, loopN);
+  const L = mx.dryL.subarray(0, n);
+  const R = mx.dryR.subarray(0, n);
+  for (let i = 0; i < n; i++) {
+    L[i] += mx.duckL[i];
+    R[i] += mx.duckR[i];
+  }
+  if (mixSends) {
+    const half = loopN > 0 ? (loopN + 1) >> 1 : mx.rev.length;
+    const [rl, rr] = reverb(mx.rev.subarray(0, half), sr / 2, s.st.revSize, 0.45, loopN > 0);
+    upsampleAdd(L, rl, s.st.revMix * 2.4);
+    upsampleAdd(R, rr, s.st.revMix * 2.4);
+    const [dl, dr] = pingPong(mx.dly.subarray(0, half), sr / 2, s.spb * 0.75, 0.38, 3500, loopN > 0);
+    upsampleAdd(L, dl, s.st.dlyMix * 1.2);
+    upsampleAdd(R, dr, s.st.dlyMix * 1.2);
+  }
+  // gain staging: loudest section -> MIX_RMS (keeps relative section dynamics)
+  let loud = 0;
+  for (const sec of s.chart.sections) {
+    const a = Math.max(0, mx.at(sec.startBar * s.bpb));
+    const b = Math.min(n, mx.at(sec.endBar * s.bpb));
+    let ss = 0;
+    for (let i = a; i < b; i += 4) ss += L[i] * L[i] + R[i] * R[i];
+    loud = Math.max(loud, Math.sqrt((4 * ss) / Math.max(1, 2 * (b - a))));
+  }
+  const norm = loud > 0 ? (mixSends ? MIX_RMS : MIX_RMS * 0.5) / loud : 1;
+  for (let i = 0; i < n; i++) {
+    L[i] *= norm;
+    R[i] *= norm;
+  }
+  compress(L, R, sr, 0.3, 2.5, 0.01, 0.15, 1.3, loopN > 0 ? Math.max(0, n - sr) : -1);
+  limit(L, R, sr, ceiling, 0.0015, 0.08, loopN > 0);
+  // write output (loops repeat to fill the requested length)
+  for (let c = 0; c < channels; c++) {
+    const o = out[c];
+    for (let i = 0; i < length; i++) {
+      const j = loopN > 0 ? i % loopN : i;
+      if (j >= n) break;
+      o[i] = channels === 1 ? (L[j] + R[j]) * 0.5 : c === 0 ? L[j] : R[j];
+    }
+  }
+  return out;
+}
+
+function renderBuffers(chart: SongChart, sr: number, length: number, sends: boolean): { s: Song; loopN: number } {
+  const loop = !!(chart.parts && (chart.parts as { loop?: boolean }).loop);
+  const loopN = loop ? Math.round(chartDurationSec(chart) * sr) : 0;
+  const n = loop ? loopN + Math.round(2.5 * sr) : length;
+  return { s: newSong(chart, sr, n, sends), loopN };
+}
+
+export function renderMain(chart: SongChart, spec: StemSpec, length: number): Float32Array[] {
+  const { s, loopN } = renderBuffers(chart, spec.sampleRate, length, true);
+  for (let bar = 0; bar < chart.lengthBars; bar++) {
+    const c = barCtx(chart, bar, s.loop);
+    if (!c) continue;
+    drums(s, c);
+    bassLine(s, c);
+    chords(s, c);
+    melody(s, c);
+    arp(s, c);
+  }
+  if (!s.loop) finalHit(s);
+  const out = Array.from({ length: spec.channels }, () => new Float32Array(length));
+  return finish(s, out, length, loopN, MAIN_CEILING, spec.channels, true);
+}
+
+/** Hype/overdrive layer: 16th arp, 16th shaker, octave-up hook. Mono. */
+export function renderHype(chart: SongChart, spec: StemSpec, length: number): Float32Array[] {
+  const { s, loopN } = renderBuffers(chart, spec.sampleRate, length, false);
+  const { mx, kit, bpb, spb, st } = s;
+  for (let bar = 0; bar < chart.lengthBars; bar++) {
+    const c = barCtx(chart, bar, s.loop);
+    if (!c) continue;
+    const kind = c.sec.kind;
+    const b0 = bar * bpb;
+    const lvl = kind === 'drop' ? 1 : kind === 'break' || kind === 'intro' ? 0.6 : 0.8;
+    if (kind !== 'break') for (let bt = 0; bt < bpb; bt++) s.kicks.push(b0 + bt);
+    const cn = ((c.chordDeg % 7) + 7) % 7;
+    const pattern = [0, 4, 7, 9, 11, 9, 7, 4, 2, 4, 7, 11, 14, 11, 9, 7];
+    for (let k = 0; k < bpb * 4; k++) {
+      if (c.intoDrop && c.last && k >= bpb * 4 - 2) break;
+      const d = cn + pattern[(k + (bar % 2) * 4) % 16];
+      const midi = chart.rootMidi + 24 + degSemi(chart.scale, d);
+      mx.mono(pluck(kit, midi, spb * 0.2, 0.9, true), b0 + k / 4, 0.3 * lvl * (k % 4 === 0 ? 1.2 : 1), 0, 'duck');
+      if (k % 2 === 1 || kind === 'drop') mx.mono(hat(kit, false), b0 + k / 4, (k % 4 === 2 ? 0.35 : 0.22) * lvl, 0, 'dry');
+    }
+    if (kind === 'drop' || kind === 'break') {
+      hook(s, c, (c.p >> 2) % 2 ? s.hookB : s.hookA, 'bell', 0.3 * lvl, 12, 0, 0);
+    }
+    void st;
+  }
+  const out = [new Float32Array(length)];
+  return finish(s, out, length, loopN, HYPE_CEILING, 1, false);
+}
+
+export const neonSynth: TrackSynth = {
+  id: 'neon',
+  stems(): StemSpec[] {
+    const low = trackQuality() === 'low';
+    return [
+      { id: 'main', channels: 2, sampleRate: low ? 22050 : 44100 },
+      { id: 'hype', channels: 1, sampleRate: low ? 16000 : 24000 },
+    ];
+  },
+  renderPCM(chart, stem, length) {
+    return stem.id === 'hype' ? renderHype(chart, stem, length) : renderMain(chart, stem, length);
+  },
+};

@@ -12,7 +12,7 @@ export const VOLTAGE_ALLEY: SongChart = {
   rootMidi: 45, // A2
   scale: [0, 2, 3, 5, 7, 8, 10],
   progression: [0, -4, 3, -2], // Am F C G
-  synth: 'placeholder',
+  synth: 'neon',
   sections: [
     { name: 'INTRO', kind: 'intro', startBar: 0, endBar: 8, energy: 0.3 },
     { name: 'BUILD', kind: 'build', startBar: 8, endBar: 16, energy: 0.6 },
