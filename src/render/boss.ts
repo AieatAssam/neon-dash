@@ -18,7 +18,7 @@ export interface BossPose {
   phase: number;
   /** 0..1 rage (rises per phase). */
   rage: number;
-  /** Baton angles (radians, 0 = pointing left at the lane). */
+  /** Baton angles (radians, 0 = pointing left, positive = tip down), length 1.4 r from the shoulder (1.05 r below the head). */
   armA: number;
   armB: number;
   /** 0..1 flash of the baton that just fired (decays). */
@@ -86,9 +86,12 @@ export class BossTracker {
     const enter = Math.max(0, Math.min(1, (beat - (b.fromBeat - 2)) / 2));
     const leave = dead === null ? Math.max(0, Math.min(1, (b.toBeat + 2 - beat) / 2)) : 1;
     const e = enter * enter * (3 - 2 * enter);
-    const r = Math.max(1.6, Math.min(cam.viewH * 0.2, cam.viewW * 0.16, 3.2));
-    const x = cam.x + cam.viewW / 2 - r * 1.25 + (1 - e) * r * 3;
-    const y = Math.max(r + 2.5, cam.y + cam.viewH * 0.12) + Math.sin(v.realTime * 1.3) * 0.25 - (dead !== null ? dead * dead * 3 : 0);
+    // small enough that the coat (down to y - 2.1 r) always stays above the jump apex
+    // (~3.3 tiles), and fully on screen: never a shape in the lane
+    const r = Math.max(1.1, Math.min(cam.viewH * 0.11, cam.viewW * 0.1, 2.2));
+    const x = cam.x + cam.viewW / 2 - r * 1.3 + (1 - e) * r * 3;
+    const top = cam.y + cam.viewH / 2 - r * 1.15;
+    const y = Math.min(top, Math.max(3.6 + 2.1 * r, cam.y + cam.viewH * 0.2)) + Math.sin(v.realTime * 1.3) * 0.2 - (dead !== null ? dead * dead * 3 : 0);
     let phase = 0;
     for (let i = 0; i < b.phases.length; i++) if (beat >= b.phases[i].beat) phase = i;
     const rage = b.phases.length > 1 ? phase / (b.phases.length - 1) : 0;
@@ -106,6 +109,9 @@ export class BossTracker {
       if (this.fireArm) armA = armA + (toLane - armA) * fire;
       else armB = armB + (toLane - armB) * fire;
     }
+    // batons never reach down toward the lane (tip at most 0.9 r below the shoulder)
+    armA = Math.max(-1.2, Math.min(0.7, armA));
+    armB = Math.max(-1.2, Math.min(0.7, armB));
     const dx = v.player.x - x;
     const dy = v.player.y + 0.5 - y;
     const d = Math.hypot(dx, dy) || 1;

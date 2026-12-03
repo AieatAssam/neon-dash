@@ -10,7 +10,7 @@ import type { SimEvent } from '../../sim/events';
 import { beatBlockStateAt, boltPosAt, corridorAtX, crusherStateAt, pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
 import { BossTracker, type BossPose } from '../boss';
 import { xAtBeat } from '../../sim/timeline';
-import { COLORS, hslHex, mixHex, skinId, themeFor, trailId, type Palette, type SkinId, type Theme, type TrailId } from '../palette';
+import { COLORS, deathId, hslHex, mixHex, skinId, themeFor, trailId, type Palette, type SkinId, type Theme, type TrailId } from '../palette';
 import type { Quality, Renderer, RenderStats, ViewState } from '../types';
 import { Particles, PShape } from './particles';
 import { BANNER_PRI, BannerQueue, bannerFade, bannerY } from '../banner';
@@ -26,6 +26,9 @@ const C_WHITE = 0, C_PERFECT = 2, C_GREAT = 3, C_OK = 4, C_MISS = 5, C_PAD = 7, 
 const C_PLAYER = 13, C_ACCENT2 = 14, C_HAZARD = 15, C_SHARD = 16;
 
 interface Popup { text: string; color: string; x: number; y: number; age: number; life: number; size: number; world: boolean }
+
+/** The race ghost's own colour (never used for gameplay). */
+const GHOST_COLOR = '#b48cff';
 
 const MODE_LABEL: Record<PlayMode, string> = { runner: 'RUN', jet: 'JET', flip: 'FLIP', zig: 'ZIG', hop: 'HOP' };
 const GRADE_COLORS: Record<string, string> = { perfect: COLORS.perfect, great: COLORS.great, ok: COLORS.ok, miss: COLORS.miss, off: COLORS.off };
@@ -453,6 +456,34 @@ export class Canvas2DRenderer implements Renderer {
           this.addFlash(v, 0.6, '#ffffff');
           const cx = e.x;
           const cy = e.y + p.size / 2;
+          const dstyle = deathId(v.cosmetics?.death);
+          if (dstyle === 'implode') {
+            // collapses to a point, then a ring
+            for (let i = 0; i < 24; i++) {
+              const a = (i / 24) * Math.PI * 2;
+              P.spawn(cx + Math.cos(a) * 2.2, cy + Math.sin(a) * 2.2, -Math.cos(a) * 9, -Math.sin(a) * 9, 0.24, 0.12, i % 2 ? C_PLAYER : C_WHITE, PShape.Square, 0, 0);
+            }
+            P.spawn(cx, cy, 0, 0, 0.6, 0.2, C_PLAYER, PShape.Ring, 0, 0, 14);
+            P.spawn(cx, cy, 0, 0, 0.8, 0.1, C_WHITE, PShape.Ring, 0, 0, 9);
+            break;
+          }
+          if (dstyle === 'pixel') {
+            // square crumbs on a grid, falling
+            for (let gx = 0; gx < 5; gx++) for (let gy = 0; gy < 5; gy++) {
+              P.spawn(cx + (gx - 2) * 0.2, cy + (gy - 2) * 0.2, (gx - 2) * 1.5 + (R() - 0.5), 2 + gy * 0.8 + R() * 2, 0.8 + R() * 0.4, 0.17, (gx + gy) % 3 ? C_PLAYER : C_WHITE, PShape.Square, 22, 0.5, 0);
+            }
+            break;
+          }
+          if (dstyle === 'confetti') {
+            const cols = [C_PERFECT, C_PINK, C_TEAL, C_ORANGE, C_PLAYER, C_WHITE];
+            for (let i = 0; i < 40; i++) {
+              const a = Math.PI * (0.15 + R() * 0.7);
+              const sp = 8 + R() * 10;
+              P.spawn(cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, 1 + R() * 0.6, 0.12 + R() * 0.08, cols[i % cols.length], PShape.Square, 12, 1.5, (R() - 0.5) * 30);
+            }
+            P.spawn(cx, cy, 0, 0, 0.4, 0.4, C_PERFECT, PShape.Ring, 0, 0, 8);
+            break;
+          }
           P.spawn(cx, cy, 0, 0, 0.45, 0.6, C_WHITE, PShape.Ring, 0, 0, 10);
           for (let i = 0; i < 22; i++) {
             const a = R() * Math.PI * 2;
@@ -468,6 +499,7 @@ export class Canvas2DRenderer implements Renderer {
         }
         case 'closeCall': {
           // honest near miss: a cyan snap of sparks off the side that nearly touched
+          this.banners.push('CLOSE CALL', '#7dfcff', BANNER_PRI.style, 0.6, 0.6, e.t);
           this.popups.push({ text: 'CLOSE!', color: '#7dfcff', x: p.x + 0.6, y: p.y + (p.gravity === 1 ? 1.9 : -0.9), age: 0, life: 0.55, size: 0.45, world: true });
           const cy = p.y + p.size / 2;
           for (let i = 0; i < 10; i++) P.spawn(p.x, cy + (R() - 0.5) * 0.6, -6 - R() * 7, (R() - 0.5) * 7, 0.28, 0.08, i % 3 ? C_TEAL : C_WHITE, PShape.Line, 0, 3);
@@ -564,6 +596,7 @@ export class Canvas2DRenderer implements Renderer {
               const a = (i / 12) * Math.PI * 2;
               P.spawn(p.x, cy, Math.cos(a) * 7, Math.sin(a) * 7, 0.35, 0.12, i % 2 ? C_PERFECT : C_WHITE, PShape.Square, 0, 4, 12);
             }
+            this.banners.push('FLOURISH', COLORS.perfect, BANNER_PRI.style, 0.6, 0.6, e.t);
             this.popups.push({ text: `+${e.bonus}`, color: COLORS.perfect, x: p.x - 0.4, y: p.y + (p.gravity === 1 ? 1.7 : -0.7), age: 0, life: 0.6, size: 0.42, world: true });
           }
           break;
@@ -1576,9 +1609,10 @@ export class Canvas2DRenderer implements Renderer {
     g.scale(this.sx, this.sy * (p.gravity === -1 && p.mode !== 'runner' ? -1 : 1));
     g.globalAlpha = (sk === 'ghost' ? 0.6 + 0.2 * Math.sin(v.realTime * 9) : 1) * this.spawnT;
     g.lineJoin = 'round';
-    g.lineWidth = Math.max(2, s * (sk === 'vector' ? 0.05 : 0.09));
-    g.fillStyle = '#10051f';
-    g.strokeStyle = core;
+    g.lineWidth = Math.max(2, s * (sk === 'vector' ? 0.05 : sk === 'eclipse' ? 0.14 : 0.09));
+    g.fillStyle = sk === 'eclipse' ? '#000000' : '#10051f';
+    g.strokeStyle = sk === 'eclipse' ? '#ff8a1a' : core;
+    if (sk === 'eclipse') this.drawGlow('#ff5a14', 0, 0, half * 2.6, 0.7);
     this.bodyPath(p.mode, half, sk === 'fang', sk === 'prism');
     if (sk !== 'vector' && sk !== 'ghost') g.fill();
     g.stroke();
@@ -1599,6 +1633,27 @@ export class Canvas2DRenderer implements Renderer {
         g.rect(-half * 0.5, -half * 0.5, half, half);
         g.stroke();
         g.beginPath();
+      } else if (sk === 'eclipse') {
+        g.beginPath();
+        g.arc(0, 0, half * 0.42, 0, Math.PI * 2);
+        g.fillStyle = '#000000';
+        g.strokeStyle = '#ffd27a';
+        g.lineWidth = Math.max(1, s * 0.05);
+        g.stroke();
+      } else if (sk === 'circuit') {
+        // traces from the centre pad to the edges, lit by the beat
+        g.strokeStyle = '#7dffb0';
+        g.globalAlpha *= 0.55 + 0.45 * this.beatEnv;
+        g.lineWidth = Math.max(1, s * 0.045);
+        g.beginPath();
+        g.moveTo(-half * 0.8, -half * 0.4); g.lineTo(-half * 0.3, -half * 0.4); g.lineTo(-half * 0.1, -half * 0.15);
+        g.moveTo(half * 0.8, half * 0.35); g.lineTo(half * 0.25, half * 0.35); g.lineTo(half * 0.1, half * 0.15);
+        g.moveTo(half * 0.2, -half * 0.8); g.lineTo(half * 0.2, -half * 0.3);
+        g.moveTo(-half * 0.25, half * 0.8); g.lineTo(-half * 0.25, half * 0.3);
+        g.stroke();
+        g.beginPath();
+        g.rect(-half * 0.18, -half * 0.18, half * 0.36, half * 0.36);
+        g.fillStyle = '#7dffb0';
       } else roundRect(g, -half * 0.45, -half * 0.45, half * 0.9, half * 0.9, half * 0.12);
       g.fill();
       if (sk === 'core' || sk === 'glitch' || sk === 'halo') {
@@ -1632,6 +1687,27 @@ export class Canvas2DRenderer implements Renderer {
       g.beginPath();
       g.ellipse(x, y - half * 1.45 + Math.sin(v.realTime * 4) * s * 0.05, half * 0.65, half * 0.16, 0, 0, Math.PI * 2);
       g.stroke();
+      g.globalCompositeOperation = 'source-over';
+    } else if (sk === 'crown') {
+      // a three-point crown above the body, pulsing on every downbeat
+      const k = 1 + 0.25 * this.barEnv;
+      const cw = half * 0.75 * k;
+      const cy0 = y - half * (p.gravity === 1 ? 1.25 : -1.25);
+      const dir = p.gravity === 1 ? 1 : -1;
+      g.globalCompositeOperation = 'lighter';
+      this.drawGlow('#ffcf4a', x, cy0, half * 1.2 * k, 0.4 + 0.4 * this.barEnv);
+      g.globalAlpha = 1;
+      g.fillStyle = '#ffcf4a';
+      g.beginPath();
+      g.moveTo(x - cw, cy0 + dir * half * 0.2);
+      g.lineTo(x - cw, cy0 - dir * half * 0.25);
+      g.lineTo(x - cw * 0.5, cy0 - dir * half * 0.02);
+      g.lineTo(x, cy0 - dir * half * 0.45 * k);
+      g.lineTo(x + cw * 0.5, cy0 - dir * half * 0.02);
+      g.lineTo(x + cw, cy0 - dir * half * 0.25);
+      g.lineTo(x + cw, cy0 + dir * half * 0.2);
+      g.closePath();
+      g.fill();
       g.globalCompositeOperation = 'source-over';
     } else if (sk === 'vector') {
       g.globalAlpha = 0.8;
@@ -1717,16 +1793,16 @@ export class Canvas2DRenderer implements Renderer {
     const a = b.alpha * (b.dead !== null ? Math.max(0, 1 - b.dead / 2.5) : 1);
     if (a <= 0.01) return;
     g.globalCompositeOperation = 'lighter';
-    this.drawGlow(col, x, y, r * (2.4 + 0.3 * b.beat), 0.35 * a);
+    this.drawGlow(col, x, y, r * (2 + 0.3 * b.beat), 0.25 * a);
     // body: a long coat (trapezoid) below the head ring
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 0.9 * a;
     g.fillStyle = '#07030c';
     g.beginPath();
-    g.moveTo(x - r * 0.45, y + r * 0.9);
-    g.lineTo(x + r * 0.45, y + r * 0.9);
-    g.lineTo(x + r * 1.0, y + r * 2.9);
-    g.lineTo(x - r * 1.0, y + r * 2.9);
+    g.moveTo(x - r * 0.45, y + r * 0.85);
+    g.lineTo(x + r * 0.45, y + r * 0.85);
+    g.lineTo(x + r * 0.8, y + r * 2.1);
+    g.lineTo(x - r * 0.8, y + r * 2.1);
     g.closePath();
     g.fill();
     g.globalCompositeOperation = 'lighter';
@@ -1758,7 +1834,7 @@ export class Canvas2DRenderer implements Renderer {
     // batons
     const shoulderY = y + r * 1.05;
     for (const [ang, firing] of [[b.armA, b.fire], [b.armB, 0]] as const) {
-      const L = r * 1.9;
+      const L = r * 1.4;
       const tx = x - Math.cos(ang) * L;
       const ty = shoulderY + Math.sin(ang) * L;
       g.globalAlpha = (0.7 + 0.3 * firing) * a;
@@ -1776,7 +1852,7 @@ export class Canvas2DRenderer implements Renderer {
         const px = x + (k - (b.strikes - 1) / 2) * r * 0.32;
         g.globalAlpha = (k < b.left ? 0.9 : 0.2) * a;
         g.fillStyle = k < b.left ? COLORS.bossRage : '#ffffff';
-        g.fillRect(px - r * 0.08, y + r * 3.1, r * 0.16, r * 0.16);
+        g.fillRect(px - r * 0.08, y - r * 1.35, r * 0.16, r * 0.16);
       }
     }
     g.globalCompositeOperation = 'source-over';
@@ -1790,20 +1866,37 @@ export class Canvas2DRenderer implements Renderer {
     if (this.ghostFade <= 0.01) return;
     const g = this.g;
     const size = gh.mini ? 0.6 : 1;
-    const half = (size * s) / 2;
+    const p = v.player;
+    // the ghost matters most where it diverges: stronger the further it is from you
+    const d = Math.hypot(gh.x - p.x, gh.y - p.y);
+    const k = Math.min(1, d / 1.5);
+    const half = (size * s) / 2 * 1.15;
+    const gx = wx(gh.x);
+    const gy = wy(gh.y + size / 2);
     g.save();
-    g.translate(wx(gh.x), wy(gh.y + size / 2));
+    g.translate(gx, gy);
     g.rotate(gh.rot);
     g.scale(1, gh.gravity === -1 && gh.mode !== 'runner' ? -1 : 1);
-    g.globalAlpha = 0.34 * this.ghostFade;
+    g.globalAlpha = (0.4 + 0.3 * k) * this.ghostFade;
     g.globalCompositeOperation = 'source-over';
-    g.strokeStyle = '#dfe6ff';
-    g.lineWidth = Math.max(1.2, s * 0.05);
+    g.fillStyle = 'rgba(180,140,255,0.12)';
+    g.strokeStyle = GHOST_COLOR;
+    g.lineWidth = Math.max(1.5, s * 0.06);
     g.setLineDash([Math.max(2, s * 0.14), Math.max(2, s * 0.1)]);
     this.bodyPath(gh.mode, half);
+    g.fill();
     g.stroke();
     g.setLineDash([]);
     g.restore();
+    // a small tag of its own, once it has separated from you
+    if (k > 0.3) {
+      g.globalAlpha = Math.min(1, (k - 0.3) * 2) * 0.85 * this.ghostFade;
+      g.font = `800 ${Math.max(9, Math.round(s * 0.32))}px system-ui, sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'bottom';
+      g.fillStyle = GHOST_COLOR;
+      g.fillText('GHOST', gx, gy - half * 1.25 * (gh.gravity === -1 ? -1 : 1));
+    }
     g.globalAlpha = 1;
   }
 
@@ -1867,6 +1960,51 @@ export class Canvas2DRenderer implements Renderer {
         const idx = (this.trailHead - 1 - k + TRAIL) % TRAIL;
         const f = 1 - k / this.trailN;
         this.drawGlow(core, wx(this.trail[idx * 2]), wy(this.trail[idx * 2 + 1]), s * (0.2 + 0.5 * f), 0.5 * f);
+      }
+    } else if (tk === 'chord') {
+      // three stacked beams, one per chord tone
+      const tones = [core, '#ffffff', COLORS.perfect];
+      for (let c = 0; c < 3; c++) {
+        g.strokeStyle = tones[c];
+        g.lineWidth = Math.max(1.5, s * 0.08);
+        g.globalAlpha = 0.6;
+        const off = (c - 1) * s * p.size * 0.3;
+        g.beginPath();
+        for (let k = 0; k < this.trailN; k++) {
+          const idx = (this.trailHead - 1 - k + TRAIL) % TRAIL;
+          const x = wx(this.trail[idx * 2]);
+          const y = wy(this.trail[idx * 2 + 1]) + off * (1 - k / this.trailN * 0.5);
+          if (k === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+    } else if (tk === 'static') {
+      // crackling noise that settles on the beat
+      const amp = s * 0.35 * (1 - this.beatEnv * 0.8);
+      g.fillStyle = core;
+      for (let k = 0; k < this.trailN; k += 2) {
+        const idx = (this.trailHead - 1 - k + TRAIL) % TRAIL;
+        const f = 1 - k / this.trailN;
+        const j = Math.sin(k * 12.9898 + Math.floor(v.realTime * 30) * 78.233) * 43758.5453;
+        const jx = (j - Math.floor(j) - 0.5) * amp;
+        const jy = (((j * 7) % 1) - 0.5) * amp * 2;
+        g.globalAlpha = 0.8 * f;
+        const sz = Math.max(1.5, s * 0.1 * f);
+        g.fillRect(wx(this.trail[idx * 2]) + jx, wy(this.trail[idx * 2 + 1]) + jy, sz, sz);
+      }
+    } else if (tk === 'aurora') {
+      // a slow curtain of colour hanging below the path
+      for (let k = 0; k < this.trailN; k += 2) {
+        const idx = (this.trailHead - 1 - k + TRAIL) % TRAIL;
+        const f = 1 - k / this.trailN;
+        const h = (v.realTime * 0.05 + k * 0.006) % 1;
+        g.fillStyle = hslHex(160 + h * 160, 0.9, 0.55);
+        g.globalAlpha = 0.16 * f;
+        const x = wx(this.trail[idx * 2]);
+        const y = wy(this.trail[idx * 2 + 1]);
+        const hh = s * (1.4 + 0.5 * Math.sin(v.realTime * 1.5 + k * 0.2));
+        g.fillRect(x - s * 0.2, y - hh * 0.3, s * 0.4, hh);
       }
     } else if (tk === 'rainbow') {
       g.lineWidth = s * p.size * 0.3;

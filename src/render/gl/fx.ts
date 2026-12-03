@@ -5,7 +5,7 @@
  * Counts scale with `scale` (tier x governor).
  */
 import type { SimEvent } from '../../sim/events';
-import { COLORS, hexToRgb } from '../palette';
+import { COLORS, deathId, hexToRgb } from '../palette';
 import type { TrailId } from '../palette';
 import type { ViewState } from '../types';
 import { GpuParticles, PS } from './particles';
@@ -300,6 +300,39 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
     case 'death': {
       const x = e.x;
       const y = e.y + p.size / 2;
+      const ds = deathId(v.cosmetics?.death);
+      if (ds === 'implode') {
+        // collapses to a point, then a ring
+        const cnt = n(h, 40);
+        for (let i = 0; i < cnt; i++) {
+          const a = (i / cnt) * TAU;
+          const c = i % 3 === 0 ? K.white : h.playerCol;
+          F.emit(h.now, x + Math.cos(a) * 2.4, y + Math.sin(a) * 2.4, -Math.cos(a) * 10, -Math.sin(a) * 10, 0.24, 0.14, 0.04, c[0] * 2, c[1] * 2, c[2] * 2, 1, PS.Square, 0, 0);
+        }
+        ring(h, F, x, y, 0.1, 6, 0.6, h.playerCol, 3, 0.22);
+        ring(h, F, x, y, 0.1, 3, 0.5, K.white, 3, 0.26);
+        break;
+      }
+      if (ds === 'pixel') {
+        // square crumbs on a grid, falling
+        for (let gx = 0; gx < 6; gx++) for (let gy = 0; gy < 6; gy++) {
+          const c = (gx + gy) % 3 ? h.playerCol : K.white;
+          F.emit(h.now, x + (gx - 2.5) * 0.17, y + (gy - 2.5) * 0.17, (gx - 2.5) * 1.4 + (rnd() - 0.5), 2 + gy * 0.7 + rnd() * 2, 0.9 + rnd() * 0.4, 0.15, 0.15, c[0] * 2, c[1] * 2, c[2] * 2, 1, PS.Pixel, 0.5, 22);
+        }
+        break;
+      }
+      if (ds === 'confetti') {
+        const cols = [K.perfect, K.pink, K.teal, K.orange, K.violet, K.white];
+        const cnt = n(h, 90);
+        for (let i = 0; i < cnt; i++) {
+          const a = Math.PI * (0.12 + rnd() * 0.76);
+          const sp = 8 + rnd() * 12;
+          const c = cols[i % cols.length];
+          F.emit(h.now, x, y, Math.cos(a) * sp, Math.sin(a) * sp, 1.1 + rnd() * 0.7, 0.12 + rnd() * 0.08, 0.1, c[0] * 2, c[1] * 2, c[2] * 2, 1, i & 1 ? PS.Square : PS.Tri, 1.5, 12, 20);
+        }
+        ring(h, F, x, y, 0.4, 4, 0.4, K.perfect, 2.4);
+        break;
+      }
       // body shatters into fragments that keep its colour
       const cnt = n(h, 28);
       for (let i = 0; i < cnt; i++) {

@@ -33,6 +33,10 @@ export interface LevelEntry {
   secret?: boolean;
   /** Unlock rule for secret levels: total campaign shards. */
   unlock?: { shards: number };
+  /** Boss level (the Conductor): the boss-defeat cosmetic keys off this. */
+  boss?: boolean;
+  /** Three level missions (kinds and values as in src/app/missions.ts MissionSpec). */
+  missions?: Array<{ kind: string; value?: number; label?: string }>;
 }
 
 /** Ordered level list (menu order, rising difficulty). */
@@ -56,6 +60,7 @@ export const LEVELS: LevelEntry[] = [
     id: 'glass-circuit', name: 'GLASS CIRCUIT', build: buildGlassCircuit,
     difficulty: 3, difficultyLabel: 'HARD', bpm: 132, songId: 'glass-circuit', themeId: 'glass-circuit',
     tagline: 'Step on the lit glass. Gates take you up.', modes: ['runner', 'jet', 'flip'], mechanics: ['beatblock', 'teleport'],
+    missions: [{ kind: 'accuracy', value: 0.9 }, { kind: 'shards', value: 3 }, { kind: 'flawlessSections', value: 2 }],
   },
   {
     id: 'acid-rain', name: 'ACID RAIN', build: buildAcidRain,
@@ -66,6 +71,7 @@ export const LEVELS: LevelEntry[] = [
     id: 'twin-signal', name: 'TWIN SIGNAL', build: buildTwinSignal,
     difficulty: 4, difficultyLabel: 'HARDER', bpm: 140, songId: 'twin-signal', themeId: 'twin-signal',
     tagline: 'Two runners, one tap. Grind and launch.', modes: ['runner'], mechanics: ['twin', 'rail'],
+    missions: [{ kind: 'accuracy', value: 0.9 }, { kind: 'shards', value: 3 }, { kind: 'perfectStreak', value: 25 }],
   },
   {
     id: 'overclock', name: 'OVERCLOCK', build: buildOverclock,
@@ -76,13 +82,15 @@ export const LEVELS: LevelEntry[] = [
     id: 'final-frequency', name: 'FINAL FREQUENCY', build: buildFinalFrequency,
     difficulty: 5, difficultyLabel: 'INSANE+', bpm: 164, songId: 'final-frequency', themeId: 'final-frequency',
     tagline: 'Answer the Conductor. Land the final blow.', modes: ['runner', 'jet'],
-    mechanics: ['beatblock', 'teleport', 'twin', 'rail', 'crusher', 'boss'],
+    mechanics: ['beatblock', 'teleport', 'twin', 'rail', 'crusher', 'boss'], boss: true,
+    missions: [{ kind: 'bossNoHit' }, { kind: 'shards', value: 3 }, { kind: 'fullCombo' }],
   },
   {
     id: 'afterhours', name: 'AFTERHOURS', build: buildAfterhours,
     difficulty: 2, difficultyLabel: 'EASY-NORMAL', bpm: 124, songId: 'afterhours', themeId: 'afterhours',
     tagline: 'After the campaign: ride it out till dawn.', modes: ['runner', 'jet'],
     mechanics: ['beatblock', 'teleport', 'rail', 'twin'], secret: true, unlock: { shards: 12 },
+    missions: [{ kind: 'accuracy', value: 0.95 }, { kind: 'perfectStreak', value: 50 }, { kind: 'flawlessSections', value: 4 }],
   },
 ];
 

@@ -177,8 +177,14 @@ export const COLORS = {
 } as const;
 
 /** Cosmetic ids rendered by both renderers (catalogue lives in src/app/cosmetics.ts). */
-export const SKINS = ['core', 'prism', 'glitch', 'halo', 'fang', 'ghost', 'nova', 'vector'] as const;
-export const TRAILS = ['ribbon', 'sparks', 'pixels', 'comet', 'rainbow', 'laser'] as const;
+export const SKINS = ['core', 'prism', 'glitch', 'halo', 'fang', 'ghost', 'nova', 'vector', 'crown', 'circuit', 'eclipse'] as const;
+export const TRAILS = ['ribbon', 'sparks', 'pixels', 'comet', 'rainbow', 'laser', 'chord', 'static', 'aurora'] as const;
+/** Death effect styles (ViewState.cosmetics.death); unknown ids fall back to 'shatter'. */
+export const DEATHS = ['shatter', 'implode', 'pixel', 'confetti'] as const;
+export type DeathId = (typeof DEATHS)[number];
+export function deathId(s: string | undefined): DeathId {
+  return (DEATHS as readonly string[]).includes(s ?? '') ? (s as DeathId) : 'shatter';
+}
 export type SkinId = (typeof SKINS)[number];
 export type TrailId = (typeof TRAILS)[number];
 

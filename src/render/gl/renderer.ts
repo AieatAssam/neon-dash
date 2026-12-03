@@ -73,8 +73,8 @@ interface Popup {
 }
 
 const POPUPS = 24;
-/** Ghost runner colour: neutral lavender-white, kept under the bloom threshold by drawBody's ghost path. */
-const GHOST_COL = new Float32Array([0.55, 0.58, 0.75]);
+/** The race ghost's own colour (lavender; never used for gameplay). */
+const GHOST_COL = new Float32Array([0.71, 0.55, 1.0]);
 const GHOSTS = 8;
 const TRAIL_N = 40;
 
@@ -855,6 +855,7 @@ export class GLRenderer implements Renderer {
         if (e.defeated) this.hitstop = Math.max(this.hitstop, 6);
         break;
       case 'closeCall':
+        this.banners.push('CLOSE CALL', K.great, BANNER_PRI.style, 0.6, 0.05, e.t);
         this.popup('CLOSE!', K.great, p.x + 0.7, p.y + (p.gravity === 1 ? 2 : -1), 0.5, 0.55, false, true);
         this.chroma = Math.max(this.chroma, reduced ? 0 : 2.5);
         this.trauma = Math.min(1, this.trauma + 0.06);
@@ -879,6 +880,7 @@ export class GLRenderer implements Renderer {
           this.sx = 1.25;
           this.sy = 1.25;
           this.svx = this.svy = 0;
+          this.banners.push('FLOURISH', K.perfect, BANNER_PRI.style, 0.6, 0.05, e.t);
           this.popup(`+${e.bonus}`, K.perfect, p.x - 0.5, p.y + (p.gravity === 1 ? 1.8 : -0.8), 0.5, 0.6, false, true);
         }
         break;
@@ -1697,8 +1699,17 @@ export class GLRenderer implements Renderer {
     this.ghostFade = gh.alive ? 1 : Math.max(0, this.ghostFade - dt * 2.5);
     if (this.ghostFade <= 0.01) return;
     const half = (gh.mini ? 0.6 : 1) / 2;
-    const a = 0.3 * this.ghostFade;
-    this.drawBody(gh.mode, 'core', gh.x, gh.y + half, gh.rot, 1, 1, half, GHOST_COL, a, true, v);
+    const p = v.player;
+    // the ghost matters most where it diverges: stronger the further it is from you
+    const k = Math.min(1, Math.hypot(gh.x - p.x, gh.y - p.y) / 1.5);
+    const a = (0.4 + 0.35 * k) * this.ghostFade;
+    this.drawBody(gh.mode, 'core', gh.x, gh.y + half, gh.rot, 1.15, 1.15, half, GHOST_COL, a, true, v);
+    if (k > 0.3) {
+      const g = this.atlas.get('GHOST');
+      const hh = 0.17;
+      const ty = gh.y + half + (gh.gravity === -1 ? -1 : 1) * half * 2;
+      this.textBatch.push(gh.x, ty, hh * g.aspect, hh, 0, Shape.Glyph, GHOST_COL[0] * 1.6, GHOST_COL[1] * 1.6, GHOST_COL[2] * 1.6, Math.min(1, (k - 0.3) * 2) * 0.8 * this.ghostFade, g.u0, g.v0, g.u1, g.v1, 0, 0);
+    }
   }
 
   /** The twin: a magenta mirror runner on the opposite surface, tethered to the player. */
@@ -1733,17 +1744,17 @@ export class GLRenderer implements Renderer {
     const x = bp.x;
     const y = bp.y;
     // aura
-    b.push(x, y, r * 2.2, r * 2.2, 0, Shape.Glow, cr * 0.25, cg * 0.25, cb * 0.25, a * (0.6 + 0.4 * bp.beat), 0, 0, 0, 0);
-    // coat: a long dark panel with a rim
-    b.push(x, y - r * 1.9, r * 0.8, r, 0, Shape.Box, cr * 0.7, cg * 0.7, cb * 0.7, a * 0.9, 0.05, 0.08, 0.96, 0.1);
+    b.push(x, y, r * 1.8, r * 1.8, 0, Shape.Glow, cr * 0.12, cg * 0.12, cb * 0.12, a * (0.6 + 0.4 * bp.beat), 0, 0, 0, 0);
+    // coat: a dark panel with a rim, ending well above the jump apex
+    b.push(x, y - r * 1.45, r * 0.65, r * 0.62, 0, Shape.Box, cr * 0.6, cg * 0.6, cb * 0.6, a * 0.9, 0.04, 0.05, 0.96, 0.1);
     // head rings + eye
-    b.push(x, y, r * 0.8, r * 0.8, 0, Shape.Circle, cr, cg, cb, a, 0.12, 0.3, 0.96, 0);
+    b.push(x, y, r * 0.8, r * 0.8, 0, Shape.Circle, cr * 0.8, cg * 0.8, cb * 0.8, a, 0.1, 0.15, 0.96, 0);
     b.push(x, y, r * (0.98 + 0.08 * bp.beat), r * (0.98 + 0.08 * bp.beat), v.realTime * 0.5, Shape.Ring, cr, cg, cb, a * 0.6, 0.04, 0.1, 0, 0.04);
     b.push(x + bp.eyeX * r * 0.3, y + bp.eyeY * r * 0.3, r * (0.16 + 0.06 * bp.fire), r * (0.16 + 0.06 * bp.fire), 0, Shape.Circle, cr * 1.5, cg * 1.5, cb * 1.5, a, 0, 0.3, 0, 0, 1);
     // batons
     const sy = y - r * 1.05;
     for (const [ang, firing] of [[bp.armA, bp.fire], [bp.armB, 0]] as const) {
-      const L = r * 1.9;
+      const L = r * 1.4;
       const tx = x - Math.cos(ang) * L;
       const ty = sy - Math.sin(ang) * L;
       b.push((x + tx) / 2, (sy + ty) / 2, L / 2, 0.06, Math.atan2(ty - sy, tx - x), Shape.Beam, cr, cg, cb, a * (0.7 + 0.3 * firing), 0, 0.1, 0, 0.5);
@@ -1756,7 +1767,7 @@ export class GLRenderer implements Renderer {
       const px = x + (k - (bp.strikes - 1) / 2) * r * 0.32;
       const on = k < bp.left;
       const c = on ? K.bossRage : K.white;
-      b.push(px, y - r * 3.1, r * 0.08, r * 0.08, Math.PI / 4, Shape.Box, c[0] * 2, c[1] * 2, c[2] * 2, a * (on ? 1 : 0.25), 0, 0.1, 0, 0, 1);
+      b.push(px, y + r * 1.35, r * 0.08, r * 0.08, Math.PI / 4, Shape.Box, c[0] * 2, c[1] * 2, c[2] * 2, a * (on ? 1 : 0.25), 0, 0.1, 0, 0, 1);
     }
   }
 
@@ -1788,6 +1799,26 @@ export class GLRenderer implements Renderer {
         b.push(x, y, r, r, 0, Shape.Glow, pc[0] * 1.2 * f, pc[1] * 1.2 * f, pc[2] * 1.2 * f, 1, 0, 0, 0, 0);
         continue;
       }
+      if (tk === 'static') {
+        // crackling noise that settles on the beat
+        if (k % 2) continue;
+        const amp = 0.35 * (1 - 0.8 * this.beatEnv);
+        const j = Math.sin(k * 12.9898 + Math.floor(v.realTime * 30) * 78.233) * 43758.5453;
+        const jx = (j - Math.floor(j) - 0.5) * amp;
+        const jy = (((j * 7) % 1) - 0.5) * amp * 2;
+        const sz = 0.03 + 0.06 * f;
+        b.push(x + jx, y + jy, sz, sz, 0, Shape.Box, pc[0] * 2, pc[1] * 2, pc[2] * 2, f, 0, 0.05, 0, 0, 1);
+        continue;
+      }
+      if (tk === 'aurora') {
+        // a slow curtain of colour hanging below the path
+        if (k % 2) continue;
+        const h = (v.realTime * 0.05 + k * 0.006) % 1;
+        const ar = 0.3 + 0.3 * Math.cos(6.283 * (h + 0.5)), ag = 0.8 + 0.2 * Math.cos(6.283 * h), ab = 0.6 + 0.4 * Math.cos(6.283 * (h - 0.3));
+        const hh = 0.7 + 0.25 * Math.sin(v.realTime * 1.5 + k * 0.2);
+        b.push(x, y - hh * 0.4, 0.22, hh, 0, Shape.Glow, ar * 0.5 * f, ag * 0.5 * f, ab * 0.5 * f, 1, 0, 0, 0, 0);
+        continue;
+      }
       const dx = px - x;
       const dy = py - y;
       const d = Math.hypot(dx, dy);
@@ -1798,6 +1829,18 @@ export class GLRenderer implements Renderer {
           r = 0.5 + 0.5 * Math.cos(6.283 * h);
           g = 0.5 + 0.5 * Math.cos(6.283 * (h - 1 / 3));
           bl = 0.5 + 0.5 * Math.cos(6.283 * (h - 2 / 3));
+        }
+        if (tk === 'chord') {
+          // three stacked beams, one per chord tone
+          const tones = [pc, K.white, K.perfect];
+          for (let c = 0; c < 3; c++) {
+            const off = (c - 1) * 0.3 * (1 - 0.5 * (k / len));
+            const tc = tones[c];
+            b.push((px + x) / 2, (py + y) / 2 + off, d / 2 + 0.04, 0.04, Math.atan2(dy, dx), Shape.Box, tc[0] * 1.8, tc[1] * 1.8, tc[2] * 1.8, f * 0.8, 0, 0.06, 0, 0.04, 1);
+          }
+          px = x;
+          py = y;
+          continue;
         }
         const w = tk === 'laser' ? 0.045 : (0.035 + 0.13 * f) * wide;
         const I = tk === 'laser' ? 2.6 : 1.25;
@@ -1824,6 +1867,13 @@ export class GLRenderer implements Renderer {
       core = 0.25;
       fillEm = 0.12;
       a *= 0.75 + 0.25 * Math.sin(t * 9);
+    }
+    if (sk === 'eclipse' && !ghost) {
+      // a black core with a burning rim
+      r = 2.8; g = 1.05; bl = 0.25;
+      core = 1;
+      stroke = 0.15;
+      glow = 0.4;
     }
     if (sk === 'vector') {
       core = ghost ? 0 : 0.6;
@@ -1872,6 +1922,17 @@ export class GLRenderer implements Renderer {
             const qy = (k & 2 ? 1 : -1) * hh * 1.25;
             b.push(x + qx * cs - qy * sn, y + qx * sn + qy * cs, 0.09, 0.09, rot, Shape.Cross, r, g, bl, a * 0.8, 0, 0.03, 0, 0, 1);
           }
+        } else if (sk === 'eclipse') {
+          b.push(x, y, hw * 0.42, hh * 0.42, 0, Shape.Ring, 2.8, 2.2, 1.0, a, 0.05, 0.1, 0, 0.04);
+        } else if (sk === 'circuit') {
+          // traces from the centre pad to the edges, lit on the beat
+          const L = 0.5 + 1.6 * this.beatEnv;
+          for (let k = 0; k < 4; k++) {
+            const ang = rot + (k * Math.PI) / 2 + 0.35;
+            const d = half * 0.5;
+            b.push(x + Math.cos(ang) * d, y + Math.sin(ang) * d, half * 0.32, 0.025, ang, Shape.Box, 0.5 * L, 2.4 * L, 1.1 * L, a, 0, 0.05, 0, 0, 1);
+          }
+          b.push(x, y, hw * 0.18, hh * 0.18, rot, Shape.Box, 0.6, 2.6, 1.3, a, 0, 0.08, 0, 0, 1);
         } else if (sk === 'fang') {
           b.push(x + cs * hw * 0.25, y + sn * hw * 0.25, hw * 0.16, hh * 0.16, rot, Shape.Box, 2.6, 0.4, 0.5, a, 0, 0.1, 0, 0, 1);
         } else {
@@ -1904,6 +1965,18 @@ export class GLRenderer implements Renderer {
       b.push(x, y, half * 0.4, half * 0.4, t * 2, Shape.Star, 2.6, 2.6, 2.6, a, 0, 0.1, 0, 0, 1);
     } else if (sk === 'fang' && mode !== 'runner') {
       b.push(x + cs * hw * 1.2, y + sn * hw * 1.2, hw * 0.25, hh * 0.25, rot - Math.PI / 2, Shape.Tri, r, g, bl, a, 0.04, 0.1, 0.9, 0);
+    }
+    if (sk === 'crown') {
+      // three points above the head, pulsing on every downbeat
+      const k = 1 + 0.25 * this.barEnv;
+      const gdir = v.player.gravity === -1 ? -1 : 1;
+      const cy0 = y + gdir * half * 1.3;
+      const cw = half * 0.75 * k;
+      b.push(x, cy0, cw, half * 0.16, 0, Shape.Box, 2.6, 2.0, 0.6, a, 0, 0.15 + 0.2 * this.barEnv, 0, 0, 1);
+      for (let i = -1; i <= 1; i++) {
+        const th = half * (i === 0 ? 0.32 * k : 0.22);
+        b.push(x + i * cw * 0.85, cy0 + gdir * (half * 0.12 + th), half * 0.16, th, gdir === 1 ? 0 : Math.PI, Shape.Tri, 2.6, 2.0, 0.6, a, 0, 0.15, 0, 0, 1);
+      }
     }
     if (sk === 'nova') {
       const pr = half * (1.4 + 0.5 * this.beatEnv);

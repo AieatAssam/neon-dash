@@ -46,9 +46,16 @@ export class TextAtlas {
     let r = this.map.get(text);
     if (r) return r;
     const g = this.g;
-    const font = `italic 900 ${FONT_PX}px "Arial Black", "Segoe UI", system-ui, sans-serif`;
+    let font = `italic 900 ${FONT_PX}px "Arial Black", "Segoe UI", system-ui, sans-serif`;
     g.font = font;
-    const tw = Math.ceil(g.measureText(text).width) + 40;
+    let tw = Math.ceil(g.measureText(text).width) + 40;
+    if (tw > W) {
+      // long merged banners: bake at a smaller size instead of clipping the ends
+      const px = Math.floor((FONT_PX * (W - 48)) / (tw - 40));
+      font = `italic 900 ${px}px "Arial Black", "Segoe UI", system-ui, sans-serif`;
+      g.font = font;
+      tw = Math.ceil(g.measureText(text).width) + 40;
+    }
     const w = Math.min(W, tw);
     if (this.x + w > W) {
       this.x = 0;
