@@ -13,23 +13,53 @@ import {
   beatFlux, beatSample, correlation, countNaN, db, highpass, mean, monoMix, peak, renderChart, rms, sectionRange, spectrum, type Rendered,
 } from './audio-analysis';
 
-const cache = new Map<string, Rendered>();
-function get(id: string): Rendered {
+const cache = new Map<string, Rendered & { calibMs: number }>();
+
+/**
+ * A fixed DSP-like workload (filtered oscillator into a float buffer). Timed
+ * right before each render in the same process, so a loaded machine slows
+ * both alike and the render budget can be relative instead of wall-clock.
+ */
+function calibrate(): number {
+  const buf = new Float32Array(1 << 16);
+  const t0 = performance.now();
+  let y = 0;
+  for (let pass = 0; pass < 40; pass++) {
+    for (let i = 0; i < buf.length; i++) {
+      y += 0.05 * (Math.sin(i * 0.013 + pass) * Math.exp(-((i & 1023) / 900)) - y);
+      buf[i] = buf[i] * 0.5 + y;
+    }
+  }
+  if (!Number.isFinite(buf[7])) throw new Error('calibration');
+  return performance.now() - t0;
+}
+
+function get(id: string): Rendered & { calibMs: number } {
   let r = cache.get(id);
   if (!r) {
-    r = renderChart(SONGS[id]);
+    const calibMs = calibrate();
+    r = { ...renderChart(SONGS[id]), calibMs };
     cache.set(id, r);
   }
   return r;
 }
+
+/** Render budget in units of the calibration workload (measured: 19-26 units for main + hype on a desktop core). */
+const RENDER_BUDGET_UNITS = 100;
+/** Wall-clock line that only warns: a slow render on a quiet machine is worth a look, a loaded CI box is not a failure. */
+const RENDER_SOFT_MS = 4000;
 
 for (const id of Object.keys(SONGS)) {
   const chart = SONGS[id];
   test(`${id}: renders fast, finite, unclipped, no DC`, () => {
     const r = get(id);
     console.log(`  ${id}: main ${r.mainMs.toFixed(0)} ms, hype ${r.hypeMs.toFixed(0)} ms, ${(r.length / r.sr).toFixed(1)} s`);
-    // generous for shared CI machines; typical is ~1 s main + 0.2 s hype
-    assert.ok(r.mainMs + r.hypeMs < 4000, `render took ${(r.mainMs + r.hypeMs).toFixed(0)} ms`);
+    // budget relative to a calibration workload timed in this process (robust to machine load)
+    const ms = r.mainMs + r.hypeMs;
+    const units = ms / Math.max(1, r.calibMs);
+    console.log(`  ${id}: ${units.toFixed(0)} calibration units (calibration ${r.calibMs.toFixed(1)} ms)`);
+    if (ms > RENDER_SOFT_MS) console.warn(`  warning: ${id} render took ${ms.toFixed(0)} ms (soft limit ${RENDER_SOFT_MS} ms)`);
+    assert.ok(units < RENDER_BUDGET_UNITS, `render took ${ms.toFixed(0)} ms = ${units.toFixed(0)} calibration units (budget ${RENDER_BUDGET_UNITS})`);
     for (const ch of [r.L, r.R, r.hype]) assert.equal(countNaN(ch), 0);
     assert.ok(peak(r.L) <= MAIN_CEILING + 1e-6 && peak(r.R) <= MAIN_CEILING + 1e-6, 'main peak');
     assert.ok(peak(r.hype) <= HYPE_CEILING + 1e-6, 'hype peak');
