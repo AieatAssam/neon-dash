@@ -452,18 +452,24 @@ test.describe('HUD details', () => {
     const ids: string[] = await page.evaluate(() => (window as any).__neon.levels());
     await page.evaluate((id) => (window as any).__neon.start(id, 'normal'), ids[0]);
     const drawn = await page.evaluate(() => (window as any).__neon.game.rendererDrawsJudgements);
-    let calls = 0;
-    await page.exposeFunction('__judgeSeen', () => { calls++; });
     await page.evaluate(() => {
-      const ui = (window as any).__neon.game.ui;
+      const w = window as any;
+      w.__judgeCalls = 0;
+      const ui = w.__neon.game.ui;
       const orig = ui.onJudge.bind(ui);
-      ui.onJudge = (g: string, o: number) => { (window as any).__judgeSeen(); orig(g, o); };
-      (window as any).__neon.setBot('cue');
+      ui.onJudge = (g: string, o: number) => { w.__judgeCalls++; orig(g, o); };
+      w.__neon.setBot('cue');
     });
     await page.waitForFunction(() => (window as any).__neon.state().combo >= 4, null, { timeout: 20000 });
-    const s = await state(page);
-    const judged = s.counts.perfect + s.counts.great + s.counts.ok + s.counts.miss + s.counts.off;
-    await page.waitForTimeout(100);
+    // The run keeps going, so read the popup count and the judged count in the same
+    // frame: once the HUD has drained that frame's events the two must be equal.
+    const [calls, judged] = await page.evaluate(() => new Promise<[number, number]>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const w = window as any;
+        const c = w.__neon.state().counts;
+        resolve([w.__judgeCalls, c.perfect + c.great + c.ok + c.miss + c.off]);
+      }));
+    }));
     expect(calls).toBe(judged);
     const visible = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('#judges .jg')).filter((e) => e.style.opacity === '1').length);
     expect(visible).toBeGreaterThan(0);
