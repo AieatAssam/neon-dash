@@ -147,7 +147,7 @@ test.describe('level editor', () => {
     await expect(page.locator('#edShare .ed-verdict.ok')).toBeVisible();
     const link = await page.locator('#edShare [data-link]').inputValue();
     expect(link).toMatch(/#lvl=[A-Za-z0-9_-]+$/);
-    if (SHOTS) await page.screenshot({ path: 'docs/media/wave2-editor-share-phone.png' });
+    if (SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: 'docs/media/wave2-editor-share-phone.png' }); }
     await page.locator('#edShare .edm-x').tap();
     const name = (await snap(page)).doc.name;
 
@@ -158,7 +158,7 @@ test.describe('level editor', () => {
     await expect(page2.locator('#edPreview')).toBeVisible();
     await expect(page2.locator('#edPreview .edp-name')).toHaveText(name);
     await expect(page2.locator('#edPreview [data-badge].ok')).toBeVisible({ timeout: 40000 });
-    if (SHOTS) await page2.screenshot({ path: 'docs/media/wave2-editor-preview-phone.png' });
+    if (SHOTS) { await page2.waitForTimeout(300); await page2.screenshot({ path: 'docs/media/wave2-editor-preview-phone.png' }); }
     await page2.locator('#edPreview [data-play]').tap();
     await page2.waitForFunction(() => (window as any).__neon.state().screen === 'play', null, { timeout: 15000 });
     expect(await page2.evaluate(() => location.hash)).toBe('');
@@ -206,7 +206,7 @@ test.describe('level editor', () => {
       return seen;
     });
     expect(kinds.length).toBeGreaterThan(20);
-    for (const k of ['spike', 'saw', 'block', 'tap', 'portal', 'speed', 'shard']) expect(kinds).toContain(k);
+    for (const k of ['spike', 'saw', 'block', 'tap', 'mode', 'speed', 'shard']) expect(kinds).toContain(k);
     await page.locator('[data-group=hazards]').tap();
     await page.locator('[data-kind=spike]').tap();
     await tapGrid(page, 16, 0);

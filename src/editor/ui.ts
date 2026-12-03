@@ -20,7 +20,7 @@ import type { ProofReport, QuickReport } from './analysis';
 import { campaignTemplates, songLabel, TEMPLATES } from './templates';
 import { Timeline, type TimelineHost, type Tool } from './timeline';
 import { fitTunnel, mirrored, rangeOf, shifted } from './tools';
-import './editor.css';
+
 
 const STATUS_DIES = (b: number) => `Dies at beat ${b.toFixed(1)}`;
 
@@ -55,6 +55,7 @@ export class Editor implements TimelineHost {
   private coachStep = -1;
   private raf = 0;
   private audioBusy = false;
+  private pickHints = 0;
 
   constructor(private game: Game) {
     this.prefs = loadPrefs();
@@ -711,7 +712,8 @@ export class Editor implements TimelineHost {
     this.renderPalette();
     this.renderTop();
     const d = kindDef(kind);
-    if (d) toast(d.lane ? 'Tap the lane under the grid to add taps' : `Tap the grid to place: ${d.label.toLowerCase()}`);
+    // a hint for the first picks only; the chip's highlight says the rest
+    if (d && this.pickHints++ < 2 && this.coachStep < 0) toast(d.lane ? 'Tap the lane under the grid to add taps' : `Tap the grid to place: ${d.label.toLowerCase()}`);
     this.coachEvent('picked', { kind });
   }
 
@@ -866,7 +868,7 @@ export class Editor implements TimelineHost {
 
   private setStatus(kind: 'ok' | 'warn' | 'err', text: string): void {
     const s = this.q('.ed-status');
-    s.dataset.kind = kind;
+    s.dataset.state = kind;
     s.querySelector('span')!.textContent = text;
   }
 

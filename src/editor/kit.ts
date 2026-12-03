@@ -3,6 +3,7 @@ import { kindDef } from './catalogue';
 import { docEndBeat, type EditorDoc } from './doc';
 import { SONGS } from '../songs/index';
 import { SECTION_COLORS } from './timeline';
+import './editor.css';
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -76,7 +77,7 @@ export function toast(text: string, kind: 'ok' | 'warn' | 'err' = 'ok'): void {
   t.dataset.kind = kind;
   t.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => t!.classList.remove('on'), 2600);
+  toastTimer = window.setTimeout(() => t!.classList.remove("on"), 2000);
 }
 
 /** Overview thumbnail: section bands, objects as coloured ticks by height. */
