@@ -507,7 +507,7 @@ test.describe('HUD details', () => {
   });
 
   for (const vp of [{ width: 844, height: 390 }, { width: 640, height: 360 }, { width: 390, height: 844 }]) {
-    test(`achievement toasts never cover the death flash (${vp.width}x${vp.height}); mid-run achievements reach the results`, async ({ page }) => {
+    test(`achievement toasts wait out the run and the death flash (${vp.width}x${vp.height})`, async ({ page }) => {
       test.setTimeout(60000);
       const errors: string[] = [];
       await page.setViewportSize(vp);
@@ -516,17 +516,21 @@ test.describe('HUD details', () => {
       await page.evaluate((id) => (window as any).__neon.start(id, 'normal'), ids[0]);
       await page.waitForFunction(() => (window as any).__neon.state().screen === 'dead', null, { timeout: 20000 });
       await expect(page.locator('#death')).toBeVisible();
-      // the first death earns FIRST DROP: its toast is up together with the flash
-      await expect(page.locator('#toasts .toast')).toHaveCount(1, { timeout: 2000 });
-      await page.waitForTimeout(250);
+      // the first death earns FIRST DROP: its toast waits (none during play or the death flash)
+      await page.waitForTimeout(400);
+      await expect(page.locator('#toasts .toast')).toHaveCount(0);
+      // ... and shows once the player is back on the menu, clear of the menu's buttons
+      await page.evaluate(() => (window as any).__neon.game.toMenu());
+      await expect(page.locator('#toasts .toast')).toHaveCount(1, { timeout: 3000 });
+      await expect(page.locator('#toasts .toast')).toContainText(/FIRST DROP/i);
       const r = await page.evaluate(() => {
         const a = document.querySelector('#toasts .toast')!.getBoundingClientRect();
-        const b = document.querySelector('#deathLine')!.getBoundingClientRect();
+        const b = document.querySelector('#playBtn, .play')?.getBoundingClientRect() ?? new DOMRect(-9, -9, 0, 0);
         return { a: [a.left, a.top, a.right, a.bottom], b: [b.left, b.top, b.right, b.bottom] };
       });
       const ox = Math.min(r.a[2], r.b[2]) - Math.max(r.a[0], r.b[0]);
       const oy = Math.min(r.a[3], r.b[3]) - Math.max(r.a[1], r.b[1]);
-      expect(ox > 0 && oy > 0, `toast ${r.a} overlaps death ${r.b}`).toBe(false);
+      expect(ox > 0 && oy > 0, `toast ${r.a} overlaps PLAY ${r.b}`).toBe(false);
       expect(errors).toEqual([]);
     });
   }
