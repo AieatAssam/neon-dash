@@ -108,6 +108,14 @@ export interface ViewState {
    * that closes onto it exactly on `beat`, so the player sees WHEN to press.
    */
   guide?: GuideView | null;
+  /**
+   * Optional ghost runner (the app races a recorded run in a second headless
+   * sim; absent when ghosts are off or there is no ghost for this level).
+   * Same units as `player` (x, bottom-edge y in tiles); `rot` in radians.
+   * Draw it faint and behind the live player; `alive: false` = the ghost died
+   * (fade it out where it fell).
+   */
+  ghost?: { x: number; y: number; mode: PlayMode; gravity: 1 | -1; mini: boolean; rot: number; alive: boolean };
 }
 
 export interface GuideCue {
