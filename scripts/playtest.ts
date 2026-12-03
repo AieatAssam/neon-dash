@@ -14,7 +14,8 @@
  * edges and does not steer). --compare-fast runs both engines on the same players.
  * --ablate adds one-parameter ablations: casual without lapses, casual with
  * the timing SD halved, skilled without lapses, skilled open loop (no steering
- * by eye), skilled learning from failures only and skilled without fatigue.
+ * by eye), skilled learning from failures only, skilled without fatigue, and
+ * skilled with every on-grid first-sight cue anticipated (0) or timed by eye (1).
  * --open-loop turns the steering off for the main rows.
  * --jobs J runs J worker processes in parallel (one per level and tier).
  * The tiers are model hypotheses, not measured humans.
@@ -154,6 +155,8 @@ function unitsFor(args: Args): Unit[] {
       if (exact) add('skilled', base.closedLoop ? 'skilled, open loop' : 'skilled, closed loop', 'ablation', k, { ...base, closedLoop: !base.closedLoop });
       add('skilled', 'skilled, learns from failures only', 'ablation', k, { ...base, learnPass: 0 });
       add('skilled', 'skilled, no fatigue', 'ablation', { ...k, fatigue: false }, base);
+      add('skilled', 'skilled, first sight anticipated', 'ablation', { ...k, firstSightByEye: 0 }, base);
+      add('skilled', 'skilled, first sight by eye', 'ablation', { ...k, firstSightByEye: 1 }, base);
     }
     if (exact && args.compareFast) for (const t of tiers) add(t, t, 'fast', TIER_PARAMS[t], { ...base, exact: false, validate: 0 });
   }

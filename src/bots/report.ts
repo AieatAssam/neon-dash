@@ -409,6 +409,9 @@ export function ablationReading(r: LevelReport): string {
     if (sFail) out += `, -> ${m(sFail)} when it learns from failures only`;
     const sFat = r.ablations.find((x) => x.label === 'skilled, no fatigue');
     if (sFat) out += `, -> ${m(sFat)} without fatigue`;
+    const sAnt = r.ablations.find((x) => x.label === 'skilled, first sight anticipated');
+    const sEye = r.ablations.find((x) => x.label === 'skilled, first sight by eye');
+    if (sAnt && sEye) out += `, and ${m(sAnt)} to ${m(sEye)} when every on-grid first-sight cue is anticipated or timed by eye`;
     out += '.';
   }
   return out;

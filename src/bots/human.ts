@@ -48,6 +48,8 @@ export interface TierParams {
   perceptSd?: number;
   /** Fatigue term (default on; false for the ablation). */
   fatigue?: boolean;
+  /** Share of first-sight on-grid cues timed by eye (default HUMAN.firstSightByEye; ablations use 0 and 1). */
+  firstSightByEye?: number;
 }
 
 /**
@@ -218,7 +220,7 @@ export class HumanDraws {
         continue;
       }
       if (e.kind === 'press') {
-        if (first && (e.offGrid || this.rng() < HUMAN.firstSightByEye)) {
+        if (first && (e.offGrid || this.rng() < (p.firstSightByEye ?? HUMAN.firstSightByEye))) {
           // never seen and syncopated (or still being read): timed by eye (reaction time minus the visibility lead)
           const rt = drawRt(this.rng, p.rtMs);
           err[i] = rt - HUMAN.visMs + u * p.sd * HUMAN.firstSightSd * tempo;
