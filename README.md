@@ -242,8 +242,9 @@ Useful tools:
 - `npx tsx scripts/playtest.ts --level all --tier all` runs the human-like
   playtest bots (novice to expert timing models with lapses, fatigue and
   steering by eye) and reports clear rates and the deadliest beats.
-- `npx tsx scripts/level-report.ts <id>` and `scripts/level-noise-check.ts`
-  analyse a level's timing windows; `npx tsx scripts/gen-proof.ts` proves the
+- `npx tsx scripts/level-report.ts <id>`, `scripts/level-windows.ts <id>`,
+  `scripts/level-path.ts <id> <from> <to>` and `scripts/level-noise-check.ts`
+  analyse a level's timing windows and the bot's path; `npx tsx scripts/gen-proof.ts` proves the
   generator's phrase library.
 - `node scripts/perf-render.mjs` measures frame times per tier (also under 6x
   CPU throttle; `LEVEL=final-frequency BEAT=196` samples the boss);

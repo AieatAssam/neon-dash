@@ -902,7 +902,8 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   chains, syncopation (twin hits every 1.25 beats), precision gaps and jet
   steering, not tighter cues. Glass Circuit sits at the bottom of its band
   (skilled 9). No targeted tier has a cue above 15% of its deaths; the
-  untargeted novice tier does at one early Chrome Heartbeat spike.
+  untargeted novice tier (which never gets past Final Frequency's intro)
+  does at its beat-12 spike (17%).
   The tiers are model hypotheses, not measured players. The hard-level
   skilled medians depend on how often a first-sight cue is timed by eye (a
   guessed 50%): at 0% and 100% overclock skilled is 29 and 58. Calibrate
