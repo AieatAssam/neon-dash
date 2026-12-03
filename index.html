@@ -1,50 +1,296 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#070b19"><meta name="description" content="Jump. Switch. Survive. A neon arcade runner.">
-<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/apple-touch-icon.png"><link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png"><link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png"><title>Neon Dash</title><link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#07020f">
+<meta name="description" content="Neon Dash: a one-tap rhythm runner. Every jump lands on the beat.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
+<title>Neon Dash</title>
+<link rel="stylesheet" href="./src/ui/style.css">
 </head>
 <body>
-<main class="viewport" id="viewport" aria-label="Neon Dash game">
-<canvas id="game" aria-label="Playfield. Space or tap to jump. X or Shift to switch color."></canvas>
-<div class="hud" id="hud">
-  <div class="progress" id="progress"><div class="progress-track"><div id="progressFill"></div><i id="bestMark" hidden></i></div><span id="progressText">0%</span></div>
-  <div class="hud-actions"><button class="icon-button" id="soundBtn" aria-label="Mute sound" aria-pressed="true" title="Sound">♫</button><button class="icon-button" id="pauseBtn" aria-label="Pause game" aria-pressed="false" title="Pause (P)" hidden>Ⅱ</button></div>
-</div>
-<div class="practice-badge" id="practiceBadge" hidden>PRACTICE</div>
-<div class="banner" id="banner" role="status" hidden></div>
-<div class="teach" id="teach" role="status" hidden></div>
-<div class="game-overlay" id="overlay">
-  <div class="menu title-card" id="titleCard">
-    <h1 class="logo" id="overlayTitle"><span class="logo-neon">NEON</span><span class="logo-dash">DASH</span></h1>
-    <span class="best-line" id="bestLine"></span>
-    <button class="primary-button" id="playBtn"><span id="playLabel">PLAY</span></button>
-    <fieldset class="mode-chips" aria-label="Mode">
-      <label><input type="radio" name="gameMode" value="challenge" checked><span>LEVEL</span></label>
-      <label><input type="radio" name="gameMode" value="endless"><span>ENDLESS</span></label>
-      <label><input type="radio" name="gameMode" value="practice"><span>PRACTICE</span></label>
-    </fieldset>
-    <p class="hint" id="overlayHint">Tap to jump</p>
+<main class="app" id="app" aria-label="Neon Dash">
+  <canvas id="game" aria-label="Playfield. Tap, click or press Space on the beat."></canvas>
+
+  <!-- ============================================================ HUD -->
+  <div class="hud" id="hud" hidden>
+    <div class="hud-top">
+      <div class="prog" id="prog" aria-hidden="true">
+        <div class="prog-track"><div class="prog-fill" id="progressFill"></div></div>
+        <div class="prog-heat" id="progHeat"></div>
+        <div class="prog-marks" id="progMarks"></div>
+        <i class="prog-best" id="progBest"></i>
+        <i class="prog-head" id="progHead"></i>
+      </div>
+      <span class="prog-pct" id="progressText">0%</span>
+      <div class="boss" id="boss" hidden><span class="boss-name" id="bossName">BOSS</span><span class="boss-track"><i id="bossFill"></i></span><span class="boss-phase" id="bossPhase"></span></div>
+      <button class="icon-btn pause-btn" id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="4" height="14" rx="1"/><rect x="12" y="3" width="4" height="14" rx="1"/></svg></button>
+    </div>
+    <div class="hud-left">
+      <div class="score" id="score">0</div>
+      <div class="combo" id="combo"><b class="mult" id="mult" data-m="1">×1</b><span class="combo-n" id="comboNum">0</span><small>COMBO</small></div>
+    </div>
+    <div class="hud-right">
+      <div class="pips" id="pips" aria-label="Shards"><i></i><i></i><i></i></div>
+      <div class="attempt" id="attempt">ATTEMPT 1</div>
+      <div class="badge" id="practiceBadge" hidden>PRACTICE <span id="cpLabel"></span></div>
+      <div class="badge twin-badge" id="twinBadge" hidden>TWIN</div>
+      <div class="target" id="target" hidden><span class="target-text" id="targetText"></span><span class="target-track"><i id="targetFill"></i></span></div>
+      <div class="callout" id="callout" hidden aria-live="polite"><b id="calloutText"></b><small id="calloutSub"></small></div>
+    </div>
+    <div class="hud-bottom">
+      <div class="beat" id="beat" aria-hidden="true"><i class="beat-ring" id="beatRing"></i><i class="beat-core" id="beatCore"></i></div>
+      <div class="hype" id="hype" aria-label="Hype meter">
+        <div class="hype-track"><div class="hype-fill" id="hypeFill"></div><i class="hype-tick" style="--p:.25"></i><i class="hype-tick" style="--p:.5"></i><i class="hype-tick" style="--p:.75"></i></div>
+        <span class="hype-label" id="hypeLabel">HYPE</span>
+      </div>
+    </div>
+    <div class="judges" id="judges" aria-hidden="true"></div>
+    <div class="coach" id="coach" hidden aria-live="polite"><div class="coach-in" id="coachIn"><b id="coachText"></b><small id="coachSub"></small></div></div>
+    <div class="count" id="count" aria-live="polite"></div>
   </div>
-  <div class="menu result-card" id="resultCard" hidden>
-    <span class="result-kicker" id="resultKicker">ATTEMPT 1</span>
-    <div class="result-score" id="resultScore">0%</div>
-    <span class="result-best" id="resultBest"></span>
-    <button class="primary-button" id="retryBtn"><span>RETRY</span></button>
-    <button class="text-button" id="menuBtn">MENU</button>
+
+  <!-- inline death flash (no modal) -->
+  <div class="death" id="death" hidden aria-live="polite">
+    <div class="death-line" id="deathLine"><span id="deathAtt">ATTEMPT 1</span><span class="death-pct" id="deathPct">0%</span><span class="death-best" id="deathSub"></span></div>
+    <div class="death-close" id="deathClose" hidden></div>
+    <button class="death-chip" id="deathPractice" hidden>PRACTICE THIS SECTION</button>
   </div>
-</div>
-<div class="pause-overlay" id="pauseOverlay" hidden><div class="menu">
-  <h2>PAUSED</h2>
-  <button class="primary-button" id="resumeBtn"><span>RESUME</span></button>
-  <div class="pause-row"><button class="text-button" id="restartBtn">RESTART</button><button class="text-button" id="titleBtn">MENU</button></div>
-  <div class="pause-row"><button class="toggle" id="vibrationBtn" aria-pressed="true" hidden>VIBRATION ON</button></div>
-  <small class="audio-credit">MUSIC · SPACE CITY BY MINTODOG · CC0</small>
-</div></div>
-<button id="phaseBtn" class="phase-button" aria-label="Switch color" hidden><span class="phase-dot"></span></button>
-<button id="jumpBtn" class="jump-button" aria-label="Jump" hidden>▲</button>
-<div class="sr-only" id="status" aria-live="polite"></div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <!-- ============================================================ MENU / LEVEL SELECT -->
+  <section class="screen menu" id="menu" aria-label="Level select">
+    <header class="menu-head">
+      <h1 class="logo" aria-label="Neon Dash">
+        <svg viewBox="0 0 300 92" aria-hidden="true" class="logo-svg">
+          <defs>
+            <linearGradient id="lgA" x1="0" x2="1"><stop offset="0" stop-color="#ff2bd6"/><stop offset="1" stop-color="#9b5cff"/></linearGradient>
+            <linearGradient id="lgB" x1="0" x2="1"><stop offset="0" stop-color="#22f0ff"/><stop offset="1" stop-color="#b6ff2e"/></linearGradient>
+          </defs>
+          <g transform="skewX(-12) translate(18 0)">
+            <text x="4" y="40" class="lg-a" textLength="196" lengthAdjust="spacingAndGlyphs">NEON</text>
+            <text x="4" y="86" class="lg-b" textLength="250" lengthAdjust="spacingAndGlyphs">DASH</text>
+          </g>
+        </svg>
+      </h1>
+      <button class="player-chip" id="playerChip" aria-label="Player level and stats">
+        <span class="pc-lv">LV <b id="pcLevel">1</b><span class="pc-volts" title="Volts"><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M7 0L1 9h4l-1 7 6-9H6z"/></svg><b id="pcVolts">0</b></span></span>
+        <span class="pc-bar"><i id="pcBar"></i></span>
+        <span class="pc-title" id="pcTitle">ROOKIE</span>
+      </button>
+    </header>
+
+    <div class="carousel" id="carousel">
+      <button class="car-arrow prev" id="carPrev" aria-label="Previous level">‹</button>
+      <div class="car-track" id="carTrack" role="listbox" aria-label="Levels"></div>
+      <button class="car-arrow next" id="carNext" aria-label="Next level">›</button>
+    </div>
+    <div class="car-dots" id="carDots" aria-hidden="true"></div>
+
+    <p class="next-goal" id="menuGoal" hidden><span class="ng-k">NEXT</span><span id="menuGoalText"></span></p>
+    <div class="challenge" id="challenge" hidden>
+      <span class="ch-text"><small>CHALLENGE</small><b id="chText"></b></span>
+      <button class="btn small" id="chPlay">PLAY IT</button>
+      <button class="icon-x" id="chClose" aria-label="Dismiss challenge">×</button>
+    </div>
+    <div class="menu-go">
+      <div class="seg" role="radiogroup" aria-label="Mode">
+        <button class="seg-btn" id="modeNormal" role="radio" aria-checked="true">NORMAL</button>
+        <button class="seg-btn" id="modePractice" role="radio" aria-checked="false">PRACTICE</button>
+      </div>
+      <button class="btn primary play" id="playBtn"><span id="playLabel">PLAY</span></button>
+      <button class="btn" id="practiceBtn" hidden>PRACTICE</button>
+    </div>
+
+    <nav class="menu-nav" aria-label="Menu">
+      <button class="nav-btn" id="lockerBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M9 4v16 M13 9h3"/></svg>LOCKER</button>
+      <button class="nav-btn" id="questsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M8 9l2 2 4-4 M8 15h8"/></svg>QUESTS<i class="nav-badge" id="questsBadge"></i></button>
+      <button class="nav-btn" id="statsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2"/></svg>STATS</button>
+      <button class="nav-btn" id="settingsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10 M18 7h2 M4 17h4 M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>SETTINGS</button>
+      <!-- editor-entry: buttons from registerMenuEntry() (src/ui/modes.ts) are inserted here -->
+      <span class="menu-entry-slot" id="menuEntrySlot" hidden></span>
+    </nav>
+    <div class="menu-banner" id="calBanner" hidden>
+      <span>Your audio output has high latency (Bluetooth?). Calibrate so taps line up with the music.</span>
+      <button class="btn small" id="calBannerGo">CALIBRATE</button>
+      <button class="link" id="calBannerNo">Not now</button>
+    </div>
+  </section>
+
+  <!-- session summary: once after >= 10 attempts, when returning to the menu -->
+  <div class="sheet" id="sessionSheet" hidden role="dialog" aria-labelledby="sessTitle">
+    <div class="sheet-in">
+      <h2 id="sessTitle">THIS SESSION</h2>
+      <div id="sessBody"></div>
+      <button class="btn primary small" id="sessOk">KEEP GOING</button>
+    </div>
+  </div>
+
+  <section class="screen loading" id="loading" hidden>
+    <div class="loading-name" id="loadingName"></div>
+    <div class="loading-bar"><i></i></div>
+    <p class="hint">Mixing the track</p>
+  </section>
+
+  <!-- ============================================================ PAUSE -->
+  <section class="screen pause" id="pause" hidden aria-label="Paused">
+    <h2 class="title-x">PAUSED</h2>
+    <p class="pause-meta" id="pauseMeta"></p>
+    <div class="stack">
+      <button class="btn primary" id="resumeBtn">RESUME</button>
+      <button class="btn" id="restartBtn">RESTART</button>
+      <button class="btn" id="pauseSettingsBtn">SETTINGS</button>
+      <button class="btn ghost" id="pauseMenuBtn">QUIT TO MENU</button>
+    </div>
+    <p class="hint">Resuming counts you in on the beat.</p>
+  </section>
+
+  <!-- ============================================================ RESULTS -->
+  <section class="screen results" id="results" hidden aria-label="Level complete">
+    <div class="res-wrap">
+      <div class="res-head">
+        <div class="res-level" id="resLevel"></div>
+        <div class="res-title" id="resTitle">CLEAR</div>
+      </div>
+      <div class="res-main">
+        <div class="rank-slot"><div class="rank" id="rank" data-rank="">S</div></div>
+        <div class="res-scorebox">
+          <div class="res-score" id="resScore">0</div>
+          <div class="res-delta" id="resDelta"></div>
+          <div class="xpline" id="resXp"><span class="xp-lv" id="resXpLv">LV 1</span><span class="xp-bar"><i id="resXpBar"></i></span><span class="xp-gain" id="resXpGain"></span></div>
+        </div>
+      </div>
+      <div class="res-grid">
+        <div class="cell"><b id="resAcc">0%</b><small>ACCURACY</small></div>
+        <div class="cell"><b id="resCombo">0</b><small>MAX COMBO</small></div>
+        <div class="cell"><b id="resShards" class="res-shards"><i></i><i></i><i></i></b><small>SHARDS</small></div>
+      </div>
+      <div class="res-counts" id="resCounts"></div>
+      <div class="res-sealrow">
+        <div class="res-seals" id="resSeals"></div>
+        <div class="res-sharebtns">
+          <button class="btn small" id="resShareBtn" aria-label="Share result card">SHARE</button>
+          <button class="btn small" id="resLinkBtn" hidden aria-label="Copy a challenge link">CHALLENGE</button>
+        </div>
+      </div>
+      <div class="res-missions" id="resMissions"></div>
+      <div class="res-offset" id="resOffset"></div>
+      <div class="res-unlocks" id="resUnlocks"></div>
+      <p class="next-goal res-goal" id="resGoal" hidden><span class="ng-k">NEXT</span><span id="resGoalText"></span></p>
+      <div class="res-share" id="resShare">
+        <span class="res-titleline" id="resTitleLine"></span>
+        <span class="res-share-msg" id="resShareMsg" aria-live="polite"></span>
+      </div>
+    </div>
+    <!-- pinned footer: the next step is always on screen, whatever the rewards list holds -->
+    <div class="res-actions">
+      <button class="btn primary" id="resRetryBtn">RETRY</button>
+      <button class="btn" id="resNextBtn">NEXT LEVEL</button>
+      <button class="btn ghost" id="resMenuBtn">MENU</button>
+    </div>
+  </section>
+
+  <!-- ============================================================ QUESTS -->
+  <section class="screen panel quests" id="quests" hidden aria-label="Daily quests and missions">
+    <header class="panel-head"><button class="back" id="questsBack" aria-label="Back">‹</button><h2>QUESTS</h2></header>
+    <div class="panel-body">
+      <div id="questsPane"></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ SETTINGS -->
+  <section class="screen panel settings" id="settings" hidden aria-label="Settings">
+    <header class="panel-head"><button class="back" id="settingsBack" aria-label="Back">‹</button><h2>SETTINGS</h2></header>
+    <div class="panel-body">
+      <div class="set-group">
+        <h3>Sound</h3>
+        <label class="set-row"><span>Music</span><input type="range" id="setVolume" min="0" max="1" step="0.05"><output id="setVolumeVal"></output></label>
+        <label class="set-row"><span>Effects</span><input type="range" id="setSfx" min="0" max="1" step="0.05"><output id="setSfxVal"></output></label>
+        <label class="set-row"><span>Audio offset</span><input type="range" id="setOffset" min="-300" max="300" step="5"><output id="setOffsetVal">0 ms</output></label>
+        <div class="set-row set-cal"><span>Tap calibration</span><button class="btn small" id="calBtn">CALIBRATE</button></div>
+      </div>
+      <div class="set-group">
+        <h3>Display</h3>
+        <label class="set-row"><span>Quality</span>
+          <select id="setQuality"><option value="auto">Auto</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select>
+        </label>
+        <label class="set-row"><span>Effects intensity</span><input type="range" id="setFx" min="0" max="1" step="0.05"><output id="setFxVal"></output></label>
+        <label class="set-row tog"><span>Reduced flashing</span><input type="checkbox" id="setReduced"><i class="sw"></i></label>
+        <label class="set-row tog"><span>Reduced motion</span><input type="checkbox" id="setMotion"><i class="sw"></i></label>
+        <label class="set-row"><span>Timing guide</span>
+          <select id="setGuide"><option value="auto">Level 1 + practice</option><option value="on">Always</option><option value="off">Off</option></select>
+        </label>
+        <label class="set-row tog"><span>Beat markers on the floor</span><input type="checkbox" id="setCues"><i class="sw"></i></label>
+        <label class="set-row tog"><span>Vibration</span><input type="checkbox" id="setHaptics"><i class="sw"></i></label>
+      </div>
+      <div class="set-group">
+        <h3>Racing</h3>
+        <label class="set-row"><span>Ghost runner</span>
+          <select id="setGhost"><option value="best">Your best run</option><option value="last">Your last run</option><option value="off">Off</option></select>
+        </label>
+        <label class="set-row tog"><span>Song preview on level select</span><input type="checkbox" id="setPreview"><i class="sw"></i></label>
+      </div>
+      <p class="hint">Space, Up, tap, click or a gamepad button to jump. Esc pauses, R restarts instantly, M mutes.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ CALIBRATION -->
+  <section class="screen panel calib" id="calib" hidden aria-label="Tap calibration">
+    <header class="panel-head"><button class="back" id="calibBack" aria-label="Back">‹</button><h2>CALIBRATE</h2></header>
+    <div class="panel-body calib-body">
+      <p class="calib-say" id="calibSay">Tap along to 8 clicks. Listen, don't watch.</p>
+      <div class="calib-pad" id="calibPad" role="button" tabindex="0" aria-label="Tap here on each click">
+        <div class="calib-dots" id="calibDots"></div>
+        <div class="calib-big" id="calibBig">TAP</div>
+      </div>
+      <div class="calib-out" id="calibOut"></div>
+      <div class="row-actions">
+        <button class="btn primary" id="calibStart">START</button>
+        <button class="btn" id="calibApply" hidden>USE THIS OFFSET</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ LOCKER -->
+  <section class="screen panel locker" id="locker" hidden aria-label="Locker">
+    <header class="panel-head"><button class="back" id="lockerBack" aria-label="Back">‹</button><h2>LOCKER</h2><span class="volts-pill" id="lockerVolts"></span></header>
+    <div class="panel-body locker-body">
+      <div class="locker-stage">
+        <canvas id="lockerPreview" width="320" height="200" aria-label="Runner preview"></canvas>
+        <div class="locker-info" id="lockerInfo"></div>
+      </div>
+      <div class="locker-lists">
+        <h3>Skins</h3>
+        <div class="tiles" id="skinTiles" role="listbox" aria-label="Skins"></div>
+        <h3>Trails</h3>
+        <div class="tiles" id="trailTiles" role="listbox" aria-label="Trails"></div>
+        <h3>Death effect</h3>
+        <div class="tiles tiles-text" id="deathTiles" role="listbox" aria-label="Death effects"></div>
+        <h3 id="sfxHead">Jump sounds</h3>
+        <div class="tiles tiles-text" id="sfxTiles" role="listbox" aria-label="Jump sound packs"></div>
+        <h3>Title</h3>
+        <div class="tiles tiles-text" id="titleTiles" role="listbox" aria-label="Player titles"></div>
+        <h3>Hue</h3>
+        <div class="hue-row" id="hueRow"><input type="range" id="hueRange" min="0" max="359" step="1" aria-label="Hue"><span class="hue-lock" id="hueLock"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ STATS -->
+  <section class="screen panel stats" id="stats" hidden aria-label="Stats and achievements">
+    <header class="panel-head"><button class="back" id="statsBack" aria-label="Back">‹</button><h2>STATS</h2>
+      <div class="tabs" role="tablist"><button class="tab" id="tabStats" role="tab" aria-selected="true">Numbers</button><button class="tab" id="tabAch" role="tab" aria-selected="false">Achievements</button></div>
+    </header>
+    <div class="panel-body">
+      <div id="statsPane"></div>
+      <div id="achPane" hidden></div>
+    </div>
+  </section>
 </main>
-<script type="module" src="/main.ts"></script>
-</body></html>
+<script type="module" src="./src/app/main.ts"></script>
+</body>
+</html>
