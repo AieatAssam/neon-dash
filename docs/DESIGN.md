@@ -128,8 +128,12 @@ before), pit, deco (renderer hint, no collision).
 - Hype (0 to 1) fills on PERFECT and GREAT and drains on OK, MISS and OFF.
   At 1 it triggers OVERDRIVE for 16 beats (x2 score, the `hype` music layer,
   bigger visuals). `hypeLevel()` gives tiers 0 to 4.
-- Accuracy weights grades (`GRADE_WEIGHT`). Ranks: S+ ≥ 0.97, S ≥ 0.90,
-  A ≥ 0.80, B ≥ 0.65, otherwise C. A rank is only given on completion.
+- Accuracy weights grades (`GRADE_WEIGHT`: 1 / 0.75 / 0.35 / 0). Ranks:
+  S+ ≥ 0.97 with no MISS (about 88% PERFECT, the rest GREAT), S ≥ 0.90
+  (about 60% PERFECT), A ≥ 0.80, B ≥ 0.65, otherwise C. A rank is only
+  given on completion. The PERFECT window is deliberately ±35 ms, not
+  tighter: touch input on phones jitters by 17-50 ms. `tests/judge.test.ts`
+  pins the windows end to end (34 ms PERFECT, 36 ms GREAT, 124 ms OK).
 - Practice: restarts at the last checkpoint snapshot. Practice runs are
   flagged in `RunResults` and do not set the best score.
 

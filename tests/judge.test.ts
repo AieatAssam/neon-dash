@@ -90,3 +90,29 @@ test('release cues judge release edges (zig)', () => {
   const { events } = simulate(level, [{ down: true, t: tb(8) }, { down: false, t: tb(9) + 0.05 }]);
   assert.deepEqual(judges(events).map((e) => e.grade), ['perfect', 'great']);
 });
+
+test('judgement windows are PERFECT ±35, GREAT ±70, OK ±125 ms end to end (README, DESIGN)', () => {
+  assert.deepEqual({ ...JUDGE_WINDOWS }, { perfect: 35, great: 70, ok: 125 });
+  const offs = [34, -34, 36, -36, 69, -69, 71, -71, 124, -124];
+  const want = ['perfect', 'perfect', 'great', 'great', 'great', 'great', 'ok', 'ok', 'ok', 'ok'];
+  offs.forEach((ms, i) => {
+    const L = builder();
+    L.at(8).jump('none');
+    const { events } = simulate(L.build(), [{ down: true, t: tb(8) + ms / 1000 }, { down: false, t: tb(8.5) }]);
+    const j = judges(events).find((e) => !e.auto);
+    assert.equal(j?.grade, want[i], `${ms} ms`);
+  });
+  // outside OK: no cue matched, so the press is OFF and the cue a MISS
+  const L = builder();
+  L.at(8).jump('none');
+  const { events } = simulate(L.build(), [{ down: true, t: tb(8) + 0.127 }, { down: false, t: tb(8.5) }]);
+  assert.deepEqual(judges(events).map((e) => e.grade).sort(), ['miss', 'off']);
+});
+
+test('ranks on top of the windows: S+ needs ~88% PERFECT (rest GREAT) and no MISS, S ~60%', () => {
+  const acc = (p: number, g: number) => accuracyOf({ perfect: p, great: g, ok: 0, miss: 0, off: 0 });
+  assert.equal(rankFor(acc(88, 12), 0), 'S+');
+  assert.equal(rankFor(acc(87, 13), 0), 'S');
+  assert.equal(rankFor(acc(60, 40), 0), 'S');
+  assert.equal(rankFor(acc(59, 41), 0), 'A');
+});

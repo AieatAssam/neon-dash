@@ -54,8 +54,13 @@ next frame happens to run.
 
 The multiplier is x2, x3 and x4 at a 10, 25 and 50 combo. PERFECTs and
 GREATs fill the hype meter; when it is full, OVERDRIVE doubles your score for
-16 beats and adds a music layer. Ranks on a clear: S+ (97% accuracy), S (90%),
-A (80%), B (65%), C. Each level hides three shards off the main line.
+16 beats and adds a music layer. Ranks on a clear: S+ (97% accuracy and no
+MISS), S (90%), A (80%), B (65%), C. Accuracy weighs PERFECT 1, GREAT 0.75,
+OK 0.35, so S+ means about 88% of your inputs inside ±35 ms and the rest
+GREAT; S about 60%. The PERFECT window stays at ±35 ms on purpose: phone
+touch input jitters by 17-50 ms, and a tighter window would grade the device,
+not the player. S+ stays demanding through the accuracy bar instead.
+Each level hides three shards off the main line.
 
 ### Modes
 
