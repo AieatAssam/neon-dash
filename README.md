@@ -36,7 +36,8 @@ Pads and rings launch you; spikes, saws, beat lasers and pits end the run.
 | Mute | | M | |
 | Menus | tap | arrows, Enter, Esc | d-pad or stick, A, B |
 
-A crash restarts you in under half a second. Resuming from pause counts you
+A crash restarts you in about a third of a second (a press during the crash
+flash restarts sooner). Resuming from pause counts you
 in 3-2-1 on the song's own beats, so you come back in phase.
 
 ### Timing, score and ranks

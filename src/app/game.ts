@@ -96,8 +96,10 @@ export interface EndlessSummary {
   flags: ReturnType<typeof recordRun>;
 }
 
-const DEATH_AUTO_RETRY = 0.4; // s: death -> playable again
-const DEATH_TAP_RETRY = 0.1; // s
+const DEATH_AUTO_RETRY = 0.3; // s: death -> playable again (the shatter reads in this time)
+const DEATH_TAP_RETRY = 0.12; // s: a press during the death flash retries at this point (buffered before it)
+/** With the PRACTICE THIS SECTION chip up, the flash waits this long so the chip can be tapped. */
+const DEATH_CHIP_RETRY = 1.6;
 const LOADING_GRACE_MS = 140; // a prepare that finishes within this shows no loading screen
 /** Set by main.ts from the GL module (detectQuality) so 'auto' picks a measured tier. */
 let qualityDetector: (() => Quality) | null = null;
@@ -153,6 +155,10 @@ export class Game {
   private camera = new Camera();
   private lastFrame = performance.now();
   private deathAt: number | null = null;
+  /** A press arrived during the death flash before DEATH_TAP_RETRY: retry as soon as it is allowed. */
+  private retryQueued = false;
+  /** Auto-retry delay for the current death (longer while the practice chip is offered). */
+  private deathHold = DEATH_AUTO_RETRY;
   private completeAt: number | null = null;
   /** Sim events not yet handed to the renderer (inputs can step the sim between frames). */
   private renderEvents: SimEvent[] = [];
@@ -373,6 +379,7 @@ export class Game {
     this.attempts++;
     this.runSerial++;
     this.deathAt = null;
+    this.retryQueued = false;
     this.completeAt = null;
     this.endlessOver = false;
     this.droppedPress = false;
@@ -488,8 +495,10 @@ export class Game {
       // judge now, not on the next frame: step the sim just past the input so its
       // judgement SFX/haptics fire from this event handler
       if (t > st) this.stepTo(t + DT);
-    } else if (this.screen === 'dead' && down && !this.endlessOver && this.deathAt !== null && (performance.now() - this.deathAt) / 1000 >= DEATH_TAP_RETRY) {
-      this.retry();
+    } else if (this.screen === 'dead' && down && !this.endlessOver && this.deathAt !== null) {
+      // a press during the death flash retries; one that comes very early is buffered, not lost
+      if ((performance.now() - this.deathAt) / 1000 >= DEATH_TAP_RETRY) this.retry();
+      else this.retryQueued = true;
       // the retry press counts as held: the player may be holding already
     } else if (this.screen === 'paused' && down) {
       this.resume();
@@ -534,7 +543,10 @@ export class Game {
       this.stepTo(songTime);
       if (this.screen === 'play') this.syncLayers();
     } else {
-      if (this.screen === 'dead' && !this.endlessOver && this.deathAt !== null && (now - this.deathAt) / 1000 >= DEATH_AUTO_RETRY) this.retry();
+      if (this.screen === 'dead' && !this.endlessOver && this.deathAt !== null) {
+        const since = (now - this.deathAt) / 1000;
+        if (since >= this.deathHold || (this.retryQueued && since >= DEATH_TAP_RETRY)) this.retry();
+      }
       songTime = this.run.state.t;
       if (this.screen === 'complete') songTime = this.audio.songTime();
     }
@@ -653,6 +665,11 @@ export class Game {
     }
   }
 
+  /** The death flash offers a choice (practice chip): keep it up long enough to tap. */
+  holdDeathFlash(): void {
+    if (this.screen === 'dead') this.deathHold = DEATH_CHIP_RETRY;
+  }
+
   /** Results of the live run (endless: progress is not a fraction of anything, so 0). */
   private runResults(): RunResults {
     const r = this.run.results();
@@ -662,6 +679,8 @@ export class Game {
   private onDeath(): void {
     this.screen = 'dead';
     this.deathAt = performance.now();
+    this.retryQueued = false;
+    this.deathHold = DEATH_AUTO_RETRY;
     this.audio.stop(0.12);
     const r = this.runResults();
     const ids = LEVELS.map((e) => e.id);

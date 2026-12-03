@@ -505,8 +505,13 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
 
 - The `Game` states are menu, loading, play, dead, paused and complete.
   Retry reuses the prepared audio and a fresh `Run`. Death auto-retries
-  after 0.4 s, or after 0.1 s on a tap. Retry is measured at under 400 ms in
-  the smoke test. Practice uses `restoreCheckpoint()` with a 2-beat lead-in.
+  after 0.3 s (measured: controllable 323 ms after the death), or 0.12 s
+  after a press; a press earlier in the flash is buffered and retries at
+  0.12 s (measured 140 ms). The music restarts sample-locked at the run's
+  start (practice: 2 beats before the checkpoint), so it is always on the
+  beat. While the PRACTICE THIS SECTION chip is offered the flash stays up
+  1.6 s (a tap anywhere else still retries at once). Practice uses
+  `restoreCheckpoint()` with a 2-beat lead-in.
 - Input: the `InputRouter` stamps pointer, key and gamepad edges with
   `event.timeStamp`. The engine converts them with `songTimeAt`, and they go
   to `run.input()`. Esc or P pauses, R retries, M mutes.
