@@ -7,22 +7,33 @@ import type { Level } from '../sim/level';
 import { speedAtBeat } from '../sim/timeline';
 import { BUCKET_BEATS, SPIKE_SHARE, levelContext, type LevelContext, type TierResult } from './session';
 import type { EdgeSurvival, Kill } from './survival';
-import type { Tier } from './human';
+import { HUMAN, TIERS, TIER_PARAMS, type Tier } from './human';
+import { CONTROL } from './control';
 
-export type DiffClass = 'EASY' | 'NORMAL' | 'HARD' | 'INSANE';
-export const DIFF_CLASSES: readonly DiffClass[] = ['EASY', 'NORMAL', 'HARD', 'INSANE'];
+export type DiffClass = 'EASY' | 'NORMAL' | 'HARD' | 'HARDER' | 'INSANE';
+export const DIFF_CLASSES: readonly DiffClass[] = ['EASY', 'NORMAL', 'HARD', 'HARDER', 'INSANE'];
 
 interface Target { tier: Tier; lo: number; hi: number; text: string }
 /** Median attempts to first clear, per difficulty class. Targets from the brief. */
 export const TARGETS: Record<DiffClass, Target[]> = {
-  EASY: [{ tier: 'casual', lo: 1, hi: 8, text: 'casual median <= 8' }],
+  EASY: [
+    { tier: 'casual', lo: 1, hi: 8, text: 'casual median <= 8' },
+    { tier: 'novice', lo: 1, hi: 25, text: 'novice median <= 25' },
+  ],
   NORMAL: [{ tier: 'casual', lo: 10, hi: 40, text: 'casual median 10..40' }],
-  HARD: [{ tier: 'skilled', lo: 15, hi: 60, text: 'skilled median 15..60' }],
+  HARD: [
+    { tier: 'casual', lo: 30, hi: 90, text: 'casual median 30..90' },
+    { tier: 'skilled', lo: 5, hi: 20, text: 'skilled median 5..20' },
+  ],
+  HARDER: [{ tier: 'skilled', lo: 15, hi: 60, text: 'skilled median 15..60' }],
   INSANE: [
     { tier: 'skilled', lo: 40, hi: 150, text: 'skilled median 40..150' },
     { tier: 'expert', lo: 1, hi: 40, text: 'expert median <= 40' },
   ],
 };
+
+/** Deaths in the first 15% of a level should stay under this share on EASY and NORMAL levels. */
+export const EARLY_DEATH_MAX = 0.2;
 
 export interface Verdict { tier: Tier; target: string; median: number | null; pass: boolean | null; text: string }
 
@@ -48,7 +59,12 @@ export interface LevelReport {
   judgedCues: number;
   objects: number;
   sections: Array<{ name: string; kind: string; startBeat: number; endBeat: number }>;
+  /** Stretches of more than 8 beats without a cue, outside intro and break sections. */
   boredom: Array<{ from: number; to: number; beats: number }>;
+  /** Per tier: share of deaths in the first 15% of the level, and whether it meets the < 20% rule (EASY/NORMAL). */
+  earlyDeaths: Array<{ tier: Tier; share: number; pass: boolean | null }>;
+  /** Judged (non-secret) cues, and how many of them are optional style cues. */
+  cueCounts: { judged: number; optional: number };
   narrowCues: CueRow[];
   tiers: TierResult[];
   /** Ablations of the casual tier (lapses off, SD halved). Not used for verdicts. */
@@ -66,9 +82,9 @@ export interface LevelReport {
 }
 
 /**
- * Difficulty class of a level. Registry label when it names one of the four
- * classes; else the registry stars (1 EASY, 2 NORMAL, 3 HARD, 4-5 INSANE); else
- * the order in LEVELS (1st EASY, 2nd NORMAL, 3rd HARD, later INSANE).
+ * Difficulty class of a level. Registry label when it names one of the five
+ * classes; else the registry stars (1 EASY .. 5 INSANE); else the order in
+ * LEVELS (1st EASY, 2nd NORMAL, 3rd HARD, 4th HARDER, later INSANE).
  */
 export function diffClassOf(
   entry: { difficulty?: number | string; difficultyLabel?: string },
@@ -147,15 +163,23 @@ export function buildLevelReport(
   const { cls, source } = diffClassOf(entry, index);
   const pressCount = ctx.plan.filter((e) => e.kind === 'press').length;
 
-  // boredom: stretches of more than 8 beats with no (non-secret) cue
+  // boredom: stretches of more than 8 beats with no (non-secret) cue, not counting
+  // intro and break sections (quiet there is intended)
+  const bpb = level.song.beatsPerBar;
+  const quiet = level.song.sections.filter((x) => x.kind === 'intro' || x.kind === 'break').map((x) => [x.startBar * bpb, x.endBar * bpb] as const);
+  const activeBeats = (a: number, b: number) => {
+    let n = b - a;
+    for (const [q0, q1] of quiet) n -= Math.max(0, Math.min(b, q1) - Math.max(a, q0));
+    return n;
+  };
   const beats = level.cues.filter((c) => !c.secret).map((c) => c.beat).sort((a, b) => a - b);
   const boredom: LevelReport['boredom'] = [];
   let prev = 0;
-  for (const b of beats) {
-    if (b - prev > 8) boredom.push({ from: prev, to: b, beats: b - prev });
+  for (const b of [...beats, level.endBeat]) {
+    const act = activeBeats(prev, b);
+    if (act > 8) boredom.push({ from: prev, to: b, beats: act });
     prev = Math.max(prev, b);
   }
-  if (level.endBeat - prev > 8) boredom.push({ from: prev, to: level.endBeat, beats: level.endBeat - prev });
 
   // fairness: a judged OK input (+-125 ms) should survive. Cues whose window is narrower than that are flagged.
   const okMs = JUDGE_WINDOWS.ok;
@@ -205,6 +229,9 @@ export function buildLevelReport(
   });
 
   const recommendations = recommend(level, ctx, tiers, spikes, narrowCues, boredom, verdicts, cls);
+  const earlyRule = cls === 'EASY' || cls === 'NORMAL';
+  const earlyDeaths = tiers.map((r) => ({ tier: r.tier, share: r.earlyDeathShare, pass: earlyRule && r.totalDeaths > 0 ? r.earlyDeathShare < EARLY_DEATH_MAX : null }));
+  const judgedCues = level.cues.filter((c) => !c.secret);
 
   return {
     id: level.id,
@@ -221,6 +248,8 @@ export function buildLevelReport(
       startBeat: s.startBar * level.song.beatsPerBar, endBeat: s.endBar * level.song.beatsPerBar,
     })),
     boredom,
+    earlyDeaths,
+    cueCounts: { judged: judgedCues.length, optional: judgedCues.filter((c) => c.optional).length },
     narrowCues: narrowCues.slice(0, 12),
     tiers,
     ablations,
@@ -285,14 +314,49 @@ const SHADE = ' .:-=+*#%@';
 export function modelNotes(reports: LevelReport[]): string[] {
   const out: string[] = [];
   const agree = reports.flatMap((r) => r.tiers.filter((t) => t.validation).map((t) => t.validation!.clearAgree / t.validation!.n));
-  if (agree.length) out.push(`Surrogate check: clear agreement with the full sim ranges from ${(100 * Math.min(...agree)).toFixed(1)}% to ${(100 * Math.max(...agree)).toFixed(1)}% across levels and tiers. Disagreements are mostly the first-failing edge when two nearby edges both fail.`);
+  if (agree.length) out.push(`Fast surrogate check: clear agreement with the full sim ranges from ${(100 * Math.min(...agree)).toFixed(1)}% to ${(100 * Math.max(...agree)).toFixed(1)}% across levels and tiers. The surrogate is open loop and assumes independent edges; use the full sim for numbers.`);
   const maxQuit = Math.max(0, ...reports.flatMap((r) => r.tiers.map((t) => t.quitPct)));
   out.push(maxQuit > 0
     ? `Rage quit fired in this run (largest quit share ${maxQuit.toFixed(1)}%), so stuck spots show up as quits.`
-    : 'Rage quit never fired in this run (quit share 0% everywhere). A streak of K consecutive no-progress deaths at one spot is uncommon once first sight and learning apply. Quit % is reported, so a change that creates a long stuck spot will show up here.');
-  out.push('Which casual term decides the median varies by level: see the ablation reading under each level.');
-  out.push('Skilled difficulty, back of envelope (not simulated): skilled timing is Normal(-15, 24) ms. For a 100-cue level to give a median near 20 attempts, each cue needs about 96.5% survival, which means windows of roughly -70 / +35 ms (1% early tail, 2.5% late tail). Those windows are narrower than the judged OK input (+-125 ms), which breaks the fairness rule. Under this model the HARD and INSANE skilled targets conflict with that rule. The lapse rates or the targets need a decision from the owner.');
+    : 'Rage quit never fired in this run (quit share 0% everywhere): a streak of K deaths at one spot without progress is uncommon once learning applies.');
+  const steer = reports.flatMap((r) => r.tiers.filter((t) => t.steer && t.steer.edges > 0).map((t) => t.steer!));
+  if (steer.length) {
+    const pct = steer.map((x) => x.correctedPct);
+    out.push(`Closed-loop steering: in jet and zig, ${Math.min(...pct).toFixed(0)}% to ${Math.max(...pct).toFixed(0)}% of the steered edges were re-timed by eye (per level and tier).`);
+  }
   return out;
+}
+
+/** Markdown lines for the model description, generated from the live parameters. */
+export function modelSection(): string[] {
+  const L: string[] = [];
+  L.push('| tier | press mean (ms) | press SD (ms) | lapse per cue | reactive RT median (ms) | rage-quit streak |');
+  L.push('| --- | ---: | ---: | ---: | ---: | ---: |');
+  for (const t of TIERS) {
+    const p = TIER_PARAMS[t];
+    L.push(`| ${t} | ${p.mu} | ${p.sd} | ${(100 * p.lapse).toFixed(1)}% | ${p.rtMs} | ${p.rageK} |`);
+  }
+  L.push('');
+  L.push(`Every attempt is played in the full deterministic sim (\`src/bots/session.ts\`, \`evaluateHuman\`). The player knows the ideal input plan (the metronome bot's edges, secret cues skipped) and executes it with:`);
+  L.push('');
+  L.push(`- **Timing**: anticipatory error Normal(mean, SD) per edge with AR(1) drift (rho ${HUMAN.rho}), so errors come in runs. SD rises up to 1.5x when the gap to the previous edge is under ${HUMAN.tempoGapMs} ms (tempo), and the first 3 press cues after a mode, speed or gravity portal get 1.5x, 1.25x, 1.1x (surprise).`);
+  L.push(`- **Lapses**: per cue, half a missed input and half a late reaction drawn from the tier's ex-Gaussian RT (gaussian SD ${HUMAN.rtSd} ms, tail ${HUMAN.rtTau} ms). The lapse rates are roughly a third of the research starting values, because every obstacle here is visible about 1.5 s ahead.`);
+  L.push(`- **First sight** (no earlier attempt reached the cue): the press is timed by eye: error = RT - ${HUMAN.visMs} ms visibility lead, with ${HUMAN.firstSightSd}x SD and 1.5x lapses.`);
+  L.push(`- **Learning**: L = min(1 - ${HUMAN.learnBase}^k, ${HUMAN.learnCap}) with k = prior failures at the cue + ${HUMAN.learnPass} x prior passes. SD shrinks by 0.5 L, lapses by 0.8 L, and the press mean moves 0.3 L earlier.`);
+  L.push(`- **Hold modes**: releases have ${HUMAN.holdSd}x SD and occasional over-holds (${(100 * HUMAN.overHoldP).toFixed(0)}%) and under-holds (${(100 * HUMAN.underHoldP).toFixed(0)}%). In jet and zig the player steers by eye (\`src/bots/control.ts\`): ${CONTROL.delayMs} ms before each press or release it compares its height with the ideal path (shifted to its own timing phase), with ${CONTROL.perceptSd} tiles of perception noise and a ${CONTROL.deadband}-tile dead band, and re-times that edge to remove ${Math.round(100 * CONTROL.gain)}% of the error (at most ${CONTROL.maxShiftMs} ms). Hop is not steered: each hop group lands on a slab, so drift does not compound there.`);
+  L.push(`- Two presses are never closer than ${HUMAN.minPressGapSec * 1000} ms. Up to the attempt cap, a player retries until the first clear or a rage quit (K deaths in a row at one spot without progress).`);
+  return L;
+}
+
+/** The method-and-limits section of the markdown report. */
+export function methodLimits(): string[] {
+  return [
+    '- The four tiers are **model hypotheses, not measured humans**. Their constants come from research 03 (timing, RT, learning) with our own changes (lower lapse rates, steering by eye). No real playtest has been compared yet. Treat the medians as a ranking of levels and cues, and calibrate against 5 to 10 real players per tier before trusting an absolute number.',
+    '- Fairness comes first. Every required cue survives at least the documented timing window (+-110 ms on difficulty 1, +-90 ms on 2-3, +-70 ms on 4-5, `npm run verify-levels`). With windows that wide, pure timing noise rarely kills a skilled or expert player who has learned a level. What kills them is lapses, first sight, tempo and surprise inflation of the SD, hold-length precision and length. The tier targets for the harder levels were set before that rule was fixed, and the verdicts show which ones the model cannot reach without unfair windows.',
+    '- Attempts are independent full runs from the start (no practice mode, no checkpoints). Practice would lower every median.',
+    '- Learning is per cue and never forgets between attempts. Fatigue over a session, warm-up and tilt are not modelled.',
+    '- Steering by eye covers jet and zig only, with one fixed gain and delay for all tiers.',
+  ];
 }
 
 /** One heatmap row: deaths per 4-beat bucket, shade relative to the busiest bucket. */
@@ -330,7 +394,18 @@ export function ablationReading(r: LevelReport): string {
   const dLap = casual.attemptsToClear.median - noLap.attemptsToClear.median;
   const dSd = casual.attemptsToClear.median - half.attemptsToClear.median;
   const bigger = Math.abs(dLap) === Math.abs(dSd) ? 'about equal' : Math.abs(dSd) > Math.abs(dLap) ? 'timing SD' : 'lapses';
-  return `reading: casual median ${m(casual)} -> ${m(noLap)} without lapses, -> ${m(half)} with timing SD halved; the larger lever here is ${bigger}.`;
+  let out = `reading: casual median ${m(casual)} -> ${m(noLap)} without lapses, -> ${m(half)} with timing SD halved; the larger lever here is ${bigger}.`;
+  const skilled = r.tiers.find((x) => x.tier === 'skilled');
+  const sNoLap = r.ablations.find((x) => x.label === 'skilled, no lapses');
+  const sOpen = r.ablations.find((x) => x.label === 'skilled, open loop');
+  const sFail = r.ablations.find((x) => x.label === 'skilled, learns from failures only');
+  if (skilled && sNoLap) {
+    out += ` Skilled median ${m(skilled)} -> ${m(sNoLap)} without lapses`;
+    if (sOpen) out += `, -> ${m(sOpen)} open loop (no steering by eye)`;
+    if (sFail) out += `, -> ${m(sFail)} when it learns from failures only`;
+    out += '.';
+  }
+  return out;
 }
 
 export function renderText(r: LevelReport): string {
@@ -372,6 +447,8 @@ export function renderText(r: LevelReport): string {
     if (m.tier !== 'casual' && m.tier !== 'skilled') continue;
     L.push(`   ${m.tier} worst cues by MISS share: ${m.rows.map((x) => `beat ${x.beat} ${x.missPct.toFixed(1)}%`).join(' | ') || 'none'}`);
   }
+  L.push(`   early deaths (first 15%): ${r.earlyDeaths.map((x) => `${x.tier} ${Math.round(100 * x.share)}%${x.pass === false ? '!' : ''}`).join(', ')}; judged cues ${r.cueCounts.judged} (${r.cueCounts.optional} optional)`);
+  for (const t of r.tiers) if (t.steer) L.push(`   steering ${t.tier}: ${t.steer.edges} steered edges, ${t.steer.correctedPct.toFixed(0)}% re-timed, mean shift ${t.steer.meanShiftMs.toFixed(0)} ms`);
   L.push(`   boredom zones: ${r.boredom.length ? r.boredom.map((b) => `beats ${b.from}-${b.to} (${b.beats})`).join(', ') : 'none'}`);
   L.push(`   cues where an OK input (+-125 ms) can kill: ${r.narrowCues.length ? r.narrowCues.slice(0, 6).map((n) => `beat ${n.beat} [${fmtMs(n.early)},${fmtMs(n.late)}]`).join(', ') : 'none'}`);
   for (const v of r.verdicts) L.push(`   VERDICT ${v.pass === null ? 'NOT RUN' : v.pass ? 'PASS' : 'FAIL'}: ${v.text}`);
@@ -388,47 +465,48 @@ export function renderMarkdown(reports: LevelReport[], meta: { command: string; 
   L.push('');
   L.push('## Model');
   L.push('');
-  L.push('| tier | press mean (ms) | press SD (ms) | lapse per cue | rage-quit streak |');
-  L.push('| --- | ---: | ---: | ---: | ---: |');
-  L.push('| novice | -30 | 75 | 4.0% | 8 |');
-  L.push('| casual | -22 | 50 | 2.0% | 12 |');
-  L.push('| skilled | -15 | 24 | 0.7% | 25 |');
-  L.push('| expert | -10 | 12 | 0.2% | 60 |');
-  L.push('');
-  L.push('Each edge is judged by the real sim. Per edge we bisect the earliest and latest error that survives 3 beats (`src/bots/survival.ts`). An attempt dies at the earliest failing edge. Lapses are 50/50 a missed cue or a late reaction of 220 +/- 40 ms. First sight (no earlier attempt reached the cue) reacts 240 ms after a visibility lead of 240 ms, with 1.5x SD and 1.5x lapse rate. Each reaching attempt shrinks SD by up to 50% and lapses by up to 80% (cap 0.8). Tempo raises the SD when the gap to the previous edge is under 250 ms. The first 3 press cues after a mode, speed or gravity change get 1.5x, 1.25x and 1.1x SD. Presses are at least 60 ms apart. Drift is AR(1) with rho 0.6.');
+  for (const line of modelSection()) L.push(line);
   L.push('');
   L.push('What the numbers are, and are not:');
   L.push('');
   for (const line of modelNotes(reports)) L.push(`- ${line}`);
   L.push('');
+  L.push('## Method and limits');
+  L.push('');
+  for (const line of methodLimits()) L.push(line);
   L.push('');
   L.push('## Targets');
   L.push('');
-  L.push('| class | target | source |');
-  L.push('| --- | --- | --- |');
-  L.push('| EASY | casual median attempts to clear <= 8 | brief |');
-  L.push('| NORMAL | casual median 10 to 40 | brief |');
-  L.push('| HARD | skilled median 15 to 60 | brief |');
-  L.push('| INSANE | skilled median 40 to 150, expert median <= 40 | brief |');
+  L.push('| class | target (median attempts to first clear) |');
+  L.push('| --- | --- |');
+  for (const c of DIFF_CLASSES) L.push(`| ${c} | ${TARGETS[c].map((t) => t.text).join('; ')} |`);
   L.push('');
-  L.push('Difficulty class: the registry `difficultyLabel` when it is EASY, NORMAL, HARD or INSANE; else the registry `difficulty` stars (1 EASY, 2 NORMAL, 3 HARD, 4 and 5 INSANE). A level labelled HARDER with 4 stars therefore gets the INSANE targets. Without either, the order in `LEVELS` decides.');
+  L.push(`Also checked: no single cue causes more than ${Math.round(SPIKE_SHARE * 100)}% of a tier's deaths (unless it is the intended climax), no stretch of more than 8 beats without a cue outside intros and breaks, and on EASY and NORMAL levels fewer than ${Math.round(EARLY_DEATH_MAX * 100)}% of deaths fall in the first 15% of the level.`);
+  L.push('');
+  L.push('Difficulty class: the registry `difficultyLabel` when it names a class; else the registry `difficulty` stars (1 EASY to 5 INSANE); else the order in `LEVELS`.');
   L.push('');
   L.push('## Summary');
   L.push('');
-  L.push('| level | class | tier | clear% | quit% | median attempts (p25-p75) | verdict |');
-  L.push('| --- | --- | --- | ---: | ---: | --- | --- |');
+  L.push('| level | class | tier | clear% | quit% | median attempts (p25-p75) | S+ / S on clear | early deaths | top cue share | verdict |');
+  L.push('| --- | --- | --- | ---: | ---: | --- | --- | ---: | ---: | --- |');
   for (const r of reports) {
     for (const t of r.tiers) {
       const v = r.verdicts.find((x) => x.tier === t.tier);
       const med = t.medianCensored ? `>${t.attempts}` : String(t.attemptsToClear.median);
-      L.push(`| ${r.id} | ${r.diffClass} | ${t.tier} | ${f1(t.clearedPct)} | ${f1(t.quitPct)} | ${med} (${t.attemptsToClear.p25}-${t.attemptsToClear.p75}) | ${v ? (v.pass === null ? 'not targeted' : v.pass ? 'PASS' : 'FAIL') : 'no target'} |`);
+      const nClear = Object.values(t.ranks).reduce((a, b) => a + b, 0);
+      const rk = nClear ? `${Math.round((100 * t.ranks['S+']) / nClear)}% / ${Math.round((100 * t.ranks.S) / nClear)}%` : '-';
+      const top = t.killers[0] ? `${Math.round(100 * t.killers[0].share)}% (b${t.killers[0].beat})` : '-';
+      L.push(`| ${r.id} | ${r.diffClass} | ${t.tier} | ${f1(t.clearedPct)} | ${f1(t.quitPct)} | ${med} (${t.attemptsToClear.p25}-${t.attemptsToClear.p75}) | ${rk} | ${Math.round(100 * t.earlyDeathShare)}% | ${top} | ${v ? (v.pass === null ? 'not run' : v.pass ? 'PASS' : 'FAIL') : 'no target'} |`);
     }
   }
   L.push('');
   for (const r of reports) {
     L.push(`## ${r.name} (\`${r.id}\`, ${r.diffClass})`);
     L.push('');
-    L.push(`${f1(r.lengthSec)} s at ${r.bpm} bpm, ${r.judgedCues} press cues, ${r.objects} objects. Survival tables took ${Math.round(r.buildMs)} ms.`);
+    L.push(`${f1(r.lengthSec)} s at ${r.bpm} bpm, ${r.judgedCues} press cues (${r.cueCounts.judged} judged edges, ${r.cueCounts.optional} of them optional style cues), ${r.objects} objects.`);
+    const early = r.earlyDeaths.map((x) => `${x.tier} ${Math.round(100 * x.share)}%${x.pass === null ? '' : x.pass ? ' (ok)' : ' (over 20%)'}`).join(', ');
+    L.push('');
+    L.push(`Deaths in the first 15% of the level: ${early}.`);
     L.push('');
     L.push('### Per tier');
     L.push('');
@@ -457,12 +535,13 @@ export function renderMarkdown(reports: LevelReport[], meta: { command: string; 
     }
     L.push('');
     if (r.ablations.length) {
-      L.push('### Ablations (casual tier, one parameter changed)');
+      L.push('### Ablations (one parameter changed)');
       L.push('');
       L.push('| variant | clear% | attempts p25 / median / p75 |');
       L.push('| --- | ---: | --- |');
       const casual = r.tiers.find((x) => x.tier === 'casual');
-      const rows = [...(casual ? [casual] : []), ...r.ablations];
+      const skilled = r.tiers.find((x) => x.tier === 'skilled');
+      const rows = [...(casual ? [casual] : []), ...r.ablations.filter((x) => x.tier === 'casual'), ...(skilled ? [skilled] : []), ...r.ablations.filter((x) => x.tier !== 'casual')];
       for (const t of rows) {
         const med = t.medianCensored ? `>${t.attempts}` : String(t.attemptsToClear.median);
         L.push(`| ${t.label} | ${f1(t.clearedPct)} | ${t.attemptsToClear.p25} / ${med} / ${t.attemptsToClear.p75} |`);

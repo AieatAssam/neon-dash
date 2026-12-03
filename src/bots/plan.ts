@@ -35,6 +35,11 @@ export interface PlanEdge {
   tapI: number;
   /** Ideal gap to the previous plan edge, ms. */
   gapMs: number;
+  /**
+   * Ideal gap to the previous judged edge (press or hold release), ms. The tempo
+   * term uses this one: the implicit end of a tap is not a timed action.
+   */
+  cueGapMs: number;
   /** SD multiplier from a mode/speed/gravity change within the next 3 press cues (>= 1). */
   surprise: number;
 }
@@ -108,8 +113,14 @@ export function buildPlan(level: Level): PlanEdge[] {
     pressI: r.press ? index.get(r.press)! : -1,
     tapI: r.tap ? index.get(r.tap)! : -1,
     gapMs: i === 0 ? 1e9 : (r.t - raws[i - 1].t) * 1000,
+    cueGapMs: 1e9,
     surprise: 1,
   }));
+  let lastJudged = -Infinity;
+  for (const e of edges) {
+    e.cueGapMs = Number.isFinite(lastJudged) ? (e.t - lastJudged) * 1000 : 1e9;
+    if (e.kind !== 'tap') lastJudged = e.t;
+  }
 
   // surprise: the first press cues after a mode / speed / gravity portal
   const presses = edges.filter((e) => e.kind === 'press');

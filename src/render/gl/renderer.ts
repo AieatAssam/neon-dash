@@ -197,6 +197,10 @@ export class GLRenderer implements Renderer {
   private emitters = new Emitters();
   private host: FxHost;
   private playerCol = new Float32Array(3);
+  /** Post-FX scale from ViewState.settings.fxIntensity. */
+  private fxK = 0.8;
+  /** Gameplay band (uv y0, y1) for background dimming and post-FX protection. */
+  private band = new Float32Array(2);
   private accentF = new Float32Array(3);
   private accent2F = new Float32Array(3);
   private horizonF = new Float32Array(3);
@@ -480,7 +484,9 @@ export class GLRenderer implements Renderer {
     // camera transform
     const cam = v.camera;
     const shake = v.settings.shake * this.trauma * this.trauma;
-    const zoom = 1 + this.zoomPunch + 0.012 * this.beatEnv * (reduced ? 0.3 : 1) + (v.overdrive ? 0.01 : 0);
+    // one knob for post FX (Settings 'Effects intensity'); 1 = the full show
+    this.fxK = Math.max(0, Math.min(1, v.settings.fxIntensity ?? 0.8));
+    const zoom = 1 + (this.zoomPunch + 0.012 * this.beatEnv * (reduced ? 0.3 : 1) + (v.overdrive ? 0.01 : 0)) * this.fxK;
     this.viewW = cam.viewW / zoom;
     this.viewH = cam.viewH / zoom;
     this.camX = cam.x;
@@ -491,6 +497,11 @@ export class GLRenderer implements Renderer {
     this.shakeX = shake * maxOff * noise1(this.fxNow * 31) * 2 * (this.H / this.W);
     this.shakeY = shake * maxOff * noise1(this.fxNow * 29 + 17) * 2;
     this.pxPerTile = this.SH / this.viewH;
+    // gameplay band on screen (uv y): floor to well above the jump apex, around the player
+    const by0 = Math.min(0, v.player.y) - 1;
+    const by1 = Math.max(v.player.y + 1, 0) + 4;
+    this.band[0] = ((by0 - this.camY) * this.scaleY + this.shakeY + 1) * 0.5;
+    this.band[1] = ((by1 - this.camY) * this.scaleY + this.shakeY + 1) * 0.5;
 
     this.front.upload();
     this.back.upload();
@@ -507,12 +518,18 @@ export class GLRenderer implements Renderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.drawField(v);
     // clear zone ahead of the player for particles
-    this.drawParticles(this.back, v, 0.55, 0.5);
+    this.drawParticles(this.back, v, 0.35, 0.5);
     this.buildWorld(v, dt, frozen);
     this.useShape();
     this.inst += this.batch.flush();
     this.calls++;
-    this.drawParticles(this.front, v, 0.3, 0.7);
+    this.drawParticles(this.front, v, 0.15, 0.7);
+    // the player always reads on top of the particle storm (outline + body, one extra draw)
+    if (this.drawPlayerTop(v)) {
+      this.useShape();
+      this.inst += this.batch.flush();
+      this.calls++;
+    }
     this.buildText(v, dt);
     if (this.textBatch.n) {
       this.atlas.sync();
@@ -845,7 +862,7 @@ export class GLRenderer implements Renderer {
     gl.uniform1f(u.u_drop, this.drop);
     gl.uniform1f(u.u_sun, SUN_KIND[this.theme.sun] ?? 0);
     gl.uniform1f(u.u_skyline, this.theme.skyline);
-    gl.uniform1f(u.u_lasers, Math.round(this.lasers * this.theme.lasers * (0.6 + 0.4 * this.drop + (v.overdrive ? 0.3 : 0))));
+    gl.uniform1f(u.u_lasers, Math.round(this.lasers * this.theme.lasers * (0.6 + 0.4 * this.drop + (v.overdrive ? 0.3 : 0)) * (0.5 + 0.5 * this.fxK)));
     gl.uniform1f(u.u_layers, this.tier.layers - (this.govLevel >= 4 ? 1 : 0));
     gl.uniform1fv(u.u_eq, this.eq);
     gl.uniform3f(u.u_skyTop, P[0], P[1], P[2]);
@@ -854,7 +871,8 @@ export class GLRenderer implements Renderer {
     gl.uniform3f(u.u_accent, P[9], P[10], P[11]);
     gl.uniform3f(u.u_accent2, P[12], P[13], P[14]);
     gl.uniform3f(u.u_ground, P[15], P[16], P[17]);
-    gl.uniform1f(u.u_strobe, v.settings.reducedFlash ? 0 : this.strobe);
+    gl.uniform1f(u.u_strobe, v.settings.reducedFlash ? 0 : this.strobe * this.fxK);
+    gl.uniform3f(u.u_lane, this.band[0], this.band[1], 0.3 + 0.25 * this.drop);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
     this.calls++;
@@ -969,7 +987,10 @@ export class GLRenderer implements Renderer {
     gl.uniform1i(u.u_bloom, 1);
     gl.activeTexture(gl.TEXTURE0);
     const hype = v.overdrive ? 1 : v.hype;
-    gl.uniform1f(u.u_bloomK, (0.32 + 0.12 * v.energy + 0.15 * hype + 0.15 * this.beatEnv * v.energy) * (this.hdr ? 1 : 0.8));
+    const fxK = this.fxK;
+    gl.uniform1f(u.u_bloomK, (0.32 + (0.12 * v.energy + 0.15 * hype + 0.15 * this.beatEnv * v.energy) * fxK) * (this.hdr ? 1 : 0.8));
+    // gameplay band: bloom at 55% and post FX at 25% (x fxIntensity) where the player and hazards are
+    gl.uniform4f(u.u_band, this.band[0], this.band[1], 0.55, 0.25 * fxK);
     gl.uniform1f(u.u_useBloom, useBloom ? 1 : 0);
     gl.uniform2f(u.u_res, this.W, this.H);
     // focus: the player on screen
@@ -977,17 +998,17 @@ export class GLRenderer implements Renderer {
     const fy = ((v.player.y + 0.5 - this.camY) * this.scaleY + this.shakeY + 1) * 0.5;
     gl.uniform2f(u.u_focus, fx, fy);
     const chromaBase = this.tier.chroma && !reduced ? 0.6 + 1.2 * this.drop * this.beatEnv + (v.overdrive ? 1 : 0) : 0;
-    gl.uniform1f(u.u_chroma, this.tier.chroma && !reduced ? chromaBase + this.chroma : 0);
-    const blur = reduced ? 0 : Math.min(1, this.speedLines * 0.5 + (v.overdrive ? 0.25 : 0));
+    gl.uniform1f(u.u_chroma, this.tier.chroma && !reduced ? (chromaBase + this.chroma) * fxK : 0);
+    const blur = reduced ? 0 : Math.min(1, this.speedLines * 0.5 + (v.overdrive ? 0.25 : 0)) * fxK;
     gl.uniform1f(u.u_blur, this.tier.layers >= 2 ? blur : 0);
-    gl.uniform1f(u.u_lines, reduced ? 0 : Math.min(0.8, this.speedLines * 0.7 + (v.overdrive ? 0.12 : 0)));
+    gl.uniform1f(u.u_lines, reduced ? 0 : Math.min(0.8, this.speedLines * 0.7 + (v.overdrive ? 0.12 : 0)) * fxK);
     gl.uniform1f(u.u_vignette, 0.55 + 0.15 * (v.sinceDeath !== null ? 1 : 0));
     gl.uniform1f(u.u_scan, this.tier.layers >= 2 ? 0.06 : 0);
-    const f = this.flash * 0.6;
+    const f = this.flash * 0.6 * fxK;
     gl.uniform3f(u.u_flash, this.flashCol[0] * f, this.flashCol[1] * f, this.flashCol[2] * f);
-    gl.uniform1f(u.u_invert, reduced ? 0 : Math.min(0.6, this.invert));
+    gl.uniform1f(u.u_invert, reduced ? 0 : Math.min(0.6, this.invert) * fxK);
     gl.uniform1f(u.u_desat, v.sinceDeath !== null ? Math.min(1, v.sinceDeath * 4) : 0);
-    gl.uniform1f(u.u_exposure, 1 + this.exposurePulse + 0.1 * this.beatEnv * v.energy);
+    gl.uniform1f(u.u_exposure, 1 + (this.exposurePulse + 0.1 * this.beatEnv * v.energy) * fxK);
     gl.uniform1f(u.u_time, v.realTime % 1000);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.calls++;
@@ -1423,8 +1444,8 @@ export class GLRenderer implements Renderer {
     }
     // --- glow behind body
     const od = v.overdrive;
-    const gs = half * (od ? 3.4 : 2.4) * (1 + 0.12 * this.beatEnv);
-    b.push(cx, cy, gs, gs, 0, Shape.Glow, pc[0] * (od ? 0.7 : 0.4), pc[1] * (od ? 0.7 : 0.4), pc[2] * (od ? 0.7 : 0.4), 1, 0, 0, 0, 0);
+    const gs = half * (od ? 2.8 : 2.2) * (1 + 0.08 * this.beatEnv);
+    b.push(cx, cy, gs, gs, 0, Shape.Glow, pc[0] * (od ? 0.5 : 0.35), pc[1] * (od ? 0.5 : 0.35), pc[2] * (od ? 0.5 : 0.35), 1, 0, 0, 0, 0);
     // respawn fade-in
     const spawnA = this.spawnT;
     this.drawBody(p.mode, sk, cx, cy, this.rot, this.sx, this.sy, half, pc, spawnA, false, v);
@@ -1434,6 +1455,25 @@ export class GLRenderer implements Renderer {
       const sa = Math.sin(this.rot);
       b.push(cx - ca * half * 1.1, cy - sa * half * 1.1, half * 0.9 * fl, half * 0.4, this.rot, Shape.Glow, 2.4, 1.2, 0.3, 1, 0, 0, 0, 0);
     }
+  }
+
+  /**
+   * Readability pass after the front particles: a dark backing disc and the
+   * body again with a white rim, so the player is a consistent, crisp shape in
+   * drops and overdrive. Returns false when nothing was pushed.
+   */
+  private drawPlayerTop(v: ViewState): boolean {
+    const p = v.player;
+    if (!p.alive || v.screen === 'menu') return false;
+    const b = this.batch;
+    const half = p.size / 2;
+    const cx = p.x;
+    const cy = p.y + half;
+    const r = half * 1.55;
+    b.push(cx, cy, r, r, 0, Shape.Circle, 0.02, 0.0, 0.05, 0.55 * this.spawnT, 0, 0, 1, 0);
+    b.push(cx, cy, half * 1.08 * this.sx, half * 1.08 * this.sy, this.rot, Shape.Box, 1.6, 1.6, 1.6, this.spawnT, 0.1, 0, 0, 0);
+    this.drawBody(p.mode, this.skin, cx, cy, this.rot, this.sx, this.sy, half, this.playerCol, this.spawnT, false, v);
+    return true;
   }
 
   private drawTrail(v: ViewState, cx: number, cy: number): void {

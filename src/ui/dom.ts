@@ -330,6 +330,7 @@ export class DomUI implements GameUI {
     range('setVolume', 'setVolumeVal', (v) => g.updateSettings({ volume: v, muted: v === 0 ? g.settings.muted : false }), (v) => `${Math.round(v * 100)}`);
     range('setSfx', 'setSfxVal', (v) => { g.updateSettings({ sfxVolume: v }); }, (v) => `${Math.round(v * 100)}`);
     range('setOffset', 'setOffsetVal', (v) => g.updateSettings({ audioOffsetMs: v }), (v) => `${v > 0 ? '+' : ''}${v} ms`);
+    range('setFx', 'setFxVal', (v) => g.updateSettings({ fxIntensity: v }), (v) => `${Math.round(v * 100)}%`);
     $<HTMLInputElement>('setSfx').addEventListener('change', () => this.sfx('ui'));
     const chk = (id: string, apply: (on: boolean) => void) => {
       const el = $<HTMLInputElement>(id);
@@ -357,6 +358,8 @@ export class DomUI implements GameUI {
     $<HTMLInputElement>('setCues').checked = s.showCueMarkers;
     $<HTMLInputElement>('setHaptics').checked = s.haptics;
     $<HTMLSelectElement>('setQuality').value = s.quality;
+    $<HTMLInputElement>('setFx').value = String(s.fxIntensity);
+    $('setFxVal').textContent = `${Math.round(s.fxIntensity * 100)}%`;
   }
 
   // ------------------------------------------------------------------ keyboard / gamepad navigation

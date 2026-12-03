@@ -90,7 +90,8 @@ export interface ViewState {
   /** performance.now()/1000 for decorative animation; dt = real frame delta (s). */
   realTime: number;
   dt: number;
-  settings: { reducedFlash: boolean; shake: number; showCueMarkers: boolean };
+  /** fxIntensity (optional, 0..1, default 0.8): one scale for post FX (bloom boost, flashes, chroma, blur, strobes). */
+  settings: { reducedFlash: boolean; shake: number; showCueMarkers: boolean; fxIntensity?: number };
   /**
    * Optional player cosmetics (populated by the app from src/app/cosmetics.ts).
    * skin: 'core'|'prism'|'glitch'|'halo'|'fang'|'ghost'|'nova'|'vector';

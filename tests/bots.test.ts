@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { LEVELS } from '../src/levels/index';
 import { cueInputs } from '../src/sim/solver';
 import { buildPlan } from '../src/bots/plan';
-import { HUMAN, HumanDraws, LAPSE_MISS, TIERS, ZERO_PARAMS, TIER_PARAMS, realizeAttempt, type Tier } from '../src/bots/human';
-import { evaluateExact, evaluateSurrogate, idealInputs, levelContext, newOutcome, runTier } from '../src/bots/session';
+import { HUMAN, HumanDraws, LAPSE_MISS, TIERS, ZERO_PARAMS, TIER_PARAMS, drawRt, realizeAttempt, type Tier } from '../src/bots/human';
+import { evaluateExact, evaluateHuman, evaluateSurrogate, idealInputs, levelContext, newOutcome, runTier } from '../src/bots/session';
+import { mulberry32 } from '../src/sim/rng';
 
 const seedFor = (i: number) => 1000 + i * 7919;
 
@@ -45,6 +46,30 @@ for (const entry of LEVELS) {
     evaluateSurrogate(ctx, draws, sur, null);
     assert.equal(sur.cleared, true);
     assert.equal(sur.counts.perfect, judged);
+  });
+
+  test(`${entry.id}: closed-loop engine: zero noise clears all PERFECT; steering off equals the open-loop replay`, () => {
+    const zero = new HumanDraws(ZERO_PARAMS, 1, ctx.plan.length);
+    zero.draw(ctx.plan, new Uint16Array(level.cues.length));
+    const o = newOutcome();
+    evaluateHuman(ctx, zero, o, null, mulberry32(1), true);
+    assert.equal(o.cleared, true, `died at beat ${o.beat}`);
+    const judged = ctx.plan.filter((e) => e.kind !== 'tap').length;
+    assert.equal(o.counts.perfect, judged, 'steering must not move edges that are already on the path');
+    const draws = new HumanDraws(TIER_PARAMS.casual, 11, ctx.plan.length);
+    const reached = new Uint16Array(level.cues.length).fill(3);
+    for (let a = 0; a < 5; a++) {
+      draws.draw(ctx.plan, reached);
+      const inputs: { down: boolean; t: number }[] = [];
+      realizeAttempt(ctx.plan, draws, inputs);
+      const ref = newOutcome();
+      evaluateExact(ctx, inputs, ref, null);
+      const open = newOutcome();
+      evaluateHuman(ctx, draws, open, null, mulberry32(2), false);
+      assert.equal(open.cleared, ref.cleared);
+      assert.equal(open.beat, ref.beat);
+      assert.deepEqual(open.counts, ref.counts);
+    }
   });
 
   test(`${entry.id}: generated inputs are legal (ordered, alternating, presses >= 60 ms apart)`, () => {
@@ -159,6 +184,62 @@ test('rage quit fires when the streak limit is low, and outcomes partition into 
   const r = runTier(level, 'novice', { players: 60, attempts: 60, seed: 6, validate: 0, exact: false }, { ...TIER_PARAMS.novice, lapse: 0.3, rageK: 2 }, 'stress');
   assert.ok(r.quitPct > 0, 'expected some quits');
   assert.ok(Math.abs(r.clearedPct + r.quitPct + r.neverClearPct - 100) < 1e-9);
+});
+
+test('closed-loop steering: floating modes are steered, and it lowers deaths there', () => {
+  const entry = LEVELS.find((e) => e.id === 'acid-rain')!;
+  const level = entry.build();
+  const ctx = levelContext(level);
+  assert.ok(ctx.control.steered > 40, `steered edges ${ctx.control.steered}`);
+  // runner jumps are never steered
+  ctx.plan.forEach((e, i) => { if (e.action === 'jump') assert.equal(ctx.control.sens[i], 0, `jump edge ${i} beat ${e.beat}`); });
+  const reached = new Uint16Array(level.cues.length).fill(10);
+  const learnK = new Float32Array(level.cues.length).fill(3);
+  const deathsIn = (steer: boolean) => {
+    const draws = new HumanDraws({ ...TIER_PARAMS.casual, lapse: 0 }, 21, ctx.plan.length);
+    const perceive = mulberry32(5);
+    let beatSum = 0;
+    for (let a = 0; a < 60; a++) {
+      draws.draw(ctx.plan, reached, learnK);
+      const o = newOutcome();
+      evaluateHuman(ctx, draws, o, null, perceive, steer);
+      beatSum += o.beat;
+    }
+    return beatSum / 60;
+  };
+  const open = deathsIn(false);
+  const closed = deathsIn(true);
+  assert.ok(closed > open, `mean progress (beats): closed ${closed.toFixed(1)} vs open ${open.toFixed(1)}`);
+});
+
+test('reactive RT is ex-Gaussian with the tier median and a right tail', () => {
+  for (const tier of TIERS) {
+    const rng = mulberry32(13);
+    const xs = Array.from({ length: 4000 }, () => drawRt(rng, TIER_PARAMS[tier].rtMs)).sort((a, b) => a - b);
+    const med = xs[2000];
+    const mean = xs.reduce((s, v) => s + v, 0) / xs.length;
+    assert.ok(Math.abs(med - TIER_PARAMS[tier].rtMs) < 15, `${tier} median ${med}`);
+    assert.ok(mean > med, `${tier}: mean ${mean} should exceed median ${med} (right tail)`);
+  }
+});
+
+test('learning: failure credit shrinks the timing spread more than exposure alone', () => {
+  const level = LEVELS[0].build();
+  const ctx = levelContext(level);
+  const spread = (k: number) => {
+    const draws = new HumanDraws({ ...TIER_PARAMS.casual, lapse: 0 }, 31, ctx.plan.length);
+    const reached = new Uint16Array(level.cues.length).fill(5);
+    const learnK = new Float32Array(level.cues.length).fill(k);
+    const xs: number[] = [];
+    for (let a = 0; a < 200; a++) {
+      draws.draw(ctx.plan, reached, learnK);
+      ctx.plan.forEach((e, i) => { if (e.kind === 'press') xs.push(draws.err[i]); });
+    }
+    const m = xs.reduce((s, v) => s + v, 0) / xs.length;
+    return Math.sqrt(xs.reduce((s, v) => s + (v - m) ** 2, 0) / xs.length);
+  };
+  // 5 passes = k 1 (exposure), 5 failures = k 5
+  assert.ok(spread(5 * HUMAN.learnFail) < spread(5 * HUMAN.learnPass) * 0.85);
 });
 
 test('tier names cover the four model tiers (weakest to strongest)', () => {

@@ -499,7 +499,7 @@ export class Game {
       songTime, camera: this.camera, aspect: this.cssW / this.cssH, realTime: now / 1000, dt,
       sinceDeath: this.deathAt !== null ? (now - this.deathAt) / 1000 : null,
       sinceComplete: this.completeAt !== null ? (now - this.completeAt) / 1000 : null,
-      settings: { reducedFlash: this.settings.reducedFlash, shake: this.settings.reducedMotion ? 0 : this.settings.shake, showCueMarkers: this.settings.showCueMarkers },
+      settings: { reducedFlash: this.settings.reducedFlash, shake: this.settings.reducedMotion ? 0 : this.settings.shake, showCueMarkers: this.settings.showCueMarkers, fxIntensity: this.settings.fxIntensity },
       energy: this.energy,
       cosmetics: equippedCosmetics(LEVELS.map((e) => e.id)),
       reducedMotion: this.settings.reducedMotion,

@@ -132,6 +132,8 @@ export function buildVoltageAlley(): Level {
   L.at(156.75).spike({ count: 5, dx: 1.5 });
   L.at(158).jump('gap', { len: 0.7 });
   L.at(160).jump('spike');
+  // optional style cues: on-beat victory hops in the outro
+  for (const b of [161, 162]) L.at(b).cue('press', 'jump', { optional: true });
 
   // ---- fitted geometry: tunnels around the traced on-beat paths
   const tr1 = L.trace();

@@ -15,26 +15,31 @@ import { SIM_HZ } from '../sim/constants';
 import type { DeathCause, Grade, Rank } from '../sim/events';
 import { accuracyOf, gradeForOffset, rankFor } from '../sim/judge';
 import type { Level } from '../sim/level';
-import { hashString } from '../sim/rng';
+import { gaussian, hashString, mulberry32 } from '../sim/rng';
 import { sectionIndexAtBar, type SongSection } from '../sim/song';
 import { Run } from '../sim/run';
 import { timeAtBeat, xAtBeat } from '../sim/timeline';
 import { buildPlan, type PlanEdge } from './plan';
 import {
-  HumanDraws, LAPSE_MISS, TIER_PARAMS, type Tier, type TierParams, realizeAttempt,
+  HUMAN, HumanDraws, LAPSE_MISS, TIER_PARAMS, type TaggedEdge, type Tier, type TierParams, realizeAttempt, realizeTagged,
 } from './human';
 import { buildSurvival, type Kill, type SurvivalTable } from './survival';
+import { CONTROL, buildControl, refYAt, type ControlTable } from './control';
 
 /** A cue counts as "reached" by an attempt if the attempt got within this many beats of it. */
 export const VISIBILITY_BEATS = 2;
 /** Targets for the verdict line; the report explains them. */
 export const ATTEMPT_CHECKPOINTS = [1, 2, 3, 5, 10, 20, 40, 80, 120, 200] as const;
 export const BUCKET_BEATS = 4;
+/** Cues within this many beats before a death get failure (not just exposure) learning credit. */
+export const FAIL_BEATS = 2;
 
 export interface LevelContext {
   level: Level;
   plan: PlanEdge[];
   survival: SurvivalTable;
+  /** Reference path and steering sensitivities for the closed-loop correction. */
+  control: ControlTable;
   cueBeat: Float64Array;
   /** Cue ids are indexes into level.cues (the builder guarantees it). */
   cueCount: number;
@@ -51,10 +56,11 @@ export function levelContext(level: Level): LevelContext {
   const t0 = performance.now();
   const plan = buildPlan(level);
   const survival = buildSurvival(level, plan);
+  const control = buildControl(level, plan);
   const cueBeat = new Float64Array(level.cues.length);
   level.cues.forEach((c, i) => { cueBeat[i] = c.beat; });
   const ctx: LevelContext = {
-    level, plan, survival, cueBeat, cueCount: level.cues.length, sections: level.song.sections,
+    level, plan, survival, control, cueBeat, cueCount: level.cues.length, sections: level.song.sections,
     buildMs: performance.now() - t0,
   };
   ctxCache.set(level, ctx);
@@ -154,27 +160,33 @@ export function evaluateSurrogate(ctx: LevelContext, draws: HumanDraws, out: Out
   out.rank = cleared ? rankFor(accuracyOf({ ...c, perfect: c.perfect, great: c.great, ok: c.ok, miss: c.miss, off: c.off }), c.miss) : null;
 }
 
-/** Judge an attempt by replaying its realized inputs through the real sim. */
-export function evaluateExact(ctx: LevelContext, inputs: { down: boolean; t: number }[], out: Outcome, cueJudge: CueJudge | null): void {
-  const { level, plan } = ctx;
-  const run = new Run(level, { record: false });
-  for (const e of inputs) run.input(e.down, e.t);
-  const end = timeAtBeat(level.timeline, level.endBeat) + 0.5;
-  const c = out.counts;
+function resetCounts(c: Counts): void {
   c.perfect = 0; c.great = 0; c.ok = 0; c.miss = 0; c.off = 0;
+}
+
+/** Drain the run's events and tally its judgements. */
+function tally(run: Run, c: Counts, cueJudge: CueJudge | null): void {
+  for (const ev of run.drainEvents()) {
+    if (ev.type !== 'judge') continue;
+    const g = ev.grade;
+    if (g === 'perfect') c.perfect++;
+    else if (g === 'great') c.great++;
+    else if (g === 'ok') c.ok++;
+    else if (g === 'miss') c.miss++;
+    else c.off++;
+    if (cueJudge && ev.cueId >= 0) cueJudge[ev.cueId * 5 + gradeIndex(g)]++;
+  }
+}
+
+/** Run to the end of the level and fill the outcome. */
+function finish(ctx: LevelContext, run: Run, out: Outcome, cueJudge: CueJudge | null): void {
+  const { level, plan } = ctx;
+  const end = timeAtBeat(level.timeline, level.endBeat) + 0.5;
   while (run.state.status === 'running' && run.state.t < end) {
     run.stepN(SIM_HZ);
-    for (const ev of run.drainEvents()) {
-      if (ev.type !== 'judge') continue;
-      const g = ev.grade;
-      if (g === 'perfect') c.perfect++;
-      else if (g === 'great') c.great++;
-      else if (g === 'ok') c.ok++;
-      else if (g === 'miss') c.miss++;
-      else c.off++;
-      if (cueJudge && ev.cueId >= 0) cueJudge[ev.cueId * 5 + gradeIndex(g)]++;
-    }
+    tally(run, out.counts, cueJudge);
   }
+  tally(run, out.counts, cueJudge);
   const s = run.state;
   const cleared = s.status === 'complete';
   out.cleared = cleared;
@@ -194,6 +206,82 @@ export function evaluateExact(ctx: LevelContext, inputs: { down: boolean; t: num
   }
 }
 
+/** Judge an attempt by replaying its realized inputs through the real sim (open loop). */
+export function evaluateExact(ctx: LevelContext, inputs: { down: boolean; t: number }[], out: Outcome, cueJudge: CueJudge | null): void {
+  const run = new Run(ctx.level, { record: false });
+  for (const e of inputs) run.input(e.down, e.t);
+  resetCounts(out.counts);
+  finish(ctx, run, out, cueJudge);
+}
+
+/** Stats of the closed-loop steering over a session (how much it moved edges). */
+export interface SteerStats { edges: number; corrected: number; sumAbsShiftMs: number }
+
+/**
+ * Judge an attempt in the full sim with the closed-loop correction: the drawn
+ * edges are fed as they are, except presses and releases in floating modes
+ * (control.ts), which the player re-times by eye shortly before making them.
+ * `perceive` is the player's perception-noise source; `steer` false gives the
+ * open-loop result (the same as evaluateExact on realizeAttempt()).
+ */
+export function evaluateHuman(
+  ctx: LevelContext, draws: HumanDraws, out: Outcome, cueJudge: CueJudge | null,
+  perceive: () => number, steer = true, stats: SteerStats | null = null, edgesOut: TaggedEdge[] | null = null,
+): void {
+  const { plan, control } = ctx;
+  const tagged: TaggedEdge[] = edgesOut ?? [];
+  realizeTagged(plan, draws, tagged);
+  const run = new Run(ctx.level, { record: false });
+  resetCounts(out.counts);
+  const steered: number[] = [];
+  for (let p = 0; p < tagged.length; p++) {
+    const ev = tagged[p];
+    if (steer && ev.i >= 0 && control.sens[ev.i] !== 0) steered.push(p);
+    else run.input(ev.down, ev.t);
+  }
+  const delay = CONTROL.delayMs / 1000;
+  const perceptSd = draws.tier.perceptSd ?? CONTROL.perceptSd;
+  const maxShift = CONTROL.maxShiftMs / 1000;
+  // committed corrections: time and the height change they are expected to cause
+  const comT: number[] = [];
+  const comDy: number[] = [];
+  for (const p of steered) {
+    const ev = tagged[p];
+    const e = plan[ev.i];
+    const tObs = Math.max(run.state.t, Math.min(e.t - delay, ev.t - 0.001));
+    run.advanceTo(tObs);
+    tally(run, out.counts, cueJudge);
+    if (run.state.status !== 'running') break;
+    const sens = control.sens[ev.i];
+    // compare with the reference path shifted to the player's own timing phase for this edge
+    // (a phase drift moves the whole path in time and is not an error to steer away)
+    const phase = Math.max(-CONTROL.maxShiftMs, Math.min(CONTROL.maxShiftMs, (ev.t - e.t) * 1000 - draws.glitch[ev.i])) / 1000;
+    let err = run.state.player.y - refYAt(control, run.state.t - phase) + perceptSd * gaussian(perceive);
+    for (let k = comT.length - 1; k >= 0 && comT[k] > run.state.t; k--) err += comDy[k];
+    let lo = run.state.t + 0.001;
+    if (p > 0) lo = Math.max(lo, tagged[p - 1].t + HUMAN.minTapSec);
+    if (ev.down) {
+      for (let q = p - 1; q >= 0; q--) if (tagged[q].down) { lo = Math.max(lo, tagged[q].t + HUMAN.minPressGapSec); break; }
+    }
+    const hi = p + 1 < tagged.length ? tagged[p + 1].t - HUMAN.minTapSec : Infinity;
+    let t = ev.t;
+    if (Math.abs(err) > CONTROL.deadband) {
+      const shift = Math.max(-maxShift, Math.min(maxShift, (-CONTROL.gain * err) / sens));
+      t = ev.t + shift;
+    }
+    if (lo <= hi) t = Math.min(hi, Math.max(lo, t));
+    else t = Math.max(ev.t, run.state.t + 0.001);
+    if (stats) {
+      stats.edges++;
+      if (t !== ev.t) { stats.corrected++; stats.sumAbsShiftMs += Math.abs(t - ev.t) * 1000; }
+    }
+    if (t !== ev.t) { comT.push(t); comDy.push(sens * (t - ev.t)); }
+    ev.t = t;
+    run.input(ev.down, t);
+  }
+  finish(ctx, run, out, cueJudge);
+}
+
 /** Ideal (zero-noise) inputs as realized edges, for the exact validation path. */
 export function idealInputs(plan: PlanEdge[]): { down: boolean; t: number }[] {
   return plan.map((e) => ({ down: e.down, t: e.t }));
@@ -207,8 +295,14 @@ export interface SessionOptions {
   seed: number;
   /** Surrogate attempts replayed through the full sim for the agreement check. */
   validate: number;
-  /** Replay every attempt through the full sim (slow: about 13 ms per attempt). */
+  /** Replay every attempt through the full sim (slow: about 15 ms per attempt). */
   exact: boolean;
+  /** Full sim only: steer floating modes by eye (control.ts). Default true. */
+  closedLoop?: boolean;
+  /** Learning credit per prior pass of a cue (default HUMAN.learnPass); 0 = learn from failures only. */
+  learnPass?: number;
+  /** Turn learning off (ablation). */
+  noLearning?: boolean;
 }
 
 export interface ValidationStats {
@@ -258,6 +352,10 @@ export interface TierResult {
   totalDeaths: number;
   totalAttempts: number;
   validation: ValidationStats | null;
+  /** Deaths in the first 15% of the level (by x), as a share of all deaths. */
+  earlyDeathShare: number;
+  /** Closed-loop steering: steered edges, share corrected, mean |shift| of corrected edges (ms). */
+  steer: { edges: number; correctedPct: number; meanShiftMs: number } | null;
   wallMs: number;
 }
 
@@ -306,11 +404,21 @@ export function runTier(level: Level, tier: Tier, opts: SessionOptions, params: 
   const exactOut = newOutcome();
   const inputs: { down: boolean; t: number }[] = [];
   const reached = new Uint16Array(cueCount);
+  const learnK = new Float32Array(cueCount);
+  const learnPass = opts.noLearning ? 0 : opts.learnPass ?? HUMAN.learnPass;
+  const learnFail = opts.noLearning ? 0 : HUMAN.learnFail;
+  const closedLoop = opts.closedLoop !== false;
+  const steerStats: SteerStats = { edges: 0, corrected: 0, sumAbsShiftMs: 0 };
+  const earlyX = 0.15 * level.endX;
+  let earlyDeaths = 0;
   let validated = 0;
 
   for (let p = 0; p < P; p++) {
-    const draws = new HumanDraws(params, playerSeed(level.id, tier, opts.seed, p), plan.length);
+    const seed = playerSeed(level.id, tier, opts.seed, p);
+    const draws = new HumanDraws(params, seed, plan.length);
+    const perceive = mulberry32((seed ^ 0x5bd1e995) >>> 0);
     reached.fill(0);
+    learnK.fill(0);
     let best = 0;
     let streak = 0;
     let lastDeath = -Infinity;
@@ -318,10 +426,9 @@ export function runTier(level: Level, tier: Tier, opts: SessionOptions, params: 
     for (let a = 1; a <= M; a++) {
       activeBy[a]++;
       totalAttempts++;
-      draws.draw(plan, reached);
+      draws.draw(plan, reached, learnK);
       if (opts.exact) {
-        realizeAttempt(plan, draws, inputs);
-        evaluateExact(ctx, inputs, out, cueJudge);
+        evaluateHuman(ctx, draws, out, cueJudge, perceive, closedLoop, steerStats);
       } else {
         evaluateSurrogate(ctx, draws, out, cueJudge);
         if (validated < opts.validate) {
@@ -356,6 +463,7 @@ export function runTier(level: Level, tier: Tier, opts: SessionOptions, params: 
       }
       totalDeaths++;
       deathsBucket[bucket]++;
+      if (xAtBeat(tl, b) < earlyX) earlyDeaths++;
       if (r.cueId >= 0) {
         deathsCue[r.cueId]++;
         const cause = r.cause ?? 'unknown';
@@ -365,8 +473,12 @@ export function runTier(level: Level, tier: Tier, opts: SessionOptions, params: 
       }
       const si = sectionIndexAtBar(level.song, Math.floor(b / level.song.beatsPerBar));
       if (si >= 0 && si < sectionDeaths.length) sectionDeaths[si]++;
-      // learning: every cue the attempt got near counts as reached
-      for (let c = 0; c < cueCount && ctx.cueBeat[c] - VISIBILITY_BEATS <= b + 1e-9; c++) reached[c] = Math.min(65535, reached[c] + 1);
+      // learning: every cue the attempt got near counts as reached (exposure credit);
+      // cues just before the death get failure credit (the player saw what killed them)
+      for (let c = 0; c < cueCount && ctx.cueBeat[c] - VISIBILITY_BEATS <= b + 1e-9; c++) {
+        reached[c] = Math.min(65535, reached[c] + 1);
+        learnK[c] += ctx.cueBeat[c] >= b - FAIL_BEATS ? learnFail : learnPass;
+      }
       // rage quit: consecutive deaths at one spot without progress
       if (b > best + 1) streak = 0;
       else if (Math.abs(b - lastDeath) <= 2) streak++;
@@ -470,6 +582,10 @@ export function runTier(level: Level, tier: Tier, opts: SessionOptions, params: 
     totalDeaths,
     totalAttempts,
     validation: hasValidation ? validation : null,
+    earlyDeathShare: earlyDeaths / Math.max(1, totalDeaths),
+    steer: opts.exact && closedLoop
+      ? { edges: steerStats.edges, correctedPct: (100 * steerStats.corrected) / Math.max(1, steerStats.edges), meanShiftMs: steerStats.sumAbsShiftMs / Math.max(1, steerStats.corrected) }
+      : null,
     wallMs: performance.now() - t0,
   };
 }

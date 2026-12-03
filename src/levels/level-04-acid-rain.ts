@@ -156,6 +156,8 @@ export function buildAcidRain(): Level {
   L.at(178).jump('spike');
   L.at(180).jump('spike');
   L.at(182.5).jump('spike'); acid(182.5);
+  // optional style cues: off-beat victory hops on the acid line
+  for (const b of [184.5, 185.5, 186.5]) { L.at(b).cue('press', 'jump', { optional: true }); acid(b); }
 
   // ---- fitted geometry
   const tr = L.trace();

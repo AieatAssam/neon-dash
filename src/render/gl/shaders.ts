@@ -451,6 +451,7 @@ uniform vec3 u_accent;
 uniform vec3 u_accent2;
 uniform vec3 u_ground;
 uniform float u_strobe;   // laser strobe envelope (rate limited on the CPU)
+uniform vec3 u_lane;      // gameplay band (uv y0, y1) and how much to dim the background behind it
 out vec4 o;
 
 float hash11(float n) { return fract(sin(n * 127.1) * 43758.5453); }
@@ -638,6 +639,9 @@ void main() {
     // floor glow just under the line
     col += u_accent * exp(-s * 18.0) * (0.25 + 0.3 * u_beatEnv);
   }
+  // readability: the background (sun, lasers, skyline) sits dimmer behind the play lane
+  float lane = smoothstep(u_lane.x - 0.08, u_lane.x, v_uv.y) * (1.0 - smoothstep(u_lane.y, u_lane.y + 0.1, v_uv.y));
+  col *= 1.0 - u_lane.z * lane;
   o = vec4(col, 1.0);
 }`;
 
@@ -715,6 +719,7 @@ uniform float u_desat;     // death desaturation 0..1
 uniform float u_exposure;
 uniform float u_time;
 uniform float u_lines;     // speed-line overlay strength
+uniform vec4 u_band;       // gameplay band (uv y0, y1), bloom scale and FX scale inside it
 out vec4 o;
 
 vec3 aces(vec3 x) {
@@ -722,15 +727,20 @@ vec3 aces(vec3 x) {
 }
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
+float bandK;
+
 vec3 sceneAt(vec2 uv) {
   vec3 c = texture(u_scene, uv).rgb;
-  if (u_useBloom > 0.5) c += texture(u_bloom, uv).rgb * u_bloomK;
+  if (u_useBloom > 0.5) c += texture(u_bloom, uv).rgb * u_bloomK * mix(1.0, u_band.z, bandK);
   return c;
 }
 
 void main() {
   vec2 uv = v_uv;
-  vec2 d = uv - u_focus;
+  // inside the gameplay band: less bloom wash, no chroma split / radial smear, softer flashes
+  bandK = smoothstep(u_band.x - 0.06, u_band.x, uv.y) * (1.0 - smoothstep(u_band.y, u_band.y + 0.06, uv.y));
+  float fxIn = mix(1.0, u_band.w, bandK);
+  vec2 d = (uv - u_focus) * fxIn;
   float r = length(d * vec2(u_res.x / u_res.y, 1.0));
   vec3 c;
   if (u_chroma > 0.01) {
@@ -765,8 +775,8 @@ void main() {
   // gentle saturation keep for neon
   float l = dot(m, vec3(0.2126, 0.7152, 0.0722));
   m = mix(vec3(l), m, 1.12 - u_desat * 0.75);
-  m += u_flash;
-  m = mix(m, vec3(1.0) - m, u_invert);
+  m += u_flash * fxIn;
+  m = mix(m, vec3(1.0) - m, u_invert * fxIn);
   // scanlines + vignette + grain
   float sl = 0.5 + 0.5 * sin(gl_FragCoord.y * 3.14159);
   m *= 1.0 - u_scan * sl;

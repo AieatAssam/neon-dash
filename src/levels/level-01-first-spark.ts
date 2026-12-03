@@ -9,7 +9,7 @@
  *                      a high road that the drop starts on
  *  bars 20-32  DROP    speed 1.2x, high road / low road, pads, rings
  *  bars 32-36  BREAK   a short, safe JET taste (wide lane, big gates)
- *  bars 36-40  OUTRO   runner cool-down
+ *  bars 36-40  OUTRO   runner cool-down, then optional on-beat victory hops
  *
  * Shards: 0 (easy) a visible spare ring after the first pad; 1 (medium)
  * hidden on the low road under the ledge (skip the ladder to find it);
@@ -34,7 +34,7 @@ export function buildFirstSpark(): Level {
   L.at(12).jump('spike', { hint: true });
   L.at(16).jump('spike');
   L.at(18).jump('spike');
-  L.at(20).jump('spike');
+  L.at(20).cue('press', 'jump', { optional: true }); // style cue: a free on-beat hop
   L.at(22).jump('block', { len: 1.5 }); // hop up onto a block, walk off
   // the first pad: no input, it launches you over three spikes
   L.at(26.25).pad();
@@ -67,7 +67,7 @@ export function buildFirstSpark(): Level {
 
   // ---------------- BUILD (64-80)
   L.at(64).jump('spike');
-  L.at(65).jump('spike');
+  L.at(65).cue('press', 'jump', { optional: true }); // style cue: a free on-beat hop
   L.at(68).jump('step', { len: 3 }); // 68.5 .. 71.5 at y 1
   L.at(70).jump('spike', { y: 1 });
   L.at(74).jump('pit');
@@ -87,7 +87,7 @@ export function buildFirstSpark(): Level {
     L.at(b + 0.5).spike();
   }
   L.at(88).jump('none'); // step off / hop
-  L.at(91).jump('spike');
+  L.at(91).cue('press', 'jump', { optional: true }); // style cue: a free on-beat hop
   L.at(92).jump('block', { len: 1.5 });
   L.at(94.75).pad();
   L.at(95.5).spike({ count: 3 });
@@ -100,12 +100,12 @@ export function buildFirstSpark(): Level {
   L.at(105).jump('pit');
   L.at(106.25).pad();
   L.at(107).spike({ count: 3 });
-  L.at(109).jump('spike');
+  L.at(109).cue('press', 'jump', { optional: true }); // style cue: a free on-beat hop
   // 112-128: steps and a pad-ring
   L.at(112).jump('step', { len: 3 }); // 112.5 .. 115.5 at y 1
   L.at(114).jump('spike', { y: 1 });
   L.at(116).jump('spike');
-  L.at(118).jump('spike');
+  L.at(118).cue('press', 'jump', { optional: true }); // style cue: a free on-beat hop
   L.at(120.25).pad();
   L.at(121).ring('jump', { y: 5.7 });
   L.at(121.1).pit(0.9);
@@ -117,9 +117,10 @@ export function buildFirstSpark(): Level {
   for (const [b, len] of jet) L.at(b).hold(len, 'jet', { optional: false });
   L.at(144).portal({ mode: 'runner' });
 
-  // ---------------- OUTRO (144-156)
-  L.at(148).jump('spike');
-  L.at(152).jump('spike');
+  // ---------------- OUTRO (144-156): victory hops. Optional style cues: nothing to
+  // clear, nothing to lose, but each one hit on the beat counts toward an S+.
+  L.at(146).jump('spike');
+  for (const b of [148, 149, 150, 152]) L.at(b).cue('press', 'jump', { optional: true });
 
   const tr = L.trace();
   L.gates([130, 132, 134, 138, 140], tr, { ceil: 8, gap: 4.2, slack: 0.3 });

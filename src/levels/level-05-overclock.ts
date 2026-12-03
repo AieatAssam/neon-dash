@@ -14,7 +14,7 @@
  *  bars 40-44  DROP 2   speed 1.4x ZIG tightrope: a floating zigzag lane
  *  bars 44-48  DROP 2   JET, then
  *  bars 48-52  FINAL GAUNTLET runner at 1.4x: pads, rings, dash, gravity
- *  bars 52-56  OUTRO
+ *  bars 52-56  OUTRO    (ends on optional style hops for the S+ hunters)
  *
  * Shards: 0 (easy) an extra jump in the intro; 1 (medium) a high pocket
  * in the first hop section; 2 (devious) a second ring above the gauntlet's
@@ -119,7 +119,9 @@ export function buildOverclock(): Level {
 
   // ---------------- DROP 2 (160-208)
   // 160-176 ZIG at 1.4x: the TIGHTROPE. The lane floats mid-air, no floor or
-  // ceiling to lean on: keep your zig-zag even or drift into the walls.
+  // ceiling to lean on: keep your zig-zag even or drift into the walls. The
+  // walls sit 4 tiles apart, so hold LENGTH matters (a release survives about
+  // +70 ms late) while the phrase as a whole may drift (presses are wide).
   L.at(160).portal({ mode: 'zig' }).speed(1.4).corridor(176, 9);
   const zig2: Hold[] = [[160, 0.75]];
   for (const b of [161, 162, 163, 164, 165, 166]) zig2.push([b, 0.5]);
@@ -157,6 +159,8 @@ export function buildOverclock(): Level {
   L.at(210).jump('spike');
   L.at(212).jump('spike');
   L.at(214).jump('spike');
+  // optional style cues: a last syncopated flourish over nothing
+  for (const b of [215.5, 216.5, 217]) L.at(b).cue('press', 'jump', { optional: true });
 
   // ---- fitted geometry
   slabs(L, hops, 49, 62.6);
@@ -174,10 +178,10 @@ export function buildOverclock(): Level {
     L.hazardLane(a, b, tr, { ceil: 4, slack: 0.3, clear: 1.1, every: 0.125, sides: 'floor' });
     L.hazardLane(a, b, tr, { ceil: 4, slack: 0.42, clear: 1.1, every: 0.125, sides: 'ceil' });
   }
-  L.tunnel(160.5, 175.5, tr, { gap: 5, ceil: 9, every: 0.25 });
+  L.tunnel(160.5, 175.5, tr, { gap: 4.2, ceil: 9, every: 0.25 });
   // jet lanes
   L.hazardLane(80.5, 95.5, tr, { ceil: 7, slack: 0.38, clear: 1.3, every: 0.125, scale: 0.8 });
-  L.hazardLane(176.5, 191.5, tr, { ceil: 7, slack: 0.45, clear: 1.6 });
+  L.hazardLane(176.5, 191.5, tr, { ceil: 7, slack: 0.42, clear: 1.4, every: 0.125, scale: 0.8 });
   L.gates([179, 182, 187, 190], tr, { ceil: 7, gap: 3.8, slack: 0.22 });
   // dual threat: lasers fire just above every jump apex on the off-beats
   L.beatLasers(97, 111, tr, { ceil: 9, every: 1, on: 0.25, margin: 1.3, reach: 1.2 });

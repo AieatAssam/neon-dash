@@ -43,7 +43,7 @@ export function buildChromeHeartbeat(): Level {
   L.at(18).jump('spike', { y: 1 });
   L.at(20).jump('spike');
   L.at(21).jump('spike');
-  L.at(22).jump('spike2');
+  L.at(22).jump('spike');
   L.at(24).jump('none');
   L.at(24.5).ring('jump', { y: 2.8, hint: true });
   L.at(26).jump('pit');
@@ -73,7 +73,7 @@ export function buildChromeHeartbeat(): Level {
   L.at(50).jump('spike2', { ceil: 6 });
   L.at(51).jump('spike', { ceil: 6 });
   L.at(52).portal({ gravity: 'normal' });
-  L.at(54).jump('spike2');
+  L.at(54).jump('spike'); // first press after the gravity flip: a single spike
   // floor lasers that fire on 2 and 4: jump them on the beat
   L.at(56).jump('none');
   L.at(56).pulse(57, { y: 0, h: 0.7, w: 1, dx: 1.6, every: 2, on: 0.25, phase: 56.5, warn: 1.5 });
@@ -170,6 +170,8 @@ export function buildChromeHeartbeat(): Level {
   // ---------------- OUTRO (176-188)
   L.at(178).jump('spike');
   L.at(181).jump('spike');
+  // optional style cues: on-beat victory hops (nothing to clear; they only count toward accuracy)
+  for (const b of [183, 184, 185]) L.at(b).cue('press', 'jump', { optional: true });
 
   // heartbeat: slabs under every landing
   slabs(L, lubs, 0.9);
