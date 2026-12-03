@@ -36,8 +36,9 @@
  *
  * Memory (110 s, high quality): main 2 x 44.1 kHz float = 39 MB (as an
  * AudioBuffer), hype 1 x 24 kHz = 10.6 MB, overdrive 1 x 22.05 kHz = 9.7 MB.
- * While rendering, two more stereo buses and two half-rate sends exist
- * (~+58 MB transient, freed after). Low quality renders main at 22.05 kHz,
+ * 'duck' bus writes are sidechained at write time (no separate duck bus);
+ * while rendering only the two half-rate sends and their effect returns
+ * exist on top of the output (~+40 MB transient at 110 s, freed after). Low quality renders main at 22.05 kHz,
  * hype and overdrive at 16 kHz (19 + 7 + 7 MB).
  */
 import type { SongChart, SongSection } from '../../sim/song';
@@ -81,18 +82,27 @@ const MIX_RMS = 0.2;
 /** Loudest-section RMS of the finished main stem (before the soft knee and limiter). */
 const MASTER_RMS = 0.235;
 
+/**
+ * Sidechain envelope, known before any 'duck' bus write (drums render first):
+ * kick start samples (sorted, deduped, loop-wrapped) with their pump depth.
+ */
+interface DuckEnv { starts: Int32Array; depths: Float32Array; shape: Float32Array }
+
+/**
+ * Mix buses. 'duck' writes are multiplied by the sidechain gain at write
+ * time and land in the dry bus, so there is no separate duck bus to keep
+ * (saves 2 full-length float buffers: ~39 MB for a 110 s song at 44.1 kHz).
+ */
 class Mixer {
   readonly dryL: Float32Array;
   readonly dryR: Float32Array;
-  readonly duckL: Float32Array;
-  readonly duckR: Float32Array;
   readonly rev: Float32Array;
   readonly dly: Float32Array;
+  duck: DuckEnv | null = null;
+  private gs = new Float32Array(4096);
   constructor(readonly n: number, readonly sr: number, private spb: number, private offset: number, sends: boolean) {
     this.dryL = new Float32Array(n);
     this.dryR = new Float32Array(n);
-    this.duckL = new Float32Array(n);
-    this.duckR = new Float32Array(n);
     const h = sends ? (n >> 1) + 1 : 1;
     this.rev = new Float32Array(h);
     this.dly = new Float32Array(h);
@@ -108,11 +118,49 @@ class Mixer {
     const gg = g * 0.5;
     for (let k = k0; k < k1; k++) buf[(at + k) >> 1] += src[k] * gg;
   }
+  /** Sidechain gains for samples [at, at + len) (scratch buffer, valid until the next call). */
+  private gains(at: number, len: number): Float32Array {
+    const d = this.duck;
+    if (!d) throw new Error('duck bus written before the sidechain envelope was set');
+    if (this.gs.length < len) this.gs = new Float32Array(len + (len >> 1));
+    const g = this.gs;
+    const st = d.starts;
+    let lo = 0;
+    let hi = st.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (st[mid] <= at) lo = mid + 1;
+      else hi = mid;
+    }
+    let j = lo - 1;
+    const sl = d.shape.length;
+    for (let k = 0; k < len; k++) {
+      const i = at + k;
+      while (j + 1 < st.length && st[j + 1] <= i) j++;
+      let v = 1;
+      if (j >= 0) {
+        const off = i - st[j];
+        if (off < sl) v = 1 - d.depths[j] * d.shape[off];
+      }
+      g[k] = v;
+    }
+    return g;
+  }
+  private put(dst: Float32Array, src: Float32Array, at: number, gain: number, g: Float32Array | null): void {
+    if (!g) {
+      addInto(dst, src, at, gain);
+      return;
+    }
+    const k0 = Math.max(0, -at);
+    const k1 = Math.min(src.length, dst.length - at);
+    for (let k = k0; k < k1; k++) dst[at + k] += src[k] * g[k] * gain;
+  }
   mono(src: Mono, beat: number, gain: number, pan: number, bus: Bus, rev = 0, dly = 0): void {
     const at = this.at(beat);
     const [gl, gr] = panGains(pan);
-    addInto(bus === 'dry' ? this.dryL : this.duckL, src, at, gain * gl);
-    addInto(bus === 'dry' ? this.dryR : this.duckR, src, at, gain * gr);
+    const g = bus === 'duck' ? this.gains(at, src.length) : null;
+    this.put(this.dryL, src, at, gain * gl, g);
+    this.put(this.dryR, src, at, gain * gr, g);
     this.send(this.rev, src, at, gain * rev);
     this.send(this.dly, src, at, gain * dly);
   }
@@ -120,13 +168,12 @@ class Mixer {
     const at = this.at(beat);
     const a = (1 + width) / 2;
     const b = (1 - width) / 2;
-    const L = bus === 'dry' ? this.dryL : this.duckL;
-    const R = bus === 'dry' ? this.dryR : this.duckR;
-    addInto(L, src[0], at, gain * a);
-    addInto(R, src[1], at, gain * a);
-    if (b > 0) {
-      addInto(L, src[1], at, gain * b);
-      addInto(R, src[0], at, gain * b);
+    const g = bus === 'duck' ? this.gains(at, src[0].length) : null;
+    this.put(this.dryL, src[0], at, gain * a, g);
+    this.put(this.dryR, src[1], at, gain * a, g);
+    if (b !== 0) {
+      this.put(this.dryL, src[1], at, gain * b, g);
+      this.put(this.dryR, src[0], at, gain * b, g);
     }
     this.send(this.rev, src[0], at, gain * rev * 0.5);
     this.send(this.rev, src[1], at, gain * rev * 0.5);
@@ -603,7 +650,7 @@ function leadNote(s: Song, sound: LeadSound, midi: number, beat: number, len: nu
       break;
     }
     default:
-      mx.stereo(lead(kit, sound, midi, sec, bright), beat, gain, 'duck', rev, dly, sound === 'glass' ? 1.4 : 1);
+      mx.stereo(lead(kit, sound, midi, sec, bright), beat, gain, 'duck', rev, dly, sound === 'glass' ? 1.2 : 1);
   }
 }
 
@@ -794,8 +841,12 @@ function finalHit(s: Song): void {
 
 // ----------------------------------------------------------- render
 
-/** Sidechain gain curve from kick beats (sample-accurate), deeper pump in drops. */
-function applyDuck(s: Song, n: number, loopN: number): void {
+/**
+ * Sidechain envelope from the kick beats (sample-accurate), deeper pump in
+ * drops. Loops: the previous loop's last kick ducks the start, and kicks
+ * repeat past the loop point so the tail (folded back later) matches.
+ */
+function duckEnv(s: Song, loopN: number): DuckEnv {
   const { mx } = s;
   const sr = mx.sr;
   const relN = Math.round(s.spb * 0.55 * sr);
@@ -812,25 +863,14 @@ function applyDuck(s: Song, n: number, loopN: number): void {
     const at = mx.at(b);
     byStart.set(at, Math.max(byStart.get(at) ?? 0, s.kickDepth[j]));
   });
-  const starts = [...byStart.keys()].sort((a, b) => a - b);
-  const depths = starts.map((a) => byStart.get(a)!);
+  let starts = [...byStart.keys()].sort((a, b) => a - b);
   if (loopN > 0 && starts.length) {
-    // the previous loop's last kick ducks the start of this one
-    starts.unshift(starts[starts.length - 1] - loopN);
-    depths.unshift(depths[depths.length - 1]);
+    const base = starts.filter((a) => a < loopN);
+    starts = [base[base.length - 1] - loopN, ...base, ...base.map((a) => a + loopN)];
+    for (const a of base) byStart.set(a + loopN, byStart.get(a)!);
+    byStart.set(base[base.length - 1] - loopN, byStart.get(base[base.length - 1])!);
   }
-  const L = mx.duckL;
-  const R = mx.duckR;
-  for (let j = 0; j < starts.length; j++) {
-    const a = Math.max(0, starts[j]);
-    const end = Math.min(n, starts[j] + relN, j + 1 < starts.length ? starts[j + 1] : n);
-    const d = depths[j];
-    for (let i = a; i < end; i++) {
-      const g = 1 - d * shape[i - starts[j]];
-      L[i] *= g;
-      R[i] *= g;
-    }
-  }
+  return { starts: Int32Array.from(starts), depths: Float32Array.from(starts.map((a) => byStart.get(a)!)), shape };
 }
 
 /** Section fader level for an energy: ~9.5 dB from energy 0 to 1. */
@@ -876,7 +916,7 @@ function sectionFader(s: Song, L: Float32Array, R: Float32Array, n: number): voi
 function widthMap(s: Song, n: number): Float32Array {
   const w = new Float32Array((n >> 10) + 2).fill(1);
   for (const sec of s.chart.sections) {
-    const v = sec.kind === 'drop' ? 1.4 : sec.kind === 'build' || sec.kind === 'break' ? 1.15 : 1.05;
+    const v = sec.kind === 'drop' ? 1.4 : sec.kind === 'build' ? 1.15 : sec.kind === 'break' ? 1.08 : 1.05;
     const a = Math.max(0, s.mx.at(sec.startBar * s.bpb)) >> 10;
     const b = Math.min(n, s.mx.at(sec.endBar * s.bpb)) >> 10;
     for (let i = a; i <= b && i < w.length; i++) w[i] = v;
@@ -908,19 +948,12 @@ function finish(s: Song, out: Float32Array[], length: number, loopN: number, cei
   if (loopN > 0) {
     foldTail(mx.dryL, loopN);
     foldTail(mx.dryR, loopN);
-    foldTail(mx.duckL, loopN);
-    foldTail(mx.duckR, loopN);
     const h = (loopN + 1) >> 1;
     foldTail(mx.rev, h);
     foldTail(mx.dly, h);
   }
-  applyDuck(s, n, loopN);
   const L = mx.dryL.subarray(0, n);
   const R = mx.dryR.subarray(0, n);
-  for (let i = 0; i < n; i++) {
-    L[i] += mx.duckL[i];
-    R[i] += mx.duckR[i];
-  }
   if (mixSends) {
     const half = loopN > 0 ? (loopN + 1) >> 1 : mx.rev.length;
     const [rl, rr] = reverb(mx.rev.subarray(0, half), sr / 2, s.st.revSize, 0.45, loopN > 0);
@@ -984,10 +1017,15 @@ function renderBuffers(chart: SongChart, sr: number, length: number, sends: bool
 
 export function renderMain(chart: SongChart, spec: StemSpec, length: number): Float32Array[] {
   const { s, loopN } = renderBuffers(chart, spec.sampleRate, length, true);
+  // drums first (dry bus only): they define the sidechain envelope
+  for (let bar = 0; bar < chart.lengthBars; bar++) {
+    const c = barCtx(chart, bar, s.loop, s.st);
+    if (c) drums(s, c);
+  }
+  s.mx.duck = duckEnv(s, loopN);
   for (let bar = 0; bar < chart.lengthBars; bar++) {
     const c = barCtx(chart, bar, s.loop, s.st);
     if (!c) continue;
-    drums(s, c);
     bassLine(s, c);
     chords(s, c);
     melody(s, c);
@@ -997,17 +1035,27 @@ export function renderMain(chart: SongChart, spec: StemSpec, length: number): Fl
   return finish(s, [], length, loopN, MAIN_CEILING, spec.channels, true);
 }
 
+/** Layers pump with the main kick: every beat outside breaks and the SILENCE bar. */
+function layerKicks(s: Song, loopN: number): void {
+  for (let bar = 0; bar < s.chart.lengthBars; bar++) {
+    const c = barCtx(s.chart, bar, s.loop, s.st);
+    if (!c || c.sec.kind === 'break') continue;
+    for (let bt = 0; bt < s.bpb; bt++) pushKick(s, bar * s.bpb + bt, s.st.duck);
+  }
+  s.mx.duck = duckEnv(s, loopN);
+}
+
 /** Hype layer: 16th arp, 16th shaker, octave-up bell hook. Mono. Silent in the boss answers and SILENCE. */
 export function renderHype(chart: SongChart, spec: StemSpec, length: number): Float32Array[] {
   const { s, loopN } = renderBuffers(chart, spec.sampleRate, length, false);
   const { mx, kit, bpb, spb } = s;
+  layerKicks(s, loopN);
   for (let bar = 0; bar < chart.lengthBars; bar++) {
     const c = barCtx(chart, bar, s.loop, s.st);
     if (!c || c.sp === 'silence') continue;
     const kind = c.sec.kind;
     const b0 = bar * bpb;
     const lvl = kind === 'drop' ? 1 : kind === 'break' || kind === 'intro' ? 0.6 : 0.8;
-    if (kind !== 'break') for (let bt = 0; bt < bpb; bt++) pushKick(s, b0 + bt, s.st.duck);
     const win = callWindow(c, bpb);
     const cn = ((c.chordDeg % 7) + 7) % 7;
     const pattern = [0, 4, 7, 9, 11, 9, 7, 4, 2, 4, 7, 11, 14, 11, 9, 7];
@@ -1037,13 +1085,13 @@ export function renderHype(chart: SongChart, spec: StemSpec, length: number): Fl
 export function renderOverdrive(chart: SongChart, spec: StemSpec, length: number): Float32Array[] {
   const { s, loopN } = renderBuffers(chart, spec.sampleRate, length, false);
   const { mx, kit, bpb, st } = s;
+  layerKicks(s, loopN);
   for (let bar = 0; bar < chart.lengthBars; bar++) {
     const c = barCtx(chart, bar, s.loop, st);
     if (!c || c.sp === 'silence') continue;
     const kind = c.sec.kind;
     const b0 = bar * bpb;
     const lvl = kind === 'drop' ? 1 : kind === 'build' ? 0.8 : kind === 'verse' ? 0.7 : 0.55;
-    if (kind !== 'break') for (let bt = 0; bt < bpb; bt++) pushKick(s, b0 + bt, st.duck);
     const gapAt = c.intoDrop && c.last ? bpb - 0.5 : bpb;
     for (let bt = 0; bt < bpb; bt++) {
       if (bt + 0.5 >= gapAt || c.sp === 'finisher') continue;
