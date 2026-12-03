@@ -93,9 +93,9 @@ export function buildGlassCircuit(): Level {
   for (const [b, len] of jet) L.at(b).hold(len, 'jet', { optional: false });
 
   // ---------------- DROP (64-112) at 1.1x
-  L.at(64).portal({ mode: 'runner' }).speed(1.1);
-  L.at(65).jump('spike');
-  L.at(66).jump('spike');
+  L.at(64).portal({ mode: 'runner' }).speed(1.25);
+  L.at(65).jump('spike2');
+  L.at(66).jump('spike2');
   L.at(67).jump('spike2');
   // the teleport tower: a ledge with a gap
   L.at(68).teleport(4.6).platform(70.15, { y: 4, h: 0.5, style: 'glass' });
@@ -106,12 +106,12 @@ export function buildGlassCircuit(): Level {
   L.at(72.5).jump('spike', { y: 4.5 });
   L.at(74).jump('spike2', { y: 4.5 });
   L.at(75.5).teleport(0);
-  L.at(77).jump('spike');
-  L.at(78).jump('spike');
-  L.at(79).flourish();
-  L.at(80).jump('spike');
+  L.at(76.5).jump('spike2');
+  L.at(77.5).jump('spike2');
+  L.at(78.5).jump('spike2');
+  L.at(80).jump('spike2');
   stones(L, 82, 4);   // jumps 81.5 .. 85.5
-  L.at(87).jump('spike');
+  L.at(87).jump('spike2');
   // second ledge with blocks blinking on it
   L.at(88).teleport(3.6).platform(95.5, { y: 3, h: 0.5, style: 'glass' });
   L.at(89).jump('none');
@@ -125,30 +125,29 @@ export function buildGlassCircuit(): Level {
   L.at(93.5).jump('spike', { y: 3.5 });
   L.at(94.5).jump('spike', { y: 3.5 });
   L.at(95.5).teleport(0);
-  L.at(97).jump('spike');
-  L.at(98).jump('spike2');
-  stones(L, 100, 3);  // jumps 99.5 .. 102.5
-  L.at(104).jump('spike');
-  L.at(105).jump('spike');
+  L.at(97).jump('spike2');
+  stones(L, 99, 4);   // jumps 98.5 .. 102.5
+  L.at(104).jump('spike2');
+  L.at(105).jump('spike2');
   L.at(106).jump('gap');
-  L.at(107).jump('spike');
+  L.at(107).jump('spike2');
   L.at(108).jump('spike2');
-  L.at(109.5).jump('spike');
-  L.at(110.5).jump('spike');
+  L.at(109.5).jump('spike2');
+  L.at(110.5).jump('spike2');
 
   // ---------------- BREAK (112-144): flip lane
   L.at(112).portal({ mode: 'flip' }).speed(1).corridor(144, 6);
-  const flips = [113, 115, 117, 118, 120, 122, 124, 125, 127, 129, 131, 133, 134, 136, 138, 140, 141, 142.5];
+  const flips = [113, 114, 115, 116.5, 117.5, 119, 120, 121, 122, 123.5, 124.5, 126, 127, 128, 129, 130.5, 131.5, 133, 134, 135, 136, 137.5, 138.5, 140, 141, 142];
   for (const b of flips) L.at(b).flip();
 
   // ---------------- DROP 2 (144-176) at 1.2x
-  L.at(144).portal({ mode: 'runner' }).speed(1.2);
-  L.at(145).jump('spike');
+  L.at(144).portal({ mode: 'runner' }).speed(1.25);
+  L.at(145).jump('spike2');
   L.at(146).jump('spike2');
   stones(L, 148, 3);  // jumps 147.5 .. 150.5
   L.at(149).ring('jump', { y: 2.8, secret: true }); // shard 2: a hidden ring over the stones
   L.at(149.5).shard(2, { y: 5.6 });
-  L.at(152).jump('spike');
+  L.at(152).jump('spike2');
   // a gravity-flipping gate onto the ceiling, and back
   L.at(153).teleport(6, { flip: true }).corridor(160, 7);
   L.at(154).jump('spike', { ceil: 7 });
@@ -156,10 +155,10 @@ export function buildGlassCircuit(): Level {
   L.at(156.5).jump('spike2', { ceil: 7 });
   L.at(157.5).jump('spike', { ceil: 7 });
   L.at(159).teleport(0, { flip: true });
-  L.at(160).jump('spike');
-  L.at(161).jump('spike');
+  L.at(160).jump('spike2');
+  L.at(161).jump('spike2');
   L.at(162).jump('spike2');
-  L.at(163.5).jump('spike');
+  L.at(163.5).jump('spike2');
   L.at(164.5).teleport(4.6).platform(171, { y: 4, h: 0.5, style: 'glass' });
   L.at(165.5).jump('spike', { y: 4.5 });
   L.at(166.5).jump('none');
@@ -167,9 +166,10 @@ export function buildGlassCircuit(): Level {
   L.at(168).jump('spike2', { y: 4.5 });
   L.at(169).jump('spike', { y: 4.5 });
   L.at(170.5).teleport(0);
-  L.at(171.5).jump('spike');
-  L.at(172.5).jump('spike');
-  L.at(174).jump('spike2');
+  L.at(171.5).jump('spike2');
+  L.at(172.5).jump('spike2');
+  L.at(173.5).jump('spike2');
+  L.at(174.5).jump('spike2');
 
   // ---------------- OUTRO (176-188)
   L.at(177).jump('spike');
@@ -181,8 +181,8 @@ export function buildGlassCircuit(): Level {
 
   // ---- fitted geometry
   const tr = L.trace();
-  L.hazardLane(48.75, 63.5, tr, { ceil: 8, slack: 0.5, clear: 1.6, scale: 0.8 });
-  L.hazardLane(112.75, 143.5, tr, { ceil: 6, slack: 0.3, clear: 1.3, every: 0.25 });
+  L.hazardLane(48.75, 63.5, tr, { ceil: 8, slack: 0.47, clear: 1.5, scale: 0.8 });
+  L.hazardLane(112.75, 143.5, tr, { ceil: 6, slack: 0.27, clear: 1.2, every: 0.125 });
 
   return L.build();
 }

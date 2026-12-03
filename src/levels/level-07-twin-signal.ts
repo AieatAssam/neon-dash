@@ -23,22 +23,23 @@ import type { Level } from '../sim/level';
 import { TWIN_SIGNAL } from '../songs/twin-signal';
 
 /** Twin hazards: f = floor spike (player), c = ceiling spike (twin), b = both, f2/c2/b2 doubles. */
-type TwinHit = 'f' | 'c' | 'b' | 'f2' | 'c2' | 'b2' | 'n';
+type TwinHit = 'f' | 'c' | 'b' | 'f2' | 'c2' | 'b2' | 'f3' | 'c3' | 'b3' | 'n';
 
 function twin(L: LevelBuilder, ceil: number, hits: Array<[beat: number, hit: TwinHit]>): void {
   for (const [b, h] of hits) {
-    const two = h.endsWith('2');
+    const n = h.endsWith('3') ? 3 : h.endsWith('2') ? 2 : 1;
     const k = h[0];
     L.at(b).jump('none');
-    if (k === 'f' || k === 'b') L.at(b + 0.5).spike({ count: two ? 2 : 1 });
-    if (k === 'c' || k === 'b') L.at(b + 0.5).spike({ y: ceil, dir: -1, count: two ? 2 : 1 });
+    if (k === 'f' || k === 'b') L.at(b + 0.5).spike({ count: n });
+    if (k === 'c' || k === 'b') L.at(b + 0.5).spike({ y: ceil, dir: -1, count: n });
   }
 }
 
 /** A grind: press on `b` to jump onto a rail over a pit, release `len` beats later to launch. */
-function grind(L: LevelBuilder, b: number, len: number, o: { pit?: boolean; y?: number } = {}): void {
-  L.at(b + 0.5).rail(b + len + 0.5, { y: o.y ?? 1.2 });
-  if (o.pit !== false) L.at(b + 1).pit(len - 0.5);
+function grind(L: LevelBuilder, b: number, len: number, o: { pit?: boolean; y?: number; tight?: boolean } = {}): void {
+  // tight rails end just after the release beat: hold too long and you ride off into the pit
+  L.at(b + 0.5).rail(b + len + (o.tight ? 0.2 : 0.5), { y: o.y ?? 1.2 });
+  if (o.pit !== false) L.at(b + 1).pit(len - 0.5 + (o.tight ? 0.7 : 0));
   L.at(b).grind(len);
 }
 
@@ -76,82 +77,82 @@ export function buildTwinSignal(): Level {
   twin(L, C, [
     [33, 'f'], [34, 'f'], [35.5, 'f'],               // your spikes: the twin just mirrors
     [37, 'c'], [38, 'c'], [39.5, 'c2'],              // the twin's spikes: jump for it
-    [41, 'b'], [42.5, 'b'], [43.5, 'f'], [44.5, 'c'], [46, 'b2'],
+    [41, 'b'], [42.5, 'b'], [43.5, 'f2'], [44.5, 'c'], [46, 'b2'],
   ]);
   L.at(47.5).flourish();
   twin(L, C, [
-    [49, 'f'], [50, 'c'], [51, 'b'], [52.5, 'f2'], [53.5, 'c'],
-    [56, 'b'], [57, 'f'], [58, 'c2'], [59, 'b'], [60.5, 'c'], [61.5, 'f'], [62.5, 'b2'],
+    [49, 'f'], [50, 'c'], [51, 'b2'], [52.5, 'f2'], [53.5, 'c'],
+    [56, 'b'], [57, 'f2'], [58, 'c2'], [59, 'b'], [60.5, 'c'], [61.5, 'f2'], [62.5, 'b2'],
   ]);
   L.at(55).cue('press', 'jump', { secret: true }); // shard 1: jump on the rest
   L.at(55.5).shard(1, { y: 3.1 });
 
   // ---------------- BUILD (64-80): rail chain at 1.1x
-  L.at(64).portal({ twin: false }).speed(1.1);
-  L.at(65).jump('spike');
+  L.at(64).portal({ twin: false }).speed(1.2);
+  L.at(65).jump('spike2');
   grind(L, 66, 3);            // release 69, lands ~70.6
   L.at(69.75).spike({ count: 2 });
-  L.at(71).jump('spike');
-  grind(L, 72, 2);            // release 74
+  L.at(71).jump('spike2');
+  grind(L, 72, 2, { tight: true });            // release 74
   L.at(74.75).spike({ count: 2 });
-  grind(L, 76, 2);            // release 78, lands ~79.6
+  grind(L, 76, 2, { tight: true });            // release 78, lands ~79.6
   L.at(78.75).spike({ count: 2 });
 
   // ---------------- DROP (80-128) at 1.15x
-  L.at(80).portal({ twin: true }).speed(1.15).corridor(96, C);
+  L.at(80).portal({ twin: true }).speed(1.25).corridor(96, C);
   twin(L, C, [
-    [81, 'b'], [82, 'f'], [83, 'c'], [84.5, 'b'], [85.5, 'f2'], [86.5, 'c'],
-    [88, 'b'], [89.25, 'f'], [90.25, 'c'], [91.5, 'b2'], [92.5, 'f'], [93.5, 'c'], [94.5, 'b'],
+    [81, 'b2'], [82, 'f3'], [83, 'c2'], [84.5, 'b3'], [85.5, 'f2'], [86.5, 'c3'],
+    [88, 'b2'], [89.25, 'f3'], [90.25, 'c2'], [91.5, 'b3'], [92.5, 'f2'], [93.5, 'c3'], [94.5, 'b2'],
   ]);
   L.at(96).portal({ twin: false });
-  L.at(97).jump('spike');
-  grind(L, 98, 2);            // release 100
+  L.at(97).jump('spike2');
+  grind(L, 98, 2, { tight: true });            // release 100
   L.at(100.75).spike({ count: 2 });
   L.at(102).jump('spike2');
-  grind(L, 103, 3);           // release 106
+  grind(L, 103, 3, { tight: true });           // release 106
   L.at(106.75).ring('jump', { y: 7.6, secret: true }); // shard 2: ring at the launch apex
   L.at(107.25).shard(2, { y: 9.2 });
-  L.at(109).jump('spike');
+  L.at(109).jump('spike2');
   L.at(110).flourish();
-  L.at(111).jump('spike');
+  L.at(111).jump('spike2');
   L.at(112).portal({ twin: true }).corridor(128, C);
   twin(L, C, [
-    [113, 'f'], [114, 'c'], [115, 'b'], [116.25, 'f'], [117.25, 'c2'], [118.5, 'b'],
-    [119.5, 'f'], [120.5, 'c'], [121.5, 'b'], [122.5, 'f'], [124, 'b2'], [125, 'c'], [126, 'f'], [127, 'b'],
+    [113, 'f3'], [114, 'c3'], [115, 'b3'], [116.25, 'f3'], [117.25, 'c3'], [118.5, 'b3'],
+    [119.5, 'f3'], [120.5, 'c3'], [121.5, 'b3'], [122.5, 'f3'], [124, 'b3'], [125, 'c3'], [126, 'f3'], [127, 'b3'],
   ]);
 
   // ---------------- BREAK (128-144): calm
   L.at(128).portal({ twin: false }).speed(1);
-  L.at(129).jump('spike');
+  L.at(129).jump('spike2');
   L.at(131).flourish();
   grind(L, 132, 4);           // the long slow grind, release 136
   L.at(136.75).spike({ count: 3 });
-  L.at(138).jump('spike');
+  L.at(138).jump('spike2');
   L.at(139.5).flourish();
-  L.at(141).jump('spike');
-  L.at(142).jump('spike');
+  L.at(141).jump('spike2');
+  L.at(142).jump('spike2');
 
   // ---------------- BUILD 2 (144-160): twin, rising
-  L.at(144).portal({ twin: true }).speed(1.1).corridor(160, C);
+  L.at(144).portal({ twin: true }).speed(1.2).corridor(160, C);
   twin(L, C, [
-    [145, 'f'], [146, 'c'], [147, 'b'], [148, 'f'], [149, 'c'], [150, 'b'], [151, 'f2'],
-    [152, 'c'], [153.25, 'f'], [154.25, 'b'], [155.5, 'c'], [156.5, 'f'], [157.5, 'b'], [158.5, 'c2'],
+    [145, 'f3'], [146, 'c3'], [147, 'b3'], [148, 'f3'], [149, 'c3'], [150, 'b3'], [151, 'f3'],
+    [152, 'c3'], [153.25, 'f3'], [154.25, 'b3'], [155.5, 'c3'], [156.5, 'f3'], [157.5, 'b3'], [158.5, 'c3'],
   ]);
 
   // ---------------- DROP 2 (160-192) at 1.25x
-  L.at(160).speed(1.25).corridor(176, C);
+  L.at(160).speed(1.3).corridor(176, C);
   twin(L, C, [
-    [161, 'b'], [162, 'f2'], [163, 'c'], [164.25, 'b'], [165.25, 'f'], [166.25, 'c'], [167.5, 'b2'],
-    [168.5, 'f'], [169.5, 'c'], [170.5, 'b'], [171.5, 'f'], [172.5, 'c2'], [173.5, 'b'], [174.5, 'f'],
+    [161, 'b3'], [162, 'f3'], [163, 'c3'], [164.25, 'b3'], [165.25, 'f3'], [166.25, 'c3'], [167.5, 'b3'],
+    [168.5, 'f3'], [169.5, 'c3'], [170.5, 'b3'], [171.5, 'f3'], [172.5, 'c3'], [173.5, 'b3'], [174.5, 'f3'],
   ]);
   L.at(176).portal({ twin: false });
-  L.at(177).jump('spike');
-  grind(L, 178, 2);           // release 180
+  L.at(177).jump('spike2');
+  grind(L, 178, 2, { tight: true });           // release 180
   L.at(180.75).spike({ count: 2 });
   L.at(182).jump('spike2');
-  grind(L, 183, 2);           // release 185
+  grind(L, 183, 2, { tight: true });           // release 185
   L.at(185.75).spike({ count: 2 });
-  grind(L, 187, 3);           // release 190
+  grind(L, 187, 3, { tight: true });           // release 190
   L.at(190.75).spike({ count: 3 });
 
   // ---------------- OUTRO (192-204)

@@ -121,7 +121,7 @@ test('timing errors come in runs (AR(1) drift makes neighbours correlated)', () 
   const draws = new HumanDraws(TIER_PARAMS.casual, 9, ctx.plan.length);
   const reached = new Uint16Array(level.cues.length).fill(20);
   const xs: number[] = [];
-  for (let a = 0; a < 40; a++) {
+  for (let a = 0; a < 80; a++) {
     draws.draw(ctx.plan, reached);
     for (let i = 0; i < ctx.plan.length; i++) if (ctx.plan[i].kind === 'press') xs.push(draws.err[i]);
   }
