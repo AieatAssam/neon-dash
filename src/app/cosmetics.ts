@@ -37,7 +37,7 @@ export interface CosmeticItem {
 // ------------------------------------------------------------------ helpers
 
 const RANKS: Rank[] = ['C', 'B', 'A', 'S', 'S+'];
-const isCampaign = (id: string) => !id.startsWith('daily') && !id.startsWith('endless');
+const isCampaign = (id: string) => !id.startsWith('daily') && !id.startsWith('endless') && !id.startsWith('remix');
 const campaign = (s: SaveData) => Object.entries(s.levels).filter(([id]) => isCampaign(id)).map(([, p]) => p);
 const popcount = (n: number) => ((n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1));
 

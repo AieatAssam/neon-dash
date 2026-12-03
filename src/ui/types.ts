@@ -5,7 +5,7 @@
 import type { Grade, RunResults, SimEvent } from '../sim/events';
 import type { ViewState } from '../render/types';
 import type { LevelProgress, RecordFlags } from '../app/progress';
-import type { Game } from '../app/game';
+import type { EndlessSummary, Game } from '../app/game';
 
 export interface MenuModel {
   levels: Array<{ id: string; name: string; progress: LevelProgress }>;
@@ -30,10 +30,16 @@ export interface GameUI {
   bind(game: Game): void;
   showMenu(m: MenuModel): void;
   showLoading(levelName: string): void;
-  showPlay(o: { practice: boolean; attempt: number; levelName: string }): void;
+  /**
+   * `tag`: HUD badge for generated modes (daily modifier, REMIX, endless STAGE n);
+   * `endless`: the HUD shows distance and stage instead of % progress.
+   */
+  showPlay(o: { practice: boolean; attempt: number; levelName: string; tag?: string; endless?: boolean }): void;
   showPause(): void;
   showDeath(o: DeathInfo): void;
   showResults(r: RunResults, best: LevelProgress, flags: ResultFlags): void;
+  /** Optional: endless game over (death ends an endless run; no "complete"). Falls back to showDeath. */
+  showEndlessOver?(o: EndlessSummary): void;
   /** Per-frame HUD update (keep it cheap: diff before touching the DOM). */
   updateHud(view: ViewState, game: Game): void;
   onJudge(grade: Grade, offsetMs: number): void;

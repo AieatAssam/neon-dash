@@ -37,3 +37,16 @@ export function modeLauncher(kind: GenMode): ModeLauncher | null {
 export function onModesChanged(f: () => void): void {
   listeners.add(f);
 }
+
+/** Starts a remix of a cleared campaign level (registered by the app; the level card shows REMIX). */
+export type RemixLauncher = (game: Game, levelId: string, mode: PlayMode) => void | Promise<void>;
+let remix: RemixLauncher | null = null;
+
+export function registerRemixLauncher(f: RemixLauncher): void {
+  remix = f;
+  for (const l of listeners) l();
+}
+
+export function remixLauncher(): RemixLauncher | null {
+  return remix;
+}

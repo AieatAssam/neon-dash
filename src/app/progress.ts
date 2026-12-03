@@ -247,6 +247,20 @@ export function isDailyId(levelId: string): boolean {
 export function isEndlessId(levelId: string): boolean {
   return levelId.startsWith('endless');
 }
+export function isRemixId(levelId: string): boolean {
+  return levelId.startsWith('remix');
+}
+
+/** Generated level entries kept in `levels` (the per-day/remix bests); older ones are dropped. */
+export const KEEP_DAILY_LEVELS = 60;
+export const KEEP_REMIX_LEVELS = 30;
+
+function pruneGenerated(levels: Record<string, LevelProgress>): void {
+  const daily = Object.keys(levels).filter(isDailyId).sort();
+  while (daily.length > KEEP_DAILY_LEVELS) delete levels[daily.shift()!];
+  const remix = Object.keys(levels).filter(isRemixId); // insertion order = oldest first
+  while (remix.length > KEEP_REMIX_LEVELS) delete levels[remix.shift()!];
+}
 
 function dailyKeyOf(levelId: string): string {
   const m = /(\d{4}-\d{2}-\d{2})/.exec(levelId);
@@ -326,8 +340,18 @@ export function checkAchievements(levelIds: readonly string[]): string[] {
   return out;
 }
 
-/** Merge a finished attempt (death or clear); returns flags for the UI. */
-export function recordRun(all: Record<string, LevelProgress>, r: RunResults, levelIds: readonly string[] = Object.keys(all)): RecordFlags {
+/** Extra data for generated modes. */
+export interface RecordExtra {
+  /** Endless: beats survived (the distance record). */
+  beats?: number;
+}
+
+/**
+ * Merge a finished attempt (death or clear); returns flags for the UI.
+ * Endless runs (`endless-<seed>`, a new seed per run) only update
+ * `profile.endless` and the totals, never a per-level entry or heatmap.
+ */
+export function recordRun(all: Record<string, LevelProgress>, r: RunResults, levelIds: readonly string[] = Object.keys(all), extra: RecordExtra = {}): RecordFlags {
   const s = getSave();
   if (all !== s.levels) Object.assign(s.levels, all);
   const prof = s.profile;
@@ -364,18 +388,30 @@ export function recordRun(all: Record<string, LevelProgress>, r: RunResults, lev
       if (r.rank && (!p.bestRank || RANK_ORDER.indexOf(r.rank) > RANK_ORDER.indexOf(p.bestRank))) { p.bestRank = r.rank; flags.newRank = true; }
     } else {
       t.deaths++;
-      if (r.progress >= 0.9) t.soClose++;
-      const h = s.profile.deaths[r.levelId] ?? new Array<number>(DEATH_BUCKETS).fill(0);
-      h[Math.min(DEATH_BUCKETS - 1, Math.max(0, Math.floor(r.progress * DEATH_BUCKETS)))]++;
-      s.profile.deaths[r.levelId] = h;
+      if (r.progress >= 0.9 && !endless) t.soClose++;
+      if (!endless) {
+        const h = s.profile.deaths[r.levelId] ?? new Array<number>(DEATH_BUCKETS).fill(0);
+        h[Math.min(DEATH_BUCKETS - 1, Math.max(0, Math.floor(r.progress * DEATH_BUCKETS)))]++;
+        s.profile.deaths[r.levelId] = h;
+      }
     }
     if (daily) recordDaily(prof, r);
-    if (endless) prof.endless.bestScore = Math.max(prof.endless.bestScore, r.score);
+    if (endless) {
+      if (r.score > prof.endless.bestScore) { prof.endless.bestScore = r.score; flags.newBestScore = true; }
+      const beats = Math.max(0, Math.floor(extra.beats ?? 0));
+      if (beats > prof.endless.bestBeats) { prof.endless.bestBeats = beats; flags.newBestProgress = true; }
+    }
   }
-  s.levels[r.levelId] = p;
-  if (all !== s.levels) all[r.levelId] = p;
-  // XP: clears pay by score; failed attempts pay a little for distance (never zero: effort counts)
-  let xp = r.completed ? 100 + Math.floor(r.score / 50) : 5 + Math.floor(r.progress * 60);
+  if (!endless) {
+    s.levels[r.levelId] = p;
+    if (all !== s.levels) all[r.levelId] = p;
+    pruneGenerated(s.levels);
+    if (all !== s.levels) for (const k of Object.keys(all)) if (!(k in s.levels)) delete all[k];
+  }
+  // XP: clears pay by score; failed attempts pay a little for distance (never zero: effort counts).
+  // Endless pays for beats survived (8 beats = 1 XP, capped).
+  let xp = r.completed ? 100 + Math.floor(r.score / 50)
+    : endless ? 5 + Math.min(150, Math.floor((extra.beats ?? 0) / 8)) : 5 + Math.floor(r.progress * 60);
   if (r.practice) xp = Math.floor(xp / 3);
   prof.xp += xp;
   flags.xpGained = xp;

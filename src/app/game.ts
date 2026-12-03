@@ -1,23 +1,27 @@
 /**
  * Game shell: screen state machine, frame loop, audio clock -> sim stepping,
- * sim events -> SFX / haptics / music layers / UI, instant retry, practice.
+ * sim events -> SFX / haptics / music layers / UI, instant retry, practice,
+ * generated modes (daily / endless / remix) and background song preparation.
  *
  * screens: menu -> loading -> play -> (dead -> play) | paused | complete
  */
 import { AudioEngine } from '../audio/engine';
-import type { SfxName } from '../audio/types';
-import { getLevel, LEVELS } from '../levels/index';
-import { DT } from '../sim/constants';
-import type { RunResults, SimEvent } from '../sim/events';
+import { audioChartFor, CHUNK_BEATS, migrateRun, type EndlessStream } from '../gen/index';
+import { LEVELS } from '../levels/index';
+import { DT, JUDGE_WINDOWS } from '../sim/constants';
+import type { Grade, RunResults, SimEvent } from '../sim/events';
 import type { Level } from '../sim/level';
-import { Run } from '../sim/run';
+import { hypeLevel, Run } from '../sim/run';
+import type { SongChart } from '../sim/song';
 import { cueInputs } from '../sim/solver';
 import { timeAtBeat } from '../sim/timeline';
 import { Camera } from '../render/camera';
 import { createRenderer } from '../render/index';
-import type { Quality, Renderer, Screen } from '../render/types';
+import type { Quality, Renderer, RenderStats, Screen } from '../render/types';
+import { HAPTICS, hapticFor, layerTargets, sfxFor, type HapticName, type SfxCall } from './feedback';
 import { InputRouter } from './input';
-import { equippedCosmetics, levelProgress, loadProgress, recordRun, type LevelProgress } from './progress';
+import { chartForId, dailyId, generatedEntry, isResolvedCheaply, levelKind, levelName, resolveLevel, type LevelKind, type ResolvedLevel } from './levels';
+import { equippedCosmetics, getProfile, levelProgress, loadProgress, recordRun, type LevelProgress } from './progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { buildView } from './view';
 import type { GameUI } from '../ui/types';
@@ -31,29 +35,75 @@ export interface RuntimeBot {
   update(run: Run, songTime: number): void;
   /** Called after a (re)start or checkpoint restore. */
   reset(run: Run): void;
+  /**
+   * Optional: the level grew under a live run (endless migration). Inputs
+   * already queued carry over to the new run, so do not queue them again.
+   * Without it the game calls reset(run).
+   */
+  levelChanged?(level: Level, run: Run): void;
 }
 
 /** Plays every cue exactly on time (the reference metronome bot). */
 export function cueBot(level: Level): RuntimeBot {
-  const edges = cueInputs(level);
+  let edges = cueInputs(level);
   let i = 0;
+  let queuedUntil = -Infinity;
   return {
     name: 'cue',
     reset(run) {
       i = 0;
       while (i < edges.length && edges[i].t < run.state.t) i++;
+      queuedUntil = -Infinity;
     },
     update(run, t) {
       while (i < edges.length && edges[i].t <= t + 0.25) {
         run.input(edges[i].down, edges[i].t);
+        queuedUntil = edges[i].t;
         i++;
       }
+    },
+    levelChanged(l, run) {
+      edges = cueInputs(l);
+      i = 0;
+      while (i < edges.length && (edges[i].t < run.state.t || edges[i].t <= queuedUntil)) i++;
     },
   };
 }
 
+/** Optional renderer capability: the renderer draws its own judgement popups (then the DOM ones stay off). */
+export type JudgementCapable = { drawsJudgements?: boolean };
+
+/** Last judged input (debug overlay, tests). */
+export interface JudgeInfo { grade: Grade; offsetMs: number; cueId: number; t: number; auto: boolean }
+
+/** Endless run summary for the game-over screen. */
+export interface EndlessSummary {
+  seed: number;
+  score: number;
+  /** Beats survived. */
+  beats: number;
+  /** Distance in tiles ("m" in the UI). */
+  distance: number;
+  /** Difficulty stage reached (1-based chunk index). */
+  stage: number;
+  bestScore: number;
+  bestBeats: number;
+  newBest: boolean;
+  counts: Record<Grade, number>;
+  maxCombo: number;
+  flags: ReturnType<typeof recordRun>;
+}
+
 const DEATH_AUTO_RETRY = 0.4; // s: death -> playable again
 const DEATH_TAP_RETRY = 0.1; // s
+const LOADING_GRACE_MS = 140; // a prepare that finishes within this shows no loading screen
+/** Set by main.ts from the GL module (detectQuality) so 'auto' picks a measured tier. */
+let qualityDetector: (() => Quality) | null = null;
+export function setQualityDetector(f: (() => Quality) | null): void {
+  qualityDetector = f;
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export class Game {
   readonly audio = new AudioEngine();
@@ -69,6 +119,17 @@ export class Game {
   bot: RuntimeBot | null = null;
   lastResults: RunResults | null = null;
   fps = 0;
+  /** What kind of level is loaded and its generated-mode extras. */
+  kind: LevelKind = 'campaign';
+  stream: EndlessStream | null = null;
+  seed: number | null = null;
+  modifierLabel = '';
+  /** The chart the audio engine plays (endless: the looping base chart). */
+  chart: SongChart;
+  /** Endless: the run ended and the game-over screen is up (no auto-retry). */
+  endlessOver = false;
+  lastEndless: EndlessSummary | null = null;
+  lastJudge: JudgeInfo | null = null;
 
   private renderer: Renderer;
   private quality: Quality;
@@ -76,7 +137,8 @@ export class Game {
   private lastFrame = performance.now();
   private deathAt: number | null = null;
   private completeAt: number | null = null;
-  private frameEvents: SimEvent[] = [];
+  /** Sim events not yet handed to the renderer (inputs can step the sim between frames). */
+  private renderEvents: SimEvent[] = [];
   private energy = 0.3;
   private eventLog: SimEvent[] = [];
   private frameTimes: number[] = [];
@@ -84,13 +146,25 @@ export class Game {
   private cssW = 1;
   private cssH = 1;
   private loadingToken = 0;
+  private quietFx = false;
+  private droppedPress = false;
+  private layerHype = -1;
+  private layerOd = -1;
+  // background preparation
+  private ready = new Set<string>();
+  private preparing = new Map<string, Promise<void>>();
+  private preloadBusy = false;
+  private preloadWanted: SongChart | null = null;
+  private preloadTimer = 0;
+  private playPreloadTimer = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement, surface: HTMLElement, readonly ui: GameUI) {
+  constructor(private canvas: HTMLCanvasElement, surface: HTMLElement, readonly ui: GameUI) {
     this.settings = loadSettings();
     this.progress = loadProgress();
     this.quality = this.resolveQuality();
     this.renderer = createRenderer(canvas, this.quality);
-    this.level = getLevel(LEVELS[0].id);
+    this.level = resolveLevel(LEVELS[0].id).level;
+    this.chart = audioChartFor(this.level);
     this.run = new Run(this.level);
     this.input = new InputRouter(surface, (down, perf) => this.onEdge(down, perf));
     this.input.onAnyGesture = () => { void this.audio.unlock(); };
@@ -99,6 +173,17 @@ export class Game {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.screen === 'play') this.pause();
     });
+    // any gesture on the menus unlocks audio too, so UI sounds work and songs can be prepared early
+    const unlock = () => {
+      void this.audio.unlock().then((ok) => {
+        if (!ok) return;
+        removeEventListener('pointerdown', unlock, true);
+        removeEventListener('keydown', unlock, true);
+        if (this.preloadWanted && !this.preloadBusy) this.preloadChart(this.preloadWanted);
+      });
+    };
+    addEventListener('pointerdown', unlock, true);
+    addEventListener('keydown', unlock, true);
     const ro = () => this.resize();
     window.addEventListener('resize', ro);
     window.visualViewport?.addEventListener('resize', ro);
@@ -110,23 +195,64 @@ export class Game {
 
   // ------------------------------------------------------------------ setup
 
+  /**
+   * The user's Settings choice always wins; 'auto' asks the GL module's
+   * detectQuality() (capability probe + GPU micro-benchmark, cached per UA)
+   * when it is registered, else a cores/memory heuristic.
+   */
   private resolveQuality(): Quality {
     if (this.settings.quality !== 'auto') return this.settings.quality;
+    if (qualityDetector) {
+      try { return qualityDetector(); } catch { /* fall through */ }
+    }
     const nav = navigator as Navigator & { deviceMemory?: number };
     const cores = nav.hardwareConcurrency ?? 4;
     const mem = nav.deviceMemory ?? 4;
     return cores <= 4 || mem <= 2 ? 'low' : 'med';
   }
 
-  setQuality(q: Quality): void {
-    if (q === this.quality) return;
+  /**
+   * Tiering: low = Canvas 2D, med/high/ultra = WebGL2 (Canvas 2D when WebGL2 is
+   * missing; the GL renderer itself switches to Canvas 2D on context loss).
+   * A tier change from Settings re-creates the renderer when it crosses the
+   * low/GL line (on a fresh canvas: a canvas keeps its first context type).
+   * The automatic frame-time governor only calls setQuality('low') on the live
+   * renderer, which keeps WebGL2 in its cheap mode instead of swapping mid-run.
+   */
+  setQuality(q: Quality, rebuild = false): void {
+    if (q === this.quality && !rebuild) return;
     this.quality = q;
-    this.renderer.setQuality(q);
+    const wantGl = q !== 'low';
+    const isGl = this.renderer.kind !== 'canvas2d';
+    if (rebuild && wantGl !== isGl) {
+      this.renderer.dispose();
+      const fresh = this.canvas.cloneNode(false) as HTMLCanvasElement;
+      this.canvas.replaceWith(fresh);
+      this.canvas = fresh;
+      this.renderer = createRenderer(fresh, q);
+    } else {
+      this.renderer.setQuality(q);
+    }
     this.resize();
   }
 
   get currentQuality(): Quality {
     return this.quality;
+  }
+
+  /** The active renderer's kind ('canvas2d', 'webgl2', ...). */
+  get rendererKind(): string {
+    return this.renderer.kind;
+  }
+
+  /** True when the active renderer draws judgement popups itself (optional `drawsJudgements` flag). */
+  get rendererDrawsJudgements(): boolean {
+    return (this.renderer as Renderer & JudgementCapable).drawsJudgements === true;
+  }
+
+  /** Renderer stats if the renderer exposes them (optional `stats()`). */
+  rendererStats(): RenderStats | null {
+    try { return this.renderer.stats?.() ?? null; } catch { return null; }
   }
 
   resize(): void {
@@ -146,7 +272,7 @@ export class Game {
     this.settings = { ...this.settings, ...patch };
     saveSettings(this.settings);
     this.applyAudioSettings();
-    if (patch.quality) this.setQuality(this.resolveQuality());
+    if (patch.quality) this.setQuality(this.resolveQuality(), true);
   }
 
   menuModel() {
@@ -158,31 +284,62 @@ export class Game {
 
   // ------------------------------------------------------------------ flow
 
-  /** Menu -> play. Must be called from a user gesture the first time (audio unlock). */
+  /**
+   * Menu -> play. Accepts campaign ids and generated ids (`daily-YYYY-MM-DD`,
+   * `endless-<seed>`, `remix-<levelId>-<seed>`). Must be called from a user
+   * gesture the first time (audio unlock).
+   */
   async start(levelId: string = this.level.id, mode: PlayMode = 'normal'): Promise<void> {
     const token = ++this.loadingToken;
-    this.level = getLevel(levelId);
-    this.mode = mode;
+    const kind = levelKind(levelId);
+    this.mode = kind === 'endless' ? 'normal' : mode;
     this.attempts = 0;
+    this.endlessOver = false;
+    clearTimeout(this.playPreloadTimer);
     await this.audio.unlock();
-    if (!this.audio.isPrepared(this.level.song.id)) {
+    if (token !== this.loadingToken) return;
+    if (!isResolvedCheaply(levelId)) {
+      // generating a level blocks for a few hundred ms: paint the loading screen first
       this.screen = 'loading';
-      this.ui.showLoading(this.level.name);
-      // let the loading screen paint before the offline render blocks
-      await new Promise((r) => setTimeout(r, 30));
+      this.ui.showLoading(levelName(levelId));
+      await sleep(30);
+      if (token !== this.loadingToken) return;
     }
-    try {
-      await this.audio.prepare(this.level.song);
-    } catch {
-      /* no audio: silent clock */
+    const res = resolveLevel(levelId);
+    if (token !== this.loadingToken) return;
+    this.applyResolved(res);
+    const chart = this.chart;
+    if (!this.isReady(chart)) {
+      const p = this.prepareChart(chart);
+      const quick = await Promise.race([p.then(() => true), sleep(LOADING_GRACE_MS).then(() => false)]);
+      if (token !== this.loadingToken) return;
+      if (!quick) {
+        this.screen = 'loading';
+        this.ui.showLoading(this.level.name);
+        await p;
+      }
+    } else {
+      void this.audio.prepare(chart); // touch: keep it the most recent in the engine cache
     }
     if (token !== this.loadingToken) return;
     this.beginAttempt(true);
   }
 
+  private applyResolved(r: ResolvedLevel): void {
+    this.level = r.level;
+    this.kind = r.kind;
+    this.stream = r.stream;
+    this.seed = r.seed;
+    this.modifierLabel = r.modifierLabel;
+    this.chart = audioChartFor(r.level);
+    this.lastEndless = null;
+  }
+
   private beginAttempt(fresh: boolean): void {
     let from = 0;
+    const respawn = this.screen === 'dead';
     if (fresh || this.mode === 'normal' || !this.run.checkpoints.length) {
+      if (this.stream) this.level = this.stream.level;
       this.run = new Run(this.level, { practice: this.mode === 'practice' });
     } else {
       from = this.run.restoreCheckpoint() ?? 0;
@@ -191,16 +348,33 @@ export class Game {
     this.runSerial++;
     this.deathAt = null;
     this.completeAt = null;
+    this.endlessOver = false;
+    this.droppedPress = false;
     this.camera.reset();
-    this.frameEvents = [];
+    this.renderEvents = [];
     this.screen = 'play';
     this.bot?.reset(this.run);
     // lead-in: practice resumes 2 beats early so the player hears the groove
     const lead = from > 0 ? (2 * 60) / this.level.song.bpm : 0;
-    this.audio.setLayer('hype', 0, 0.01);
-    void this.audio.play(this.level.song, from - lead);
-    // re-apply held input as a fresh press only if the player presses again
-    this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name });
+    this.layerHype = this.layerOd = -1;
+    this.syncLayers(0.01);
+    void this.audio.play(this.chart, from - lead);
+    if (respawn) this.playSfx({ name: 'respawn', gain: 0.45 });
+    this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name, tag: this.hudTag(), endless: this.kind === 'endless' });
+    if (fresh && this.attempts === 1) this.schedulePlayPreload();
+  }
+
+  /** HUD badge for generated modes ('' for campaign levels). */
+  hudTag(): string {
+    if (this.kind === 'daily') return this.modifierLabel || 'DAILY';
+    if (this.kind === 'remix') return 'REMIX';
+    if (this.kind === 'endless') return `STAGE ${this.endlessStage}`;
+    return '';
+  }
+
+  /** Endless difficulty stage (1-based chunk index at the player's beat). */
+  get endlessStage(): number {
+    return Math.max(1, Math.floor(Math.max(0, this.run.state.beat) / CHUNK_BEATS) + 1);
   }
 
   retry(): void {
@@ -222,14 +396,17 @@ export class Game {
     // count-in: restart the music on the beat 3 to 4 beats before the pause point (UI shows 3-2-1)
     const b = this.run.state.beat;
     const lead = ((b - (Math.floor(b + 1e-6) - 3)) * 60) / this.level.song.bpm;
-    void this.audio.play(this.level.song, this.run.state.t - lead);
-    this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name });
+    this.droppedPress = false;
+    void this.audio.play(this.chart, this.run.state.t - lead);
+    this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name, tag: this.hudTag(), endless: this.kind === 'endless' });
   }
 
   toMenu(): void {
     this.loadingToken++;
+    clearTimeout(this.playPreloadTimer);
     this.audio.stop(0.1);
     this.screen = 'menu';
+    this.endlessOver = false;
     this.ui.showMenu(this.menuModel());
   }
 
@@ -250,8 +427,23 @@ export class Game {
   private onEdge(down: boolean, perfMs: number): void {
     if (this.screen === 'play') {
       const t = this.audio.songTimeAt(perfMs);
+      const st = this.run.state.t;
+      // count-in after a resume/respawn: the song is behind the sim. A press long before the
+      // frozen sim time cannot hit anything; drop it (and its release) instead of jumping at GO.
+      if (down && t < st - JUDGE_WINDOWS.ok / 1000 && this.audio.songTime() < st) {
+        this.droppedPress = true;
+        return;
+      }
+      if (!down && this.droppedPress) {
+        this.droppedPress = false;
+        return;
+      }
+      this.droppedPress = false;
       this.run.input(down, t);
-    } else if (this.screen === 'dead' && down && this.deathAt !== null && (performance.now() - this.deathAt) / 1000 >= DEATH_TAP_RETRY) {
+      // judge now, not on the next frame: step the sim just past the input so its
+      // judgement SFX/haptics fire from this event handler
+      if (t > st) this.stepTo(t + DT);
+    } else if (this.screen === 'dead' && down && !this.endlessOver && this.deathAt !== null && (performance.now() - this.deathAt) / 1000 >= DEATH_TAP_RETRY) {
       this.retry();
       // the retry press counts as held: the player may be holding already
     } else if (this.screen === 'paused' && down) {
@@ -261,6 +453,29 @@ export class Game {
 
   // ------------------------------------------------------------------ frame
 
+  /** Bot inputs, endless growth, sim step to song time t, events. */
+  private stepTo(t: number): void {
+    if (this.stream) this.growEndless();
+    if (this.bot) this.bot.update(this.run, t);
+    this.run.advanceTo(t);
+    const ev = this.run.drainEvents();
+    if (!ev.length) return;
+    for (const e of ev) this.renderEvents.push(e);
+    if (this.renderEvents.length > 600) this.renderEvents.splice(0, this.renderEvents.length - 600);
+    this.onSimEvents(ev);
+  }
+
+  /** Endless: append chunks ahead of the player and move the live run onto the longer level. */
+  private growEndless(): void {
+    const s = this.stream!;
+    if (!s.ensure(this.run.state.beat)) return;
+    this.level = s.level;
+    // practice checkpoints and the replay log do not survive a migration (endless is normal mode only)
+    this.run = migrateRun(this.run, this.level, { practice: false });
+    if (this.bot?.levelChanged) this.bot.levelChanged(this.level, this.run);
+    else this.bot?.reset(this.run);
+  }
+
   private frame = (now: number) => {
     requestAnimationFrame(this.frame);
     const dt = Math.min(0.1, Math.max(0, (now - this.lastFrame) / 1000));
@@ -269,14 +484,10 @@ export class Game {
     this.input.pollGamepads();
     let songTime = this.audio.songTime();
     if (this.screen === 'play') {
-      if (this.bot) this.bot.update(this.run, songTime);
-      this.run.advanceTo(songTime);
-      const ev = this.run.drainEvents();
-      this.frameEvents = ev;
-      if (ev.length) this.onSimEvents(ev);
+      this.stepTo(songTime);
+      if (this.screen === 'play') this.syncLayers();
     } else {
-      this.frameEvents = [];
-      if (this.screen === 'dead' && this.deathAt !== null && (now - this.deathAt) / 1000 >= DEATH_AUTO_RETRY) this.retry();
+      if (this.screen === 'dead' && !this.endlessOver && this.deathAt !== null && (now - this.deathAt) / 1000 >= DEATH_AUTO_RETRY) this.retry();
       songTime = this.run.state.t;
       if (this.screen === 'complete') songTime = this.audio.songTime();
     }
@@ -293,8 +504,10 @@ export class Game {
       cosmetics: equippedCosmetics(LEVELS.map((e) => e.id)),
       reducedMotion: this.settings.reducedMotion,
     });
+    const events = this.renderEvents;
+    this.renderEvents = [];
     if (this.screen !== 'menu' && this.screen !== 'loading') {
-      this.renderer.render(view, alpha, this.frameEvents);
+      this.renderer.render(view, alpha, events);
       this.ui.updateHud(view, this);
     } else {
       this.renderer.render(view, alpha, []);
@@ -323,42 +536,57 @@ export class Game {
     }
   }
 
-  private sfx(name: SfxName, pitch = 0, gain = 1): void {
-    this.audio.playSfx(name, { pitch, gain: gain * this.settings.sfxVolume });
+  // ------------------------------------------------------------------ feedback
+
+  /** Play an SFX at the user's SFX volume (mute and volume 0 skip it). */
+  playSfx(c: SfxCall): void {
+    const v = this.settings.sfxVolume;
+    if (this.settings.muted || v <= 0) return;
+    this.audio.playSfx(c.name, { pitch: c.pitch ?? 0, gain: c.gain * v });
   }
 
-  private haptic(ms: number): void {
+  /** Vibrate (behind the haptics setting; no-op where unsupported). */
+  haptic(name: HapticName): void {
     if (!this.settings.haptics) return;
-    try { navigator.vibrate?.(ms); } catch { /* unsupported */ }
+    try {
+      const nav = navigator as Navigator & { vibrate?: (p: number | number[]) => boolean };
+      if (typeof nav.vibrate === 'function') nav.vibrate(HAPTICS[name]);
+    } catch { /* unsupported or blocked */ }
+  }
+
+  /** Music layers follow the sim's hype/overdrive state (idempotent, called every frame). */
+  private syncLayers(ramp?: number): void {
+    const s = this.run.state;
+    const od = s.overdriveLeft > 0;
+    const tg = layerTargets(hypeLevel(s.hype), od);
+    if (tg.hype !== this.layerHype) {
+      this.audio.setLayer('hype', tg.hype, ramp ?? (od ? 0.2 : 0.6));
+      this.layerHype = tg.hype;
+    }
+    if (tg.overdrive !== this.layerOd) {
+      this.audio.setLayer('overdrive', tg.overdrive, ramp ?? 0.2);
+      this.layerOd = tg.overdrive;
+    }
   }
 
   private onSimEvents(events: SimEvent[]): void {
     this.ui.onEvents?.(events);
+    const fx = { practice: this.mode === 'practice' };
     for (const e of events) {
       if (e.type !== 'beat' && e.type !== 'input') {
         this.eventLog.push(e);
         if (this.eventLog.length > 300) this.eventLog.splice(0, 100);
       }
+      if (!this.quietFx) {
+        for (const c of sfxFor(e, fx)) this.playSfx(c);
+        const h = hapticFor(e);
+        if (h) this.haptic(h);
+      }
       switch (e.type) {
         case 'judge':
-          if (e.grade === 'perfect') { this.sfx('perfect', 0, 0.55); this.haptic(8); }
-          else if (e.grade === 'great') this.sfx('great', 0, 0.45);
-          else if (e.grade === 'ok' && !e.auto) this.sfx('ok', 0, 0.35);
-          else if (e.grade === 'miss') this.sfx('miss', 0, 0.5);
-          else if (e.grade === 'off') this.sfx('off', 0, 0.3);
-          this.ui.onJudge(e.grade, e.offsetMs);
-          break;
-        case 'combo': this.sfx('combo', 0, 0.5); this.haptic(15); break;
-        case 'collect': this.sfx('collect'); this.haptic(12); break;
-        case 'pad': this.sfx('pad', 0, 0.5); break;
-        case 'ring': this.sfx('ring', 0, 0.5); break;
-        case 'portal': if (e.effect.type !== 'speed') this.sfx('portal', 0, 0.35); break;
-        case 'checkpoint': if (this.mode === 'practice') this.sfx('checkpoint', 0, 0.4); break;
-        case 'hype':
-          this.audio.setLayer('hype', e.level >= 2 ? Math.min(1, 0.35 + 0.2 * e.level) : 0, 0.6);
-          break;
-        case 'overdrive':
-          if (e.on) { this.sfx('overdrive', 0, 0.6); this.audio.setLayer('hype', 1, 0.2); this.haptic(30); }
+          this.lastJudge = { grade: e.grade, offsetMs: e.offsetMs, cueId: e.cueId, t: e.t, auto: e.auto };
+          // auto jumps from holding get no popup: exactly one popup per real input / missed cue
+          if (!e.auto) this.ui.onJudge(e.grade, e.offsetMs);
           break;
         case 'death':
           this.onDeath();
@@ -372,14 +600,35 @@ export class Game {
     }
   }
 
+  /** Results of the live run (endless: progress is not a fraction of anything, so 0). */
+  private runResults(): RunResults {
+    const r = this.run.results();
+    return this.kind === 'endless' ? { ...r, progress: 0 } : r;
+  }
+
   private onDeath(): void {
     this.screen = 'dead';
     this.deathAt = performance.now();
     this.audio.stop(0.12);
-    this.sfx('death', 0, 0.8);
-    this.haptic(25);
-    const r = this.run.results();
-    const flags = recordRun(this.progress, r, LEVELS.map((e) => e.id));
+    const r = this.runResults();
+    const ids = LEVELS.map((e) => e.id);
+    if (this.kind === 'endless') {
+      const before = { ...getProfile().endless };
+      const beats = Math.max(0, Math.floor(this.run.state.beat));
+      const flags = recordRun(this.progress, r, ids, { beats });
+      const after = getProfile().endless;
+      const s = this.run.state;
+      this.endlessOver = true;
+      this.lastEndless = {
+        seed: this.seed ?? 0, score: r.score, beats, distance: Math.max(0, Math.floor(s.x)), stage: this.endlessStage,
+        bestScore: after.bestScore, bestBeats: after.bestBeats, newBest: r.score > before.bestScore || beats > before.bestBeats,
+        counts: { ...r.counts }, maxCombo: r.maxCombo, flags,
+      };
+      if (this.ui.showEndlessOver) this.ui.showEndlessOver(this.lastEndless);
+      else this.ui.showDeath({ progress: 0, attempt: this.attempts, best: 0, newBest: false, practice: false, flags });
+      return;
+    }
+    const flags = recordRun(this.progress, r, ids);
     this.ui.showDeath({ progress: r.progress, attempt: this.attempts, best: levelProgress(this.progress, this.level.id).bestProgress, newBest: flags.newBestProgress, practice: this.mode === 'practice', flags });
   }
 
@@ -387,10 +636,11 @@ export class Game {
     this.screen = 'complete';
     this.completeAt = performance.now();
     this.lastResults = r;
-    this.sfx('complete', 0, 0.7);
-    this.haptic(40);
     const flags = recordRun(this.progress, r, LEVELS.map((e) => e.id));
     this.ui.showResults(r, levelProgress(this.progress, this.level.id), flags);
+    // the results screen offers NEXT: get its song ready
+    const next = this.nextLevelId();
+    if (next) this.preload(next, 0);
   }
 
   /** Apply the last run's mean timing offset to the calibration setting. */
@@ -401,19 +651,104 @@ export class Game {
     return next;
   }
 
+  // ------------------------------------------------------------------ background preparation
+
+  /** The campaign level after the current one, if any. */
+  nextLevelId(): string | null {
+    const i = LEVELS.findIndex((l) => l.id === this.level.id);
+    return i >= 0 && i + 1 < LEVELS.length ? LEVELS[i + 1].id : null;
+  }
+
+  private isReady(chart: SongChart): boolean {
+    return this.ready.has(chart.id) && this.audio.isPrepared(chart.id);
+  }
+
+  private prepareChart(chart: SongChart): Promise<void> {
+    const pending = this.preparing.get(chart.id);
+    if (pending && this.audio.isPrepared(chart.id)) return pending;
+    const p = this.audio.prepare(chart).then(
+      () => { if (this.audio.ctx) this.ready.add(chart.id); },
+      () => { /* no audio: the silent clock stands in */ },
+    ).finally(() => this.preparing.delete(chart.id));
+    this.preparing.set(chart.id, p);
+    return p;
+  }
+
+  /**
+   * Render the song for a level (or 'daily' / 'endless') in the background so
+   * starting it is instant. One render at a time; the latest wish wins. Needs
+   * an unlocked AudioContext (the first gesture); until then it is remembered.
+   */
+  preload(target: string, delayMs = 350): void {
+    clearTimeout(this.preloadTimer);
+    const go = () => {
+      const id = target === 'daily' ? dailyId() : target === 'endless' ? 'endless-0' : target;
+      const chart = chartForId(id);
+      if (!chart) {
+        // a daily the menu has not generated yet: generate when idle, then prepare its song
+        if (levelKind(id) === 'daily') this.preloadTimer = window.setTimeout(() => { generatedEntry(id); this.preload(id, 0); }, 600);
+        return;
+      }
+      this.preloadChart(chart);
+    };
+    if (delayMs <= 0) go();
+    else this.preloadTimer = window.setTimeout(go, delayMs);
+  }
+
+  private preloadChart(chart: SongChart): void {
+    if (this.isReady(chart) || this.preparing.has(chart.id)) return;
+    const ctx = this.audio.ctx;
+    if (!ctx || ctx.state !== 'running' || this.preloadBusy) {
+      this.preloadWanted = chart;
+      return;
+    }
+    this.preloadBusy = true;
+    this.preloadWanted = null;
+    void this.prepareChart(chart).finally(() => {
+      this.preloadBusy = false;
+      const w = this.preloadWanted;
+      if (w && w.id !== chart.id) this.preloadChart(w);
+    });
+  }
+
+  /** While playing level N, prepare level N+1 once the run has settled (not on weak devices). */
+  private schedulePlayPreload(): void {
+    clearTimeout(this.playPreloadTimer);
+    const next = this.kind === 'campaign' ? this.nextLevelId() : null;
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    if (!next || (nav.deviceMemory ?? 4) <= 2) return;
+    this.playPreloadTimer = window.setTimeout(() => {
+      if (this.screen === 'play' || this.screen === 'dead' || this.screen === 'paused') this.preload(next, 0);
+    }, 6000);
+  }
+
+  /** Charts prepared and ready to play instantly (tests, debug). */
+  readyCharts(): string[] {
+    return [...this.ready].filter((id) => this.audio.isPrepared(id));
+  }
+
   // ------------------------------------------------------------------ harness helpers
 
   /**
    * Debug/test: jump the live run forward to song time t. The sim fast-forwards
-   * (with the active bot feeding inputs) and the music restarts at t.
+   * (with the active bot feeding inputs; endless keeps growing) and the music
+   * restarts at t. SFX and haptics stay quiet while skipping.
    */
   debugSeek(t: number): void {
     if (this.screen !== 'play' || t <= this.run.state.t) return;
-    if (this.bot) this.bot.update(this.run, t);
-    this.run.advanceTo(t);
-    const ev = this.run.drainEvents();
-    this.onSimEvents(ev);
-    if (this.screen === 'play') void this.audio.play(this.level.song, this.run.state.t);
+    this.quietFx = true;
+    try {
+      // 8 s slices so endless can grow in between; stop when a slice makes no progress
+      for (let guard = 0; guard < 10000 && this.screen === 'play' && this.run.state.status === 'running'; guard++) {
+        const before = this.run.state.step;
+        this.stepTo(Math.min(t, this.run.state.t + 8));
+        if (this.run.state.step === before) break;
+      }
+    } finally {
+      this.quietFx = false;
+    }
+    this.syncLayers(0.01);
+    if (this.screen === 'play') void this.audio.play(this.chart, this.run.state.t);
   }
 
   recentEvents(): SimEvent[] {

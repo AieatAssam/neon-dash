@@ -8,15 +8,18 @@ import { addPlayTime, levelProgress } from '../app/progress';
 import type { Grade, SimEvent } from '../sim/events';
 import type { Level } from '../sim/level';
 import { xAtBeat } from '../sim/timeline';
+import { CHUNK_BEATS } from '../gen/index';
 import type { ViewState } from '../render/types';
 import { $, fmt, pop, reducedMotion } from './util';
 
 /**
- * The renderers now draw world-anchored judgement text themselves, so the DOM
- * popups are off by default to avoid showing every grade twice. Flip this (or
- * set `hud.domJudgements = true`) if a renderer stops drawing them.
+ * DOM judgement popups are shown unless the active renderer says it draws
+ * them itself (`Renderer.drawsJudgements === true`, read through
+ * `game.rendererDrawsJudgements` on every attempt), so exactly one popup
+ * shows per input with either renderer. This is only the value before the
+ * first attempt.
  */
-export const DOM_JUDGEMENTS_DEFAULT = false;
+export const DOM_JUDGEMENTS_DEFAULT = true;
 
 const GRADE_TEXT: Record<Grade, string> = { perfect: 'PERFECT', great: 'GREAT', ok: 'OK', miss: 'MISS', off: 'OFF BEAT' };
 
@@ -35,6 +38,11 @@ export class Hud {
   private lastBeatInt = -1;
   private practice = false;
   private cpCount = 0;
+  private endless = false;
+  private stage = 0;
+  private tag: HTMLElement | null = null;
+  private tagText = '';
+  private lastM = -1;
   private el = {
     hud: $('hud'), score: $('score'), combo: $('combo'), comboNum: $('comboNum'), mult: $('mult'), hypeFill: $('hypeFill'), hype: $('hype'),
     hypeLabel: $('hypeLabel'), progFill: $('progressFill'), progText: $('progressText'), progHead: $('progHead'), progBest: $('progBest'),
@@ -63,15 +71,20 @@ export class Hud {
   }
 
   /** Called on every (re)start of an attempt. */
-  begin(o: { practice: boolean; attempt: number }): void {
+  begin(o: { practice: boolean; attempt: number; tag?: string; endless?: boolean }): void {
     const g = this.game;
     this.practice = o.practice;
+    this.domJudgements = !g.rendererDrawsJudgements;
+    this.endless = !!o.endless;
+    this.stage = 0;
+    this.lastM = -1;
+    this.setTag(o.tag ?? '');
     this.el.badge.hidden = !o.practice;
     if (!o.practice) this.cpCount = 0;
     this.el.attempt.textContent = `ATTEMPT ${o.attempt}`;
     pop(this.el.attempt, [{ transform: 'scale(1.35)', opacity: 0.4 }, { transform: 'scale(1)', opacity: 1 }], 200);
-    if (this.last.levelId !== g.level.id) this.layoutLevel(g.level);
-    this.best = o.practice ? 0 : levelProgress(g.progress, g.level.id).bestProgress;
+    if (this.last.levelId !== g.level.id || this.endless) this.layoutLevel(g.level);
+    this.best = o.practice || this.endless ? 0 : levelProgress(g.progress, g.level.id).bestProgress;
     this.passedBest = false;
     this.el.progBest.hidden = this.best <= 0.005 || this.best >= 0.995 || o.practice;
     this.el.progBest.style.transform = `translateX(${(this.best * 100).toFixed(2)}cqw)`;
@@ -83,8 +96,24 @@ export class Hud {
     for (const p of this.popups) p.el.style.opacity = '0';
   }
 
+  /** Generated-mode badge (daily modifier, REMIX, endless STAGE n); created on first use. */
+  private setTag(text: string): void {
+    if (text === this.tagText) return;
+    this.tagText = text;
+    if (!this.tag) {
+      if (!text) return;
+      this.tag = document.createElement('div');
+      this.tag.className = 'badge gen-tag';
+      this.tag.id = 'genTag';
+      this.el.attempt.parentElement!.appendChild(this.tag);
+    }
+    this.tag.hidden = !text;
+    this.tag.textContent = text;
+  }
+
   private layoutLevel(L: Level): void {
     this.last.levelId = L.id;
+    if (this.endless) { this.el.marks.innerHTML = ''; return; }
     const bpb = L.song.beatsPerBar;
     const marks: string[] = [];
     L.song.sections.forEach((s, i) => {
@@ -175,8 +204,27 @@ export class Hud {
       L.hype = hype;
       L.od = v.overdrive;
     }
+    if (this.endless) {
+      // endless: the bar fills over the current stage, the text is the distance, the badge the stage
+      const stage = game.endlessStage;
+      if (stage !== this.stage) {
+        if (this.stage > 0 && this.tag) pop(this.tag, [{ transform: 'scale(1.5)', filter: 'brightness(2)' }, { transform: 'scale(1)', filter: 'none' }], 420);
+        this.stage = stage;
+        this.setTag(game.hudTag());
+      }
+      const sb = (stage - 1) * CHUNK_BEATS;
+      const f = Math.max(0, Math.min(1, (v.beat - sb) / CHUNK_BEATS));
+      const prog = Math.floor(f * 1000);
+      if (prog !== L.prog) {
+        E.progFill.style.transform = `scaleX(${f.toFixed(4)})`;
+        E.progHead.style.transform = `translateX(${(f * 100).toFixed(2)}cqw)`;
+        L.prog = prog;
+      }
+      const m = Math.max(0, Math.floor(v.player.x));
+      if (m !== this.lastM) { E.progText.textContent = `${m}m`; this.lastM = m; }
+    }
     const prog = Math.floor(v.progress * 1000);
-    if (prog !== L.prog) {
+    if (!this.endless && prog !== L.prog) {
       E.progFill.style.transform = `scaleX(${v.progress.toFixed(4)})`;
       E.progHead.style.transform = `translateX(${(v.progress * 100).toFixed(2)}cqw)`;
       const p100 = Math.floor(v.progress * 100);

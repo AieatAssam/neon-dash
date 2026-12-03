@@ -353,7 +353,20 @@ per-section RMS, crest, centroid, bass share, correlation and beat alignment.
 
 `SfxName` adds `jump`, `land`, `combo2`, `combo3`, `combo4` (multiplier x2, x3
 and x4 stingers), `dash`, `mode`, `speed`, `overdriveOff`, `respawn`, `rank`
-and `uiBack` to the original set. The game still has to fire the new ones:
+and `uiBack` to the original set. All are wired: `src/app/feedback.ts`
+(`sfxFor(event)`, `hapticFor(event)`, `layerTargets(hypeLevel, overdrive)`) is
+the pure table the Game applies to every sim event (`tests/app-integration.test.ts`
+checks every SFX name is reachable). Everything goes through `Game.playSfx`,
+which scales by `sfxVolume` and skips when muted. Ring kind `dash` plays
+`dash`; mode/gravity portals `mode`, speed portals `speed`, size portals
+`portal`; checkpoints are quieter outside practice; auto (held) jumps get no
+judge SFX. Input judgements are not delayed by a frame: the input handler
+steps the sim just past the input's song time, so the judge SFX starts from
+the event handler (an AudioBufferSource started immediately). Haptics
+(`navigator.vibrate`, behind `settings.haptics`): PERFECT 6 ms, shard, combo
+milestone, overdrive, death `[45,25,70]`, rank stamp `[18,40,18,40,90]`.
+Music layers follow the sim state every frame (`hype` from hype level 2,
+full and `overdrive` = 1 in overdrive). Original table:
 
 | SFX | Fire on |
 | --- | --- |
@@ -423,6 +436,20 @@ interface Renderer {
 - `settings`: `reducedFlash`, `shake`, `showCueMarkers`.
 - Optional: `cosmetics?: { skin, trail, hue }` (skins `core prism glitch halo fang ghost nova vector`, trails `ribbon sparks pixels comet rainbow laser`; unknown ids fall back to `core`/`ribbon`; `hue` in degrees, negative = per-mode colours) and `reducedMotion?` (no zoom punch, blur or speed lines).
 
+Optional renderer capability: `drawsJudgements?: true` (read by the app as
+`game.rendererDrawsJudgements`). Neither renderer draws judgement text today,
+so the DOM HUD shows exactly one popup per judged input (none for auto
+jumps); a renderer that starts drawing them sets the flag and the DOM ones
+turn off. `stats?()` feeds the `?debug=1` overlay.
+
+Tiering (`Game.setQuality`): the Settings choice always wins; `auto` uses
+`detectQuality()` from `src/render/gl` (main.ts imports it, which also
+registers the WebGL2 renderer). low = Canvas 2D, med/high/ultra = WebGL2
+(Canvas 2D when WebGL2 is missing; GL switches itself to Canvas 2D on context
+loss). A Settings change across the low/GL line re-creates the renderer on a
+fresh canvas element. The in-game frame-time governor only lowers the live
+renderer to `low` (GL keeps its own cheap mode, no mid-run swap).
+
 Register a new renderer with `registerRenderer({ kind, minQuality, create })`.
 `createRenderer(canvas, quality, prefer?)` uses the newest registered renderer
 whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Renderers must respect
@@ -473,9 +500,38 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
   `RecordFlags` too), `showResults`, `updateHud` (once per frame; diff before
   touching the DOM), `onJudge` and optional `onEvents` (every sim event
   batch: stats counters, checkpoint flashes). See "UI and meta" below.
-- Bots implement `RuntimeBot { name; update(run, songTime); reset(run) }`
-  (`game.ts`). `update` runs every frame before the sim advances and may only
-  call `run.input()`. `cueBot(level)` is the reference implementation.
+- Bots implement `RuntimeBot { name; update(run, songTime); reset(run);
+  levelChanged?(level, run) }` (`game.ts`). `update` runs every frame before
+  the sim advances and may only call `run.input()`. `cueBot(level)` is the
+  reference implementation. `levelChanged` is called after an endless
+  migration (queued inputs carry over, so a bot must not queue them again);
+  without it the game calls `reset`.
+- Level ids (`src/app/levels.ts`, `resolveLevel(id)`): campaign ids,
+  `daily-YYYY-MM-DD` (local date), `endless-<seed>`, `remix-<levelId>-<seed>`.
+  `Game.start(id, mode)` takes any of them; `game.kind`, `game.stream`,
+  `game.seed`, `game.modifierLabel`, and `game.chart` (= `audioChartFor(level)`,
+  used for every engine call) describe what is loaded. Endless is always
+  normal mode; death there shows the game-over screen (`GameUI.showEndlessOver`,
+  no auto-retry; R or RETRY SEED replays the same seed, NEW RUN draws a new one).
+- Background preparation: `Game.preload(id | 'daily' | 'endless')` renders a
+  song in the worker (one at a time, latest wish wins, only after the first
+  gesture unlocked audio). The menu calls it for the selected card, a run
+  calls it for the next campaign level after 6 s (not on <= 2 GB devices),
+  and the results screen for NEXT. `start()` shows the loading screen only if
+  preparation takes longer than 140 ms (or a level must be generated). The
+  engine's 3-chart LRU still bounds memory.
+- Inputs during a resume/respawn count-in (song behind the sim) that are more
+  than the OK window before the frozen sim time are dropped with their
+  release, instead of jumping at GO.
+- `?debug=1` shows the debug overlay (`src/app/debug.ts`): last judgement
+  offset, raw audio clock vs smoothed clock, song vs sim, output latency and
+  calibration, fps, quality, renderer kind and stats, level kind/stage.
+- PWA: `vite.config.js` (`neon-sw` plugin, build only) emits `sw.js` from the
+  hand-written `src/app/sw-template.js` with the list of built files and a
+  content-hash version. Cache-first for `assets/*`, network-first for the
+  page, versioned cache (old versions deleted on activate). `main.ts`
+  registers it in production builds only. Base `./` keeps it working under a
+  GitHub Pages subpath.
 - Persistence uses `storage.ts` (localStorage, guarded), `settings.ts`
   (`Settings` v2: volume (music), sfxVolume, muted, audioOffsetMs,
   reducedFlash, reducedMotion, shake, quality, haptics, showCueMarkers;
@@ -491,7 +547,9 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
 | `setBot('cue'\|null\|bot)` | Sets or clears the bot. |
 | `retry()` / `pause()` / `resume()` / `menu()` | Controls the run. |
 | `events()` | Returns the event log for the current attempt. |
-| `seek(t)` | Fast-forwards the run, with the bot feeding inputs. |
+| `seek(t)` | Fast-forwards the run, with the bot feeding inputs (endless keeps growing; SFX stay quiet). |
+| `dailyId()` / `endless(seed?)` | Today's daily id (start it with `start(id)`) / start ENDLESS. |
+| `cueEdges()` | The cue bot's input edges for the current level. |
 
 ### UI and meta (`src/ui/**`, `progress.ts`, `cosmetics.ts`)
 
@@ -509,8 +567,18 @@ back. Gamepad: d-pad/stick navigate, A activates, B backs out.
 
 - HUD rules: text is written only on change, per-frame writes are
   transform/opacity only, one-shot pops use WAAPI (no reflow). Judgement
-  popups are drawn by the renderers; the DOM ones are off
-  (`DOM_JUDGEMENTS_DEFAULT` in `hud.ts`).
+  popups are DOM popups unless the renderer sets `drawsJudgements` (section
+  9). Generated modes show a badge (`#genTag`: daily modifier, REMIX, or
+  endless `STAGE n`, popping when the stage rises); in endless the progress
+  bar fills per stage and the text is the distance in metres (tiles).
+- Achievements toasted mid-run are also listed on that attempt's results /
+  endless game-over screen. In short landscape the toasts sit top-right so
+  they never cover the centred death flash.
+- Cleared campaign cards show a REMIX chip (selected card only) that starts
+  `remix-<id>-<random seed>`. `recordRun` keeps at most 60 daily and 30 remix
+  level entries; endless runs never create a level entry (only
+  `profile.endless.bestScore/bestBeats`), and remixes do not count as campaign
+  clears for cosmetics.
 - Level metadata is read defensively (`levelinfo.ts`): `stars` or
   `difficulty`, `bpm`, `tagline`, `accent`, `themeId` on the `LEVELS` entry,
   else the built level.
@@ -536,8 +604,9 @@ back. Gamepad: d-pad/stick navigate, A activates, B backs out.
   laser (9 shards), rainbow (S+); hue picker at player level 3.
 - 23 achievements (`ACHIEVEMENTS`), toasted in-game without blocking play.
 - Generated modes: `src/ui/modes.ts` `registerModeLauncher('daily' |
-  'endless', { start(game, mode), subtitle? })` enables the cards; until
-  then they show "coming soon".
+  'endless', { start(game, mode), subtitle? })` enables the cards
+  (`src/app/modes.ts` registers both plus `registerRemixLauncher`). The menu
+  builds today's level when idle, then the daily card shows its modifier.
 - Calibration: 4 count-in + 8 scored clicks at 100 BPM scheduled on the
   engine's AudioContext; median (tap - heard click) becomes `audioOffsetMs`.
   The menu suggests it once when output + base latency exceeds 80 ms.
@@ -646,3 +715,6 @@ envelope fitting), `assemble.ts` (planner/assembler), `verify.ts`, `proof.ts`,
      new level/run to the renderer and bot. This takes about 30 ms at 50
      chunks, once per 29 s.
   4. Practice checkpoints do not survive a migration (normal mode only).
+
+  All four are implemented in `Game` (`growEndless()` runs before every sim
+  step, including the steps an input or `seek` triggers).

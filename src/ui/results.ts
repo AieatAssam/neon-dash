@@ -155,7 +155,7 @@ export class Results {
     if (st !== this.stage) this.enterStage(st);
     if (el >= T.xp) this.setXp(this.xpFrom + (this.xpTo - this.xpFrom) * easeOutCubic((el - T.xp) / 600));
     if (st > 0 && Math.floor(el / 80) !== Math.floor((el - 16) / 80) && el < 1000) {
-      this.game.audio.playSfx('ui', { gain: 0.12 * this.game.settings.sfxVolume, pitch: 12 * scoreU });
+      this.game.playSfx({ name: 'ui', gain: 0.12, pitch: 12 * scoreU });
     }
     if (el < T.done + 600) this.raf = requestAnimationFrame(this.tick);
     else this.revealing = false;
@@ -178,9 +178,10 @@ export class Results {
           { transform: 'translate(0,0)' }, { transform: 'translate(-5px,3px)' }, { transform: 'translate(4px,-3px)' }, { transform: 'translate(-2px,1px)' }, { transform: 'translate(0,0)' },
         ], 200, 'linear'), 160);
       }
-      this.game.audio.playSfx('combo', { gain: 0.6 * this.game.settings.sfxVolume });
+      this.game.playSfx({ name: 'rank', gain: 0.6 });
+      this.game.haptic('rank');
     }
-    if (prev < 6 && st >= 6 && $('resUnlocks').children.length) this.game.audio.playSfx('collect', { gain: 0.5 * this.game.settings.sfxVolume });
+    if (prev < 6 && st >= 6 && $('resUnlocks').children.length) this.game.playSfx({ name: 'collect', gain: 0.5 });
   }
 
   /** Skip the reveal to its end state. */
@@ -189,7 +190,7 @@ export class Results {
     this.revealing = false;
     cancelAnimationFrame(this.raf);
     $('resScore').textContent = fmt(this.r.score);
-    if (this.stage < 3) this.game.audio.playSfx('combo', { gain: 0.5 * this.game.settings.sfxVolume });
+    if (this.stage < 3) { this.game.playSfx({ name: 'rank', gain: 0.5 }); this.game.haptic('rank'); }
     this.stage = 7;
     $('results').dataset.stage = '7';
     this.setXp(this.xpTo);

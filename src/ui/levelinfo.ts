@@ -3,7 +3,8 @@
  * entry may carry `stars`/`difficulty`, `bpm`, `tagline`, `themeId`, `accent`;
  * anything missing falls back to the built level (built lazily, cached).
  */
-import { getLevel, LEVELS } from '../levels/index';
+import { LEVELS } from '../levels/index';
+import { levelKind, peekGenerated, resolveLevel } from '../app/levels';
 import type { Level } from '../sim/level';
 
 export interface LevelInfo {
@@ -22,8 +23,10 @@ export interface LevelInfo {
 const cache = new Map<string, LevelInfo>();
 
 function tryBuild(id: string): Level | null {
+  // generated ids (daily/remix) only if already built; endless levels grow, so never
+  if (levelKind(id) !== 'campaign') return peekGenerated(id)?.level ?? null;
   try {
-    return getLevel(id);
+    return resolveLevel(id).level;
   } catch {
     return null;
   }
@@ -37,7 +40,7 @@ export function levelInfo(id: string): LevelInfo {
   const hit = cache.get(id);
   if (hit) return hit;
   const index = LEVELS.findIndex((l) => l.id === id);
-  const e = (LEVELS[index] ?? { id, name: id }) as unknown as Record<string, unknown>;
+  const e = (LEVELS[index] ?? peekGenerated(id) ?? { id, name: levelKind(id) === 'endless' ? 'ENDLESS' : id }) as unknown as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
   let built: Level | null = null;
@@ -65,6 +68,6 @@ export function levelInfo(id: string): LevelInfo {
     const total = Math.max(1, L.song.lengthBars);
     info.sections = L.song.sections.map((s) => ({ kind: s.kind, energy: s.energy, from: s.startBar / total, to: Math.min(1, s.endBar / total) }));
   }
-  cache.set(id, info);
+  if (index >= 0 || L) cache.set(id, info);
   return info;
 }

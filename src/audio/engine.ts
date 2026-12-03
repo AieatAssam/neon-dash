@@ -265,6 +265,14 @@ export class AudioEngine {
     return this.anchorSong;
   }
 
+  /**
+   * Unsmoothed heard song time at a performance.now() timestamp, straight
+   * from the audio clock (debug overlay, timing tests).
+   */
+  rawSongTime(perfMs = performance.now()): number {
+    return this.rawSongTimeAt(perfMs);
+  }
+
   /** Map an input timestamp (performance.now clock, ms) to heard song time. */
   songTimeAt(perfMs: number): number {
     const now = performance.now();

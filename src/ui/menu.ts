@@ -7,7 +7,7 @@ import type { Game, PlayMode } from '../app/game';
 import { dailyToday, getProfile, isLevelUnlocked, levelProgress, UNLOCK_PROGRESS } from '../app/progress';
 import { levelForXp } from '../app/cosmetics';
 import { levelIds, levelInfo } from './levelinfo';
-import { modeLauncher, onModesChanged, type GenMode } from './modes';
+import { modeLauncher, onModesChanged, remixLauncher, type GenMode } from './modes';
 import { $, esc, fmt, pct, reducedMotion, setUiPref, uiPref } from './util';
 
 type Card = { kind: 'level'; id: string } | { kind: GenMode };
@@ -60,6 +60,13 @@ export class Menu {
       if (!btn) return;
       e.stopPropagation();
       if (Math.abs(this.dragDx) > 6) return;
+      const chip = (e.target as HTMLElement).closest<HTMLElement>('.remix-chip');
+      const rl = remixLauncher();
+      if (chip && rl && Number(btn.dataset.i) === this.index) {
+        game.audio.playSfx('ui', { gain: 0.5 * game.settings.sfxVolume });
+        void rl(game, chip.dataset.remix!, this.mode);
+        return;
+      }
       const i = Number(btn.dataset.i);
       if (i === this.index) onPlay();
       else this.go(i);
@@ -145,6 +152,7 @@ export class Menu {
         <span class="stat"><b>${p.attempts}</b><small>TRIES</small></span>
       </span>
       ${rank}
+      ${p.clears > 0 && remixLauncher() ? `<span class="remix-chip" data-remix="${esc(c.id)}" title="Play a generated remix of this level">REMIX</span>` : ''}
       ${unlocked ? '' : '<span class="lock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="5" y="11" width="14" height="10" rx="1"/></svg></span>'}
     </button>`;
   }
@@ -184,6 +192,9 @@ export class Menu {
     $('carNext').toggleAttribute('disabled', i === this.cards.length - 1);
     this.place(0);
     this.updateCta();
+    // render the selected card's song in the background so PLAY starts instantly
+    const c = this.cards[i];
+    if (c) this.game.preload(c.kind === 'level' ? c.id : c.kind);
   }
 
   setMode(m: PlayMode): void {

@@ -8,6 +8,9 @@ import { checkAchievements, getProfile, markCalibrationPrompted, noteEvents, per
 import type { Grade, RunResults, SimEvent } from '../sim/events';
 import type { ViewState } from '../render/types';
 import { Calibrator } from './calibrate';
+import { EndlessOver } from './endless';
+import { endlessId, randomSeed } from '../app/levels';
+import type { EndlessSummary } from '../app/game';
 import { Hud } from './hud';
 import { levelIds, levelInfo } from './levelinfo';
 import { Locker } from './locker';
@@ -18,7 +21,7 @@ import { renderStats } from './stats';
 import type { DeathInfo, GameUI, MenuModel, ResultFlags } from './types';
 import { $, focusables, pop, reducedMotion } from './util';
 
-const SCREENS = ['menu', 'loading', 'pause', 'results', 'settings', 'calib', 'locker', 'stats'] as const;
+const SCREENS = ['menu', 'loading', 'pause', 'results', 'settings', 'calib', 'locker', 'stats', 'endless'] as const;
 type ScreenId = (typeof SCREENS)[number];
 const PANELS: ScreenId[] = ['settings', 'calib', 'locker', 'stats'];
 
@@ -29,6 +32,9 @@ export class DomUI implements GameUI {
   private results = new Results();
   private locker = new Locker();
   private calib = new Calibrator();
+  private endless = new EndlessOver();
+  /** Achievements toasted during the current attempt (also listed on its results screen). */
+  private runAch: string[] = [];
   private current: ScreenId | null = 'menu';
   /** Where panels return to ('menu' or 'pause'). */
   private panelBase: 'menu' | 'pause' = 'menu';
@@ -44,9 +50,9 @@ export class DomUI implements GameUI {
     if (checkAchievements(levelIds()).length) persist();
     this.hud.bind(game);
     this.applyRoot();
-    const click = (id: string, fn: () => void) => $(id).addEventListener('click', (e) => {
+    const click = (id: string, fn: () => void, back = false) => $(id).addEventListener('click', (e) => {
       e.stopPropagation();
-      this.sfx('ui');
+      this.sfx(back ? 'uiBack' : 'ui');
       fn();
     });
     this.menu.bind(game, () => this.playSelected());
@@ -58,7 +64,12 @@ export class DomUI implements GameUI {
         const i = ids.indexOf(game.level.id);
         if (i >= 0 && i + 1 < ids.length) void game.start(ids[i + 1], game.mode);
       },
-      menu: () => { this.sfx('ui'); game.toMenu(); },
+      menu: () => { this.sfx('uiBack'); game.toMenu(); },
+    });
+    this.endless.bind({
+      fresh: () => { this.sfx('ui'); void game.start(endlessId(randomSeed()), 'normal'); },
+      retry: () => { this.sfx('ui'); game.retry(); },
+      menu: () => { this.sfx('uiBack'); game.toMenu(); },
     });
     this.locker.bind(game, (ids) => this.toastAchievements(ids));
     this.calib.bind(game);
@@ -67,14 +78,14 @@ export class DomUI implements GameUI {
     click('playerChip', () => this.openPanel('stats'));
     click('settingsBtn', () => this.openPanel('settings'));
     click('pauseSettingsBtn', () => { this.panelBase = 'pause'; this.openPanel('settings', 'pause'); });
-    for (const b of ['settingsBack', 'lockerBack', 'statsBack', 'calibBack']) click(b, () => this.back());
+    for (const b of ['settingsBack', 'lockerBack', 'statsBack', 'calibBack']) click(b, () => this.back(), true);
     click('calBtn', () => this.openPanel('calib'));
     click('calBannerGo', () => { markCalibrationPrompted(); $('calBanner').hidden = true; this.openPanel('calib'); });
     click('calBannerNo', () => { markCalibrationPrompted(); $('calBanner').hidden = true; });
     click('pauseBtn', () => game.pause());
     click('resumeBtn', () => game.resume());
     click('restartBtn', () => game.retry());
-    click('pauseMenuBtn', () => game.toMenu());
+    click('pauseMenuBtn', () => game.toMenu(), true);
     click('tabStats', () => this.tab(false));
     click('tabAch', () => this.tab(true));
     this.bindSettings();
@@ -85,8 +96,8 @@ export class DomUI implements GameUI {
 
   // ------------------------------------------------------------------ helpers
 
-  private sfx(name: 'ui' | 'off' | 'collect', pitch = 0): void {
-    this.game.audio.playSfx(name, { gain: 0.5 * this.game.settings.sfxVolume, pitch });
+  private sfx(name: 'ui' | 'uiBack' | 'off' | 'collect', pitch = 0): void {
+    this.game.playSfx({ name, gain: 0.5, pitch });
   }
 
   private applyRoot(): void {
@@ -183,9 +194,13 @@ export class DomUI implements GameUI {
     $('hud').hidden = false;
     clearTimeout(this.deathTimer);
     $('death').hidden = true;
+    if (o.attempt !== this.lastAttempt || this.game.screen !== 'play') this.runAch = [];
+    this.lastAttempt = o.attempt;
     this.hud.begin(o);
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
+
+  private lastAttempt = -1;
 
   showPause(): void {
     this.only('pause');
@@ -216,8 +231,23 @@ export class DomUI implements GameUI {
       if (this.game.screen !== 'complete') return;
       this.only('results');
       $('hud').hidden = true;
-      this.results.show(r, best, flags);
+      // achievements toasted mid-run were already granted, so recordRun() does not report them again
+      const ach = [...new Set([...this.runAch, ...(flags.newAchievements ?? [])])];
+      this.results.show(r, best, { ...flags, newAchievements: ach });
     }, reducedMotion() ? 300 : 650);
+  }
+
+  showEndlessOver(o: EndlessSummary): void {
+    const ach = this.runAch.slice();
+    // let the death shatter play for a moment, then the game-over card
+    window.setTimeout(() => {
+      if (!this.game.endlessOver) return;
+      this.only('endless');
+      $('hud').hidden = true;
+      $('death').hidden = true;
+      this.endless.show(o, ach);
+    }, reducedMotion() ? 150 : 550);
+    this.toastFlags([], o.flags.newCosmetics);
   }
 
   updateHud(v: ViewState, game: Game): void {
@@ -230,7 +260,11 @@ export class DomUI implements GameUI {
   }
 
   onEvents(events: readonly SimEvent[]): void {
-    if (noteEvents(events)) this.toastAchievements(checkAchievements(levelIds()));
+    if (noteEvents(events)) {
+      const ids = checkAchievements(levelIds());
+      this.runAch.push(...ids);
+      this.toastAchievements(ids);
+    }
     this.hud.onEvents(events);
   }
 
@@ -394,7 +428,7 @@ export class DomUI implements GameUI {
     if (hit(0) && this.current !== 'pause') (document.activeElement as HTMLElement | null)?.click?.();
     if (hit(1)) {
       if (this.current && PANELS.includes(this.current)) this.back();
-      else if (this.current === 'results') this.game.toMenu();
+      else if (this.current === 'results' || this.current === 'endless') this.game.toMenu();
     }
     this.padPrev = now;
   };
