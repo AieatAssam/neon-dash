@@ -8,30 +8,41 @@
  */
 import type { Rank } from '../sim/events';
 import type { SaveData } from './progress';
+import { LEVELS } from '../levels/index';
 
-export type SkinId = 'core' | 'prism' | 'glitch' | 'halo' | 'fang' | 'ghost' | 'nova' | 'vector';
-export type TrailId = 'ribbon' | 'sparks' | 'pixels' | 'comet' | 'rainbow' | 'laser';
+export type SkinId = 'core' | 'prism' | 'glitch' | 'halo' | 'fang' | 'ghost' | 'nova' | 'vector' | 'crown' | 'circuit' | 'eclipse';
+export type TrailId = 'ribbon' | 'sparks' | 'pixels' | 'comet' | 'rainbow' | 'laser' | 'chord' | 'static' | 'aurora';
+/** Death effect styles (ViewState.cosmetics.death; renderers fall back to 'shatter'). */
+export type DeathFxId = 'shatter' | 'pixel' | 'implode' | 'confetti';
+/** Jump/land SFX packs (applied only when the audio engine exposes packs). */
+export type SfxPackId = 'classic' | 'chip' | 'clap';
 
 export interface CosmeticsChoice {
   skin: string;
   trail: string;
   /** Player tint hue in degrees 0..359; -1 = stock (per-mode colours). */
   hue: number;
+  /** v3 (optional): death effect style and SFX pack. */
+  death?: string;
+  sfx?: string;
 }
 
-export const DEFAULT_COSMETICS: CosmeticsChoice = { skin: 'core', trail: 'ribbon', hue: -1 };
+export const DEFAULT_COSMETICS: CosmeticsChoice = { skin: 'core', trail: 'ribbon', hue: -1, death: 'shatter', sfx: 'classic' };
 
 type Test = (s: SaveData, levelIds: readonly string[]) => boolean;
 
 export interface CosmeticItem {
   id: string;
-  kind: 'skin' | 'trail' | 'hue';
+  kind: 'skin' | 'trail' | 'hue' | 'death' | 'sfx';
   name: string;
   /** Flavour line shown in the locker. */
   blurb: string;
   /** How to earn it (shown while locked). */
   how: (levelIds: readonly string[], levelName: (id: string) => string) => string;
   test: Test;
+  /** Bought with volts (also needs player level `minLevel`); `test` then checks ownership. */
+  price?: number;
+  minLevel?: number;
 }
 
 // ------------------------------------------------------------------ helpers
@@ -41,6 +52,7 @@ const isCampaign = (id: string) => !id.startsWith('daily') && !id.startsWith('en
 const campaign = (s: SaveData) => Object.entries(s.levels).filter(([id]) => isCampaign(id)).map(([, p]) => p);
 const popcount = (n: number) => ((n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1));
 
+
 export const metaStats = {
   cleared: (s: SaveData) => campaign(s).filter((p) => p.clears > 0).length,
   rankAtLeast: (s: SaveData, r: Rank) => campaign(s).some((p) => p.bestRank !== null && RANKS.indexOf(p.bestRank) >= RANKS.indexOf(r)),
@@ -48,7 +60,18 @@ export const metaStats = {
   totalShards: (s: SaveData) => campaign(s).reduce((a, p) => a + popcount(p.shards), 0),
   maxProgress: (s: SaveData) => campaign(s).reduce((a, p) => Math.max(a, p.clears ? 1 : p.bestProgress), 0),
   levelCleared: (s: SaveData, id: string | undefined) => !!id && (s.levels[id]?.clears ?? 0) > 0,
+  /** The boss level (registry `boss: true`, else id final-frequency) cleared. */
+  bossDefeated: (s: SaveData) => BOSS_IDS().some((id) => (s.levels[id]?.clears ?? 0) > 0),
+  missionsDone: (s: SaveData) => Object.values(s.profile.missions ?? {}).reduce((a, m) => a + popcount(m), 0),
+  sealed: (s: SaveData, bit: number) => campaign(s).some((p) => ((p.seals ?? 0) & bit) !== 0),
 };
+
+/** Boss level ids from the registry (`boss: true`), defaulting to the planned finale id. */
+function BOSS_IDS(): string[] {
+  const ids = (LEVELS as unknown as Array<{ id: string; boss?: unknown }>).filter((l) => l.boss === true).map((l) => l.id);
+  return ids.length ? ids : ['final-frequency'];
+}
+const owned = (id: string): Test => (s) => (s.profile.owned ?? []).includes(id);
 
 // ------------------------------------------------------------------ catalogue
 
@@ -73,11 +96,73 @@ export const COSMETICS: CosmeticItem[] = [
   { id: 'laser', kind: 'trail', name: 'LASER', blurb: 'A hard, thin beam.', how: () => 'Collect 9 shards in total', test: (s) => metaStats.totalShards(s) >= 9 },
   { id: 'rainbow', kind: 'trail', name: 'RAINBOW', blurb: 'Every colour at once.', how: () => 'Get an S+ rank on any level', test: (s) => metaStats.rankAtLeast(s, 'S+') },
 
+  // wave 2: content-tied rewards
+  { id: 'crown', kind: 'skin', name: 'CROWN', blurb: 'Taken from the Conductor. Pulses on every downbeat.', how: () => 'Defeat the boss of FINAL FREQUENCY', test: (s) => metaStats.bossDefeated(s) },
+  { id: 'chord', kind: 'trail', name: 'CHORD', blurb: 'Three stacked beams, one per chord tone.', how: () => 'Full combo (no MISS or OFF) on any level', test: (s) => s.profile.totals.fullCombos >= 1 },
+  // wave 2: bought with volts from missions and daily quests
+  { id: 'circuit', kind: 'skin', name: 'CIRCUIT', blurb: 'Traces light up as you land.', how: () => '150 volts · player level 3', price: 150, minLevel: 3, test: owned('circuit') },
+  { id: 'eclipse', kind: 'skin', name: 'ECLIPSE', blurb: 'A black core with a burning rim.', how: () => '300 volts · player level 6', price: 300, minLevel: 6, test: owned('eclipse') },
+  { id: 'static', kind: 'trail', name: 'STATIC', blurb: 'Crackling noise that settles on the beat.', how: () => '120 volts', price: 120, test: owned('static') },
+  { id: 'aurora', kind: 'trail', name: 'AURORA', blurb: 'A slow curtain of colour.', how: () => '250 volts · player level 5', price: 250, minLevel: 5, test: owned('aurora') },
+
+  { id: 'shatter', kind: 'death', name: 'SHATTER', blurb: 'The classic: glass everywhere.', how: () => 'Unlocked', test: () => true },
+  { id: 'implode', kind: 'death', name: 'IMPLODE', blurb: 'Collapses to a point, then a ring.', how: () => 'Clear 3 different levels', test: (s) => metaStats.cleared(s) >= 3 },
+  { id: 'pixel', kind: 'death', name: 'PIXEL', blurb: 'Breaks into square crumbs.', how: () => '100 volts', price: 100, test: owned('pixel') },
+  { id: 'confetti', kind: 'death', name: 'CONFETTI', blurb: 'If you have to go, go loud.', how: () => '200 volts · player level 4', price: 200, minLevel: 4, test: owned('confetti') },
+
+  { id: 'classic', kind: 'sfx', name: 'CLASSIC', blurb: 'The stock jump and land sounds.', how: () => 'Unlocked', test: () => true },
+  { id: 'chip', kind: 'sfx', name: 'CHIP', blurb: '8-bit blips tuned to the chord.', how: () => '80 volts', price: 80, test: owned('chip') },
+  { id: 'clap', kind: 'sfx', name: 'CLAP', blurb: 'Every jump is a hand clap.', how: () => 'All PERFECT on any level', test: (s) => metaStats.sealed(s, 2) },
+
   { id: 'hue', kind: 'hue', name: 'HUE SHIFT', blurb: 'Recolour your runner.', how: () => 'Reach player level 3', test: (s) => levelForXp(s.profile.xp).level >= 3 },
 ];
 
 export const SKINS = COSMETICS.filter((c) => c.kind === 'skin');
 export const TRAILS = COSMETICS.filter((c) => c.kind === 'trail');
+export const DEATH_FX = COSMETICS.filter((c) => c.kind === 'death');
+export const SFX_PACKS = COSMETICS.filter((c) => c.kind === 'sfx');
+
+/** Why a priced item cannot be bought yet ('' = buyable now). */
+export function buyBlocker(s: SaveData, item: CosmeticItem): string {
+  if (!item.price) return 'not for sale';
+  if ((s.profile.owned ?? []).includes(item.id)) return 'owned';
+  if (item.minLevel && levelForXp(s.profile.xp).level < item.minLevel) return `needs player level ${item.minLevel}`;
+  if ((s.profile.volts ?? 0) < item.price) return `${item.price - (s.profile.volts ?? 0)} more volts`;
+  return '';
+}
+
+// ------------------------------------------------------------------ titles
+
+export interface Title { id: string; name: string; how: string; rank: number; test: Test }
+
+/** Profile titles, shown on results and the share card. Higher rank = shown first when automatic. */
+export const TITLES: Title[] = [
+  { id: 'rookie', name: 'ROOKIE', how: 'Everyone starts here', rank: 0, test: () => true },
+  { id: 'regular', name: 'REGULAR', how: 'Play the Daily Remix 3 days in a row', rank: 2, test: (s) => s.profile.daily.bestStreak >= 3 },
+  { id: 'on-the-grid', name: 'ON THE GRID', how: 'Get an A rank', rank: 3, test: (s) => metaStats.rankAtLeast(s, 'A') },
+  { id: 'pacemaker', name: 'PACEMAKER', how: 'Beat your own ghost', rank: 4, test: (s) => (s.profile.ghostWins ?? 0) >= 1 },
+  { id: 'quest-runner', name: 'QUEST RUNNER', how: 'Finish all daily quests 3 days in a row', rank: 5, test: (s) => (s.profile.quests?.bestStreak ?? 0) >= 3 },
+  { id: 'shard-hunter', name: 'SHARD HUNTER', how: 'Collect 9 shards', rank: 6, test: (s) => metaStats.totalShards(s) >= 9 },
+  { id: 'in-the-pocket', name: 'IN THE POCKET', how: 'Get an S rank', rank: 7, test: (s) => metaStats.rankAtLeast(s, 'S') },
+  { id: 'mission-control', name: 'MISSION CONTROL', how: 'Complete 12 missions', rank: 8, test: (s) => metaStats.missionsDone(s) >= 12 },
+  { id: 'unbroken', name: 'UNBROKEN', how: 'Full combo a level', rank: 9, test: (s) => s.profile.totals.fullCombos >= 1 },
+  { id: 'high-voltage', name: 'HIGH VOLTAGE', how: 'Earn 1,000 volts', rank: 10, test: (s) => (s.profile.voltsEarned ?? 0) >= 1000 },
+  { id: 'metronome', name: 'METRONOME', how: 'Get an S+ rank', rank: 11, test: (s) => metaStats.rankAtLeast(s, 'S+') },
+  { id: 'night-owl', name: 'NIGHT OWL', how: 'Find and clear the secret level', rank: 12, test: (s) => (LEVELS as unknown as Array<{ id: string; secret?: unknown }>).some((l) => l.secret === true && (s.levels[l.id]?.clears ?? 0) > 0) },
+  { id: 'conductor-slayer', name: 'CONDUCTOR SLAYER', how: 'Defeat the boss of FINAL FREQUENCY', rank: 13, test: (s) => metaStats.bossDefeated(s) },
+  { id: 'perfect-pitch', name: 'PERFECT PITCH', how: 'All PERFECT on any level', rank: 14, test: (s) => metaStats.sealed(s, 2) },
+];
+
+export function earnedTitles(s: SaveData, levelIds: readonly string[]): Title[] {
+  return TITLES.filter((t) => { try { return t.test(s, levelIds); } catch { return false; } });
+}
+
+/** The title shown for the player: the equipped one if still earned, else the best earned. */
+export function currentTitle(s: SaveData, levelIds: readonly string[]): Title {
+  const earned = earnedTitles(s, levelIds);
+  const eq = s.profile.title ? earned.find((t) => t.id === s.profile.title) : undefined;
+  return eq ?? earned.reduce((a, t) => (t.rank > a.rank ? t : a), TITLES[0]);
+}
 
 export function isCosmeticUnlocked(s: SaveData, levelIds: readonly string[], id: string): boolean {
   const c = COSMETICS.find((x) => x.id === id);

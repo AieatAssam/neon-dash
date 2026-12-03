@@ -97,9 +97,11 @@ export interface ViewState {
    * skin: 'core'|'prism'|'glitch'|'halo'|'fang'|'ghost'|'nova'|'vector';
    * trail: 'ribbon'|'sparks'|'pixels'|'comet'|'rainbow'|'laser';
    * hue: player tint in degrees 0..360 (negative = use the per-mode colours).
-   * Unknown ids fall back to 'core' / 'ribbon'.
+   * Wave 2 adds skins 'crown'|'circuit'|'eclipse' and trails 'chord'|'static'|'aurora'.
+   * death (optional): death effect 'shatter'|'pixel'|'implode'|'confetti'.
+   * Unknown ids fall back to 'core' / 'ribbon' / 'shatter'.
    */
-  cosmetics?: { skin: string; trail: string; hue: number };
+  cosmetics?: { skin: string; trail: string; hue: number; death?: string };
   /** Optional: true when the OS/user asks for reduced motion (renderers cut decorative motion). */
   reducedMotion?: boolean;
   /**

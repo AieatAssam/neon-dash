@@ -1,17 +1,22 @@
 /**
  * Persistent progress and meta progression (versioned save, guarded storage).
  *
- * Save schema v2 (storage key `neon-dash:save`):
- *   { v: 2, levels: Record<levelId, LevelProgress>, profile: Profile }
- * v1 stored only `neon-dash:progress` = Record<levelId, LevelProgress>; it is
- * migrated on first load. Everything works with storage disabled (in-memory).
+ * Save schema v3 (storage key `neon-dash:save`):
+ *   { v: 3, levels: Record<levelId, LevelProgress>, profile: Profile }
+ * v3 adds (all with defaults, so v2 saves load unchanged): LevelProgress.seals,
+ * profile.volts / voltsEarned / owned / missions / quests / title /
+ * titlesSeen / ghostWins. v1 stored only `neon-dash:progress` =
+ * Record<levelId, LevelProgress>; it is migrated on first load. Everything
+ * works with storage disabled (in-memory).
  *
  * `recordRun()` is the single entry point the game calls after every attempt;
  * it updates level bests, profile totals, XP, the daily streak, death heatmap,
  * achievements and cosmetic unlocks, and returns flags for the UI.
  */
 import type { Rank, RunResults, SimEvent } from '../sim/events';
+import { LEVELS } from '../levels/index';
 import { loadJSON, saveJSON } from './storage';
+import { emptyQuests, QUESTS, type QuestState } from './quests';
 import { ACHIEVEMENTS, levelForXp, unlockedCosmetics, DEFAULT_COSMETICS, isCosmeticUnlocked, type CosmeticsChoice } from './cosmetics';
 
 export interface LevelProgress {
@@ -25,6 +30,8 @@ export interface LevelProgress {
   /** Bitmask of shards ever collected (normal or practice). */
   shards: number;
   bestCombo: number;
+  /** v3: bit 0 = full combo (no MISS/OFF), bit 1 = all PERFECT, on a normal clear. */
+  seals: number;
 }
 
 export interface Totals {
@@ -68,10 +75,25 @@ export interface Profile {
   /** Tap calibration done at least once / first-run prompt already shown. */
   calibrated: boolean;
   calibrationPrompted: boolean;
+  // ---- v3
+  /** Soft currency from missions and quests (balance) and the lifetime total. */
+  volts: number;
+  voltsEarned: number;
+  /** Cosmetic ids bought with volts. */
+  owned: string[];
+  /** Per level: bitmask of completed missions (bit i = mission i). */
+  missions: Record<string, number>;
+  quests: QuestState;
+  /** Equipped title id (null = automatic: the best one earned). */
+  title: string | null;
+  /** Titles already announced (new ones are shown once). */
+  titlesSeen: string[];
+  /** Runs that beat the raced ghost's score. */
+  ghostWins: number;
 }
 
 export interface SaveData {
-  v: 2;
+  v: 3;
   levels: Record<string, LevelProgress>;
   profile: Profile;
 }
@@ -91,12 +113,12 @@ export interface RecordFlags {
   newCosmetics: string[];
 }
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const DEATH_BUCKETS = 24;
 export const RANK_ORDER: Rank[] = ['C', 'B', 'A', 'S', 'S+'];
 
 export function emptyProgress(): LevelProgress {
-  return { attempts: 0, clears: 0, bestScore: 0, bestAccuracy: 0, bestRank: null, bestProgress: 0, shards: 0, bestCombo: 0 };
+  return { attempts: 0, clears: 0, bestScore: 0, bestAccuracy: 0, bestRank: null, bestProgress: 0, shards: 0, bestCombo: 0, seals: 0 };
 }
 
 export function emptyTotals(): Totals {
@@ -108,6 +130,7 @@ export function emptyProfile(): Profile {
     xp: 0, totals: emptyTotals(), bestCombo: 0, achievements: {}, cosmetics: { ...DEFAULT_COSMETICS },
     daily: { streak: 0, bestStreak: 0, lastDay: null, days: {} }, endless: { bestScore: 0, bestBeats: 0 },
     deaths: {}, calibrated: false, calibrationPrompted: false,
+    volts: 0, voltsEarned: 0, owned: [], missions: {}, quests: emptyQuests(), title: null, titlesSeen: [], ghostWins: 0,
   };
 }
 
@@ -125,6 +148,7 @@ function cleanLevel(raw: unknown): LevelProgress {
   p.bestProgress = Math.max(0, Math.min(1, num(raw.bestProgress)));
   p.shards = num(raw.shards) & 7;
   p.bestCombo = num(raw.bestCombo);
+  p.seals = num(raw.seals) & 3;
   return p;
 }
 
@@ -159,6 +183,34 @@ function cleanProfile(raw: unknown): Profile {
   }
   p.calibrated = raw.calibrated === true;
   p.calibrationPrompted = raw.calibrationPrompted === true;
+  // v3 fields (absent in v2 saves: defaults)
+  p.volts = Math.max(0, num(raw.volts));
+  p.voltsEarned = Math.max(p.volts, num(raw.voltsEarned));
+  if (Array.isArray(raw.owned)) p.owned = raw.owned.filter((x): x is string => typeof x === 'string');
+  if (isObj(raw.missions)) for (const [k, v] of Object.entries(raw.missions)) p.missions[k] = num(v) & 7;
+  if (isObj(raw.quests)) {
+    const q = raw.quests;
+    const d = emptyQuests();
+    d.day = typeof q.day === 'string' ? q.day : null;
+    d.ids = Array.isArray(q.ids) ? q.ids.filter((x): x is QuestState['ids'][number] => typeof x === 'string' && QUESTS.some((qq) => qq.id === x)).slice(0, 3) : [];
+    d.progress = Array.isArray(q.progress) ? q.progress.slice(0, 3).map((x) => num(x)) : [];
+    d.paid = num(q.paid) & 7;
+    d.setPaid = q.setPaid === true;
+    d.streak = num(q.streak);
+    d.bestStreak = num(q.bestStreak);
+    d.lastFull = typeof q.lastFull === 'string' ? q.lastFull : null;
+    d.practiced = Array.isArray(q.practiced) ? q.practiced.filter((x): x is string => typeof x === 'string').slice(0, 40) : [];
+    if (d.ids.length !== 3) d.day = null; // re-roll
+    p.quests = d;
+  }
+  p.title = typeof raw.title === 'string' ? raw.title : null;
+  if (Array.isArray(raw.titlesSeen)) p.titlesSeen = raw.titlesSeen.filter((x): x is string => typeof x === 'string');
+  p.ghostWins = num(raw.ghostWins);
+  if (isObj(raw.cosmetics)) {
+    const c = raw.cosmetics;
+    if (typeof c.death === 'string') p.cosmetics.death = c.death;
+    if (typeof c.sfx === 'string') p.cosmetics.sfx = c.sfx;
+  }
   return p;
 }
 
@@ -220,10 +272,35 @@ export function levelProgress(all: Record<string, LevelProgress>, id: string): L
 
 /** Level N+1 unlocks when level N is cleared or reached >= 60%. Practice is always open. */
 export const UNLOCK_PROGRESS = 0.6;
+
+/** Secret-level rules read from the registry (`secret: true`, `unlock: { shards: n }`). */
+export function secretRule(id: string): { shards: number } | null {
+  const e = LEVELS.find((l) => l.id === id) as unknown as { secret?: unknown; unlock?: { shards?: unknown } } | undefined;
+  if (!e || e.secret !== true) return null;
+  const n = typeof e.unlock?.shards === 'number' ? e.unlock.shards : 12;
+  return { shards: Math.max(0, n) };
+}
+
+/** Shards collected across the (non-secret) campaign levels. */
+export function campaignShards(levelIds: readonly string[], all: Record<string, LevelProgress> = getSave().levels): number {
+  let n = 0;
+  for (const id of levelIds) if (!secretRule(id)) { const s = all[id]?.shards ?? 0; n += (s & 1) + ((s >> 1) & 1) + ((s >> 2) & 1); }
+  return n;
+}
+
+/**
+ * Level N+1 unlocks when the previous non-secret level is cleared or reached >= 60%.
+ * Secret levels unlock by total shards. Practice is always open for normal levels;
+ * a locked secret level stays hidden (no practice either).
+ */
 export function isLevelUnlocked(levelIds: readonly string[], id: string, all: Record<string, LevelProgress> = getSave().levels): boolean {
+  const sec = secretRule(id);
+  if (sec) return campaignShards(levelIds, all) >= sec.shards || (all[id]?.clears ?? 0) > 0;
   const i = levelIds.indexOf(id);
-  if (i <= 0) return true;
-  const prev = all[levelIds[i - 1]];
+  let j = i - 1;
+  while (j >= 0 && secretRule(levelIds[j])) j--;
+  if (j < 0) return true;
+  const prev = all[levelIds[j]];
   return !!prev && (prev.clears > 0 || prev.bestProgress >= UNLOCK_PROGRESS);
 }
 
@@ -270,7 +347,8 @@ function dailyKeyOf(levelId: string): string {
 function recordDaily(p: Profile, r: RunResults): void {
   const key = dailyKeyOf(r.levelId);
   const d = p.daily;
-  if (d.lastDay !== key) {
+  // a challenge link can open an older day: it keeps a per-day best but never moves the streak back
+  if (d.lastDay !== key && key > (d.lastDay ?? '')) {
     d.streak = d.lastDay === prevDayKey(key) ? d.streak + 1 : 1;
     d.lastDay = key;
     d.bestStreak = Math.max(d.bestStreak, d.streak);
@@ -384,7 +462,11 @@ export function recordRun(all: Record<string, LevelProgress>, r: RunResults, lev
       if (r.score > p.bestScore) { p.bestScore = r.score; flags.newBestScore = true; }
       p.bestAccuracy = Math.max(p.bestAccuracy, r.accuracy);
       p.bestCombo = Math.max(p.bestCombo, r.maxCombo);
-      if (r.counts.miss === 0 && r.counts.off === 0) t.fullCombos++;
+      if (r.counts.miss === 0 && r.counts.off === 0) {
+        t.fullCombos++;
+        p.seals |= 1;
+        if (r.counts.great === 0 && r.counts.ok === 0 && r.counts.perfect > 0) p.seals |= 2;
+      }
       if (r.rank && (!p.bestRank || RANK_ORDER.indexOf(r.rank) > RANK_ORDER.indexOf(p.bestRank))) { p.bestRank = r.rank; flags.newRank = true; }
     } else {
       t.deaths++;
@@ -434,6 +516,8 @@ export function currentCosmetics(levelIds: readonly string[]): CosmeticsChoice {
     skin: isCosmeticUnlocked(s, levelIds, c.skin) ? c.skin : DEFAULT_COSMETICS.skin,
     trail: isCosmeticUnlocked(s, levelIds, c.trail) ? c.trail : DEFAULT_COSMETICS.trail,
     hue: isCosmeticUnlocked(s, levelIds, 'hue') ? c.hue : -1,
+    death: c.death && isCosmeticUnlocked(s, levelIds, c.death) ? c.death : 'shatter',
+    sfx: c.sfx && isCosmeticUnlocked(s, levelIds, c.sfx) ? c.sfx : 'classic',
   };
 }
 
