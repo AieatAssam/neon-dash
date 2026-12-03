@@ -642,23 +642,32 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   only been checked by its structure, never listened to. Agent C replaces it.
   Tap calibration lives in Settings (`src/ui/calibrate.ts`, maths from
   `src/audio/calibration.ts`); results also offer `calibrateFromLastRun()`.
-- **Jet.** Shipped levels judge jet with required holds. The open-loop noise
-  bot drifts in floating jet/zig sections (errors compound), so its clear
-  rates there understate what a player who corrects by eye achieves.
+- **Jet.** Shipped levels judge jet with required holds. The playtest bots
+  steer jet and zig by eye (closed loop, about 200 ms perceptual delay,
+  `src/bots/control.ts`), so drift in floating sections no longer compounds
+  the way it did for the old open-loop noise bot.
 - **Late window on chained jumps.** On back-to-back beat jumps (beats
   32-34), the late window is capped at about +100 ms. A late jump lands late,
   so the next buffered jump also fires late.
-- **Bots.** Only the metronome cue bot and the DFS solver exist. `src/bots` is
-  empty, so agent F builds the human-like bots. A rough noisy open-loop
-  check gives these clear rates:
+- **Bots.** `src/bots` holds human-like playtest bots (four tiers: novice,
+  casual, skilled, expert) played in the full sim with learning, lapses,
+  first sight, syncopation, fatigue and steering by eye. Run
+  `npx tsx scripts/playtest.ts --ablate`; the full report is
+  `docs/playtest/report.md`. Median attempts to first clear (300 players per
+  tier, 200-attempt cap, seed 1):
 
-  | Timing noise | Clear rate |
-  | --- | --- |
-  | μ −10 ms, σ 20 ms | 98% |
-  | μ −15 ms, σ 35 ms | 66% |
-  | μ −20 ms, σ 50 ms | 11% |
+  | Level | Novice | Casual | Skilled | Expert | Target |
+  | --- | ---: | ---: | ---: | ---: | --- |
+  | first-spark | 20 | 6 | 2 | 1 | casual <= 8, novice <= 25 |
+  | chrome-heartbeat | >200 (3% clear) | 34 | 4 | 2 | casual 10-40 |
+  | voltage-alley | >200 (0%) | 48 | 7 | 3 | casual 30-90, skilled 5-20 |
+  | acid-rain | >200 (0%) | >200 (0%) | 21 | 8 | skilled 15-60 |
+  | overclock | >200 (0%) | >200 (0%) | 46 | 10 | skilled 40-150, expert <= 40 |
 
-  Jet deaths are partly an artifact of the open-loop model.
+  The tiers are model hypotheses, not measured players. The hard-level
+  skilled medians depend on how often a first-sight cue is timed by eye (a
+  guessed 50%): at 0% and 100% overclock skilled is 29 and 58. Calibrate
+  against real playtests before trusting absolute numbers.
 - **Rendering.** Headless tests and screenshots run WebGL on SwiftShader, so
   GL frame times there are CPU numbers; real GPUs have only been reasoned
   about. In 844x390 landscape a 10-tile corridor fills the view, so its floor
