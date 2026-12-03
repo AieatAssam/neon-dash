@@ -111,6 +111,8 @@ export interface RecordFlags {
   newAchievements: string[];
   /** Cosmetic ids unlocked by this run. */
   newCosmetics: string[];
+  /** Wave 2 meta (missions, quests, volts, titles), set by the game after recordRun(). */
+  meta?: import('./meta').MetaFlags;
 }
 
 export const SAVE_VERSION = 3;

@@ -8,7 +8,14 @@ import { LEVELS } from '../levels/index';
 import type { SimEvent } from '../sim/events';
 import { equippedCosmetics } from './progress';
 import { cueInputs } from '../sim/solver';
-import { dailyId, endlessId, randomSeed } from './levels';
+import { dailyId, endlessId, randomSeed, resolveLevel } from './levels';
+import { bestGhost, lastGhost, resetGhostCache } from './ghosts';
+import { decodeInputs, levelHash, playLog } from './replay';
+import { missionsFor } from './missions';
+import { nextGoal, todaysQuests } from './meta';
+import { questsForDay } from './quests';
+import { decodeChallenge, drawResultCard, encodeChallenge, type CardData, type Challenge } from './share';
+import { getSave, resetSaveCache } from './progress';
 
 export interface NeonHarness {
   version: 2;
@@ -35,6 +42,28 @@ export interface NeonHarness {
   dailyId(): string;
   /** Start ENDLESS with a seed (random if omitted). */
   endless(seed?: number): Promise<void>;
+  // ---- wave 2 (meta / ghosts / share)
+  /** The ghost pose passed to the renderer this frame (null when no ghost races). */
+  ghost(): { label: string; x: number; y: number; alive: boolean; score: number; status: string } | null;
+  /** Stored best ghost summary for a level (hash-checked), or null. */
+  bestGhost(levelId: string): { score: number; progress: number; completed: boolean; counts: Record<string, number>; maxCombo: number; edges: number; chars: number } | null;
+  lastGhost(levelId: string): { score: number; progress: number } | null;
+  /** Replay the stored best log headlessly and compare with the stored result. */
+  verifyReplay(levelId: string): { ok: boolean; stored: unknown; replayed: unknown } | null;
+  /** Start WATCH REPLAY of the best run. */
+  watchReplay(levelId: string): Promise<boolean>;
+  missions(levelId: string): Array<{ label: string; kind: string; value?: number; done: boolean }>;
+  lastMeta(): unknown;
+  quests(day?: string): { today: unknown; forDay: string[] | null };
+  nextGoal(levelId?: string): string | null;
+  profile(): unknown;
+  /** Draw the share card for the last results; returns a PNG data URL. */
+  shareCard(): string;
+  encodeChallenge(c: Challenge): string;
+  decodeChallenge(s: string): Challenge | null;
+  challenge(): Challenge | null;
+  /** Drop cached save/ghost state so the next access reloads from storage (tests). */
+  reloadSave(): void;
 }
 
 export interface HarnessState {
@@ -118,6 +147,50 @@ export function installHarness(game: Game): NeonHarness {
     dailyId: () => dailyId(),
     cueEdges: () => cueInputs(game.level).map((e) => ({ down: e.down, t: e.t })),
     endless: async (seed) => { await game.start(endlessId(seed ?? randomSeed()), 'normal'); },
+    ghost: () => {
+      const g = game.ghost;
+      if (!g) return null;
+      const st = g.run.state;
+      return { label: g.label, x: st.x, y: st.player.y, alive: st.status !== 'dead', score: st.score, status: st.status };
+    },
+    bestGhost: (id) => {
+      const L = resolveLevel(id).level;
+      const r = bestGhost(id, levelHash(L));
+      return r ? { score: r.score, progress: r.progress, completed: r.completed, counts: { ...r.counts }, maxCombo: r.maxCombo, edges: decodeInputs(r.inputs).length, chars: r.inputs.length } : null;
+    },
+    lastGhost: (id) => {
+      const r = lastGhost(id, levelHash(resolveLevel(id).level));
+      return r ? { score: r.score, progress: r.progress } : null;
+    },
+    verifyReplay: (id) => {
+      const L = resolveLevel(id).level;
+      const r = bestGhost(id, levelHash(L));
+      if (!r) return null;
+      const run = playLog(L, decodeInputs(r.inputs));
+      const res = run.results();
+      const stored = { score: r.score, completed: r.completed, counts: r.counts, maxCombo: r.maxCombo, shards: r.shards, meanOffsetMs: r.meanOffsetMs, progress: r.progress };
+      const replayed = { score: res.score, completed: res.completed, counts: res.counts, maxCombo: res.maxCombo, shards: res.shards, meanOffsetMs: res.meanOffsetMs, progress: res.progress };
+      return { ok: JSON.stringify(stored) === JSON.stringify(replayed), stored, replayed };
+    },
+    watchReplay: (id) => game.watchReplay(id),
+    missions: (id) => {
+      const L = resolveLevel(id).level;
+      const mask = getSave().profile.missions[id] ?? 0;
+      return missionsFor(id, L).map((m) => ({ label: m.label, kind: m.kind, value: m.value, done: !!(mask & (1 << m.index)) }));
+    },
+    lastMeta: () => game.lastMeta,
+    quests: (day) => ({ today: todaysQuests(), forDay: day ? questsForDay(day, true) : null }),
+    nextGoal: (id) => nextGoal(LEVELS.map((l) => l.id), id ? { levelId: id, results: game.lastResults } : undefined)?.text ?? null,
+    profile: () => JSON.parse(JSON.stringify(getSave().profile)),
+    shareCard: () => {
+      const r = game.lastResults ?? game.run.results();
+      const d: CardData = { level: game.level.name, rank: r.rank, score: r.score, accuracy: r.accuracy, maxCombo: r.maxCombo, shards: r.shards, title: 'ROOKIE', date: new Date().toISOString().slice(0, 10), completed: r.completed, progress: r.progress };
+      return drawResultCard(d).toDataURL('image/png');
+    },
+    encodeChallenge: (c) => encodeChallenge(c),
+    decodeChallenge: (s) => decodeChallenge(s),
+    challenge: () => game.challenge,
+    reloadSave: () => { resetSaveCache(); resetGhostCache(); game.progress = getSave().levels; },
   };
   (window as unknown as { __neon: NeonHarness }).__neon = h;
   return h;

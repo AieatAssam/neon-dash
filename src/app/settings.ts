@@ -5,7 +5,7 @@
 import type { QualitySetting } from '../render/types';
 import { loadJSON, saveJSON } from './storage';
 
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
 
 export interface Settings {
   /** Music (master) volume 0..1. */
@@ -32,6 +32,10 @@ export interface Settings {
   timingGuide: 'auto' | 'on' | 'off';
   /** 0..1 post-FX intensity (bloom boost, flashes, chroma, blur, strobes); gameplay readability is kept at any value. */
   fxIntensity: number;
+  /** v3: race a ghost of your best run, your last run, or none. */
+  ghost: 'off' | 'best' | 'last';
+  /** v3: play the focused card's song on the level select (after the first gesture). */
+  songPreview: boolean;
   /** Bumped when the schema changes. */
   v: number;
 }
@@ -48,7 +52,7 @@ export function defaultSettings(): Settings {
   const reduced = prefersReducedMotion();
   return {
     volume: 0.8, sfxVolume: 0.9, muted: false, audioOffsetMs: 0, reducedFlash: reduced, reducedMotion: reduced,
-    shake: reduced ? 0 : 1, quality: 'auto', haptics: true, showCueMarkers: true, timingGuide: 'auto', fxIntensity: 0.8, v: SETTINGS_VERSION,
+    shake: reduced ? 0 : 1, quality: 'auto', haptics: true, showCueMarkers: true, timingGuide: 'auto', fxIntensity: 0.8, ghost: 'best', songPreview: true, v: SETTINGS_VERSION,
   };
 }
 
@@ -74,6 +78,8 @@ export function migrateSettings(raw: unknown): Settings {
     showCueMarkers: typeof r.showCueMarkers === 'boolean' ? r.showCueMarkers : d.showCueMarkers,
     timingGuide: r.timingGuide === 'on' || r.timingGuide === 'off' ? r.timingGuide : 'auto',
     fxIntensity: clamp(r.fxIntensity, 0, 1, d.fxIntensity),
+    ghost: r.ghost === 'off' || r.ghost === 'last' ? r.ghost : 'best',
+    songPreview: typeof r.songPreview === 'boolean' ? r.songPreview : d.songPreview,
     v: SETTINGS_VERSION,
   };
   if (s.reducedMotion) s.shake = 0;

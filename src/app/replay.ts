@@ -9,10 +9,11 @@
  * (`quantizeInputT`), so the stored integer reproduces the exact same double
  * and a replay reproduces score, counts, combo and offsets exactly.
  *
- * Encoding (compact, URL-safe): 'a' + base64url(bytes), per edge:
- *   varint(step delta) | varint(flags: bit0 down, bit1 clamped) | [varint(zigzag(dq))]
+ * Encoding (compact, URL-safe, ~5 chars per edge): 'a' + base64url(bytes), per edge:
+ *   varint(stepDelta * 4 + clamped * 2 + down) | [varint(zigzag(stepTick - tick))]
  * where clamped edges (queued behind the sim, so applied at the step's start)
- * carry no time (t = (step - 1) * DT) and dq is the 10 µs tick delta.
+ * carry no time (t = (step - 1) * DT), and other edges store their 10 µs tick
+ * as an offset back from the tick of the step that applied them (< 1 step).
  */
 import { DT, SIM_HZ } from '../sim/constants';
 import type { Level } from '../sim/level';
@@ -86,20 +87,17 @@ const isClamped = (e: LoggedEdge) => e.t === (e.step - 1) * DT;
 export function encodeInputs(edges: readonly LoggedEdge[]): string {
   const b: number[] = [];
   let step = 0;
-  let q = 0;
   for (const e of edges) {
-    pushVar(b, e.step - step);
-    step = e.step;
     const cl = isClamped(e);
-    pushVar(b, (e.down ? 1 : 0) | (cl ? 2 : 0));
-    if (!cl) {
-      const n = Math.round(e.t * INPUT_TICK);
-      pushVar(b, zz(n - q));
-      q = n;
-    }
+    pushVar(b, (e.step - step) * 4 + (e.down ? 1 : 0) + (cl ? 2 : 0));
+    step = e.step;
+    // a non-clamped edge lies within one step before its step's time: store the tick offset from it
+    if (!cl) pushVar(b, zz(stepTick(e.step) - Math.round(e.t * INPUT_TICK)));
   }
   return 'a' + toB64(b);
 }
+
+const stepTick = (step: number) => Math.round((step * INPUT_TICK) / SIM_HZ);
 
 export function decodeInputs(s: string): LoggedEdge[] {
   if (!s || s[0] !== 'a') throw new Error('unknown input log version');
@@ -118,14 +116,11 @@ export function decodeInputs(s: string): LoggedEdge[] {
   };
   const out: LoggedEdge[] = [];
   let step = 0;
-  let q = 0;
   while (i < b.length) {
-    step += rd();
-    const f = rd();
-    let t: number;
-    if (f & 2) t = (step - 1) * DT;
-    else { q += unzz(rd()); t = q / INPUT_TICK; }
-    out.push({ step, down: !!(f & 1), t });
+    const h = rd();
+    step += Math.floor(h / 4);
+    const t = h & 2 ? (step - 1) * DT : (stepTick(step) - unzz(rd())) / INPUT_TICK;
+    out.push({ step, down: !!(h & 1), t });
   }
   return out;
 }

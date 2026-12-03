@@ -27,8 +27,26 @@ import { buildView } from './view';
 import { Guide, type Coach } from './guide';
 import { isLearned, markLearned, verbOf } from './tutorial';
 import type { GameUI } from '../ui/types';
+import { decodeInputs, encodeInputs, InputLog, levelHash, quantizeInputT, ReplayFeeder, type LoggedEdge } from './replay';
+import { bestGhost, invalidateGhosts, lastGhost, storeGhost, type GhostRecord } from './ghosts';
+import { RunTracker } from './missions';
+import { recordMeta, session, type MetaFlags } from './meta';
+import type { Challenge } from './share';
+import type { PlayerState } from '../sim/run';
 
 export type PlayMode = 'normal' | 'practice';
+
+/** A ghost raced alongside the live run (second headless sim fed by a recorded input log). */
+export interface GhostRace {
+  rec: GhostRecord;
+  /** HUD label: BEST, LAST or RIVAL (challenge link). */
+  label: string;
+  run: Run;
+  feeder: ReplayFeeder;
+}
+
+/** WATCH REPLAY: the live run is driven by a stored input log. */
+export interface ReplayState { rec: GhostRecord; feeder: ReplayFeeder }
 
 /** A bot drives inputs by queueing edges on the run ahead of the sim. */
 export interface RuntimeBot {
@@ -183,6 +201,23 @@ export class Game {
   /** ViewState.settings, rebuilt only when the settings change (no per-frame allocation). */
   private viewSettings: ViewState['settings'] | null = null;
 
+  // ---- wave 2: input log, run facts, ghosts, replays, challenges
+  /** Edges the live run applied this attempt (ghost recording). */
+  readonly inputLog = new InputLog();
+  /** Facts about the live attempt (missions, quests). */
+  readonly tracker = new RunTracker();
+  ghost: GhostRace | null = null;
+  replay: ReplayState | null = null;
+  /** Meta results (missions, quests, volts, titles) of the last finished attempt. */
+  lastMeta: MetaFlags | null = null;
+  /** Challenge link parsed on boot (target score, optional rival ghost). */
+  challenge: Challenge | null = null;
+  /** A replay that finished: go back to the menu after a short hold. */
+  private replayEndAt = 0;
+  private botRun: Run | null = null;
+  private botProxy: Run | null = null;
+  private ghostView: NonNullable<ViewState['ghost']> = { x: 0, y: 0, mode: 'runner', gravity: 1, mini: false, rot: 0, alive: true };
+
   constructor(private canvas: HTMLCanvasElement, surface: HTMLElement, readonly ui: GameUI) {
     this.settings = loadSettings();
     this.progress = loadProgress();
@@ -323,6 +358,8 @@ export class Game {
    */
   async start(levelId: string = this.level.id, mode: PlayMode = 'normal'): Promise<void> {
     const token = ++this.loadingToken;
+    // a replay only survives the start it was set up for
+    if (this.replay && this.replay.rec.levelId !== levelId) this.replay = null;
     const kind = levelKind(levelId);
     this.mode = kind === 'endless' ? 'normal' : mode;
     this.attempts = 0;
@@ -378,6 +415,10 @@ export class Game {
     }
     this.attempts++;
     this.runSerial++;
+    this.inputLog.reset();
+    this.tracker.reset();
+    if (this.replay) this.replay.feeder.reset();
+    this.setupGhost(from === 0);
     this.deathAt = null;
     this.retryQueued = false;
     this.completeAt = null;
@@ -387,14 +428,14 @@ export class Game {
     this.renderEvents = [];
     this.syncGuide();
     this.screen = 'play';
-    this.bot?.reset(this.run);
+    this.bot?.reset(this.quantizedRun());
     // lead-in: practice resumes 2 beats early so the player hears the groove
     const lead = from > 0 ? (2 * 60) / this.level.song.bpm : 0;
     this.layerHype = this.layerOd = -1;
     this.syncLayers(0.01);
     void this.audio.play(this.chart, from - lead);
     if (respawn) this.playSfx({ name: 'respawn', gain: 0.45 });
-    this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name, tag: this.hudTag(), endless: this.kind === 'endless' });
+    this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name, tag: this.hudTag(), endless: this.kind === 'endless', replay: !!this.replay });
     if (fresh && this.attempts === 1) this.schedulePlayPreload();
   }
 
@@ -418,6 +459,7 @@ export class Game {
 
   /** HUD badge for generated modes ('' for campaign levels). */
   hudTag(): string {
+    if (this.replay) return 'REPLAY';
     if (this.kind === 'daily') return this.modifierLabel || 'DAILY';
     if (this.kind === 'remix') return 'REMIX';
     if (this.kind === 'endless') return `STAGE ${this.endlessStage}`;
@@ -438,6 +480,7 @@ export class Game {
   pause(): void {
     if (this.screen !== 'play') return;
     this.audio.pause();
+    this.duckMusic('pause');
     this.screen = 'paused';
     this.ui.showPause();
   }
@@ -445,16 +488,21 @@ export class Game {
   resume(): void {
     if (this.screen !== 'paused') return;
     this.screen = 'play';
+    this.duckMusic('clear');
     // count-in: restart the music on the beat 3 to 4 beats before the pause point (UI shows 3-2-1)
     const b = this.run.state.beat;
     const lead = ((b - (Math.floor(b + 1e-6) - 3)) * 60) / this.level.song.bpm;
     this.droppedPress = false;
     void this.audio.play(this.chart, this.run.state.t - lead);
-    this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name, tag: this.hudTag(), endless: this.kind === 'endless' });
+    this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name, tag: this.hudTag(), endless: this.kind === 'endless', replay: !!this.replay });
   }
 
   toMenu(): void {
     this.loadingToken++;
+    this.replay = null;
+    this.ghost = null;
+    this.replayEndAt = 0;
+    this.duckMusic('clear');
     clearTimeout(this.playPreloadTimer);
     this.audio.stop(0.1);
     this.screen = 'menu';
@@ -464,7 +512,7 @@ export class Game {
 
   setBot(name: 'cue' | null | RuntimeBot): void {
     this.bot = name === null ? null : name === 'cue' ? cueBot(this.level) : name;
-    this.bot?.reset(this.run);
+    this.bot?.reset(this.quantizedRun());
   }
 
   private onCommand(c: 'pause' | 'retry' | 'menu' | 'mute'): void {
@@ -477,8 +525,9 @@ export class Game {
   }
 
   private onEdge(down: boolean, perfMs: number): void {
+    if (this.replay) return; // a replay plays itself (Esc / pause / menu still work)
     if (this.screen === 'play') {
-      const t = this.audio.songTimeAt(perfMs);
+      const t = quantizeInputT(this.audio.songTimeAt(perfMs));
       const st = this.run.state.t;
       // count-in after a resume/respawn: the song is behind the sim. A press long before the
       // frozen sim time cannot hit anything; drop it (and its release) instead of jumping at GO.
@@ -510,10 +559,19 @@ export class Game {
   /** Bot inputs, endless growth, sim step to song time t, events. */
   private stepTo(t: number): void {
     if (this.stream) this.growEndless();
-    if (this.bot) this.bot.update(this.run, t);
-    this.run.advanceTo(t);
+    if (this.bot && !this.replay) this.bot.update(this.quantizedRun(), t);
+    if (this.replay) this.replay.feeder.advance(this.run, t);
+    else this.run.advanceTo(t);
+    const g = this.ghost;
+    if (g) {
+      g.feeder.advance(g.run, t);
+      g.run.drainEvents();
+    }
     const ev = this.run.drainEvents();
     if (!ev.length) return;
+    this.inputLog.note(ev);
+    this.tracker.note(ev, this.run.state.score);
+    if (g) for (const e of ev) if (e.type === 'section' && e.index > 0) this.ui.onRaceDelta?.(this.run.state.score - g.run.state.score, g.label, g.run.state.status !== 'dead');
     for (const e of ev) this.renderEvents.push(e);
     if (this.renderEvents.length > 600) this.renderEvents.splice(0, this.renderEvents.length - 600);
     this.onSimEvents(ev);
@@ -564,7 +622,9 @@ export class Game {
       reducedMotion: this.settings.reducedMotion,
       hud: this.ui.hudInsets?.() ?? null,
     });
-    view.guide = this.screen === 'play' ? this.guide.update(this.run.state, view.beat, this.guideOn, this.input.lastDevice) : null;
+    view.guide = this.screen === 'play' && !this.replay ? this.guide.update(this.run.state, view.beat, this.guideOn, this.input.lastDevice) : null;
+    if (this.ghost && this.screen !== 'menu' && this.screen !== 'loading') view.ghost = this.ghostPose(this.ghost.run);
+    if (this.replayEndAt && now >= this.replayEndAt) { this.replayEndAt = 0; this.toMenu(); }
     const events = this.renderEvents;
     this.renderEvents = [];
     if (this.screen !== 'menu' && this.screen !== 'loading') {
@@ -725,7 +785,16 @@ export class Game {
   }
 
   private onDeath(): void {
+    if (this.replay) {
+      this.screen = 'dead';
+      this.audio.stop(0.12);
+      this.duckMusic('death');
+      this.replayEndAt = performance.now() + 1400;
+      this.ui.showDeath({ progress: this.run.state.x / this.level.endX, attempt: this.attempts, best: 0, newBest: false, practice: false, replay: true });
+      return;
+    }
     this.screen = 'dead';
+    this.duckMusic('death');
     this.deathAt = performance.now();
     this.retryQueued = false;
     this.deathHold = DEATH_AUTO_RETRY;
@@ -736,6 +805,8 @@ export class Game {
       const before = { ...getProfile().endless };
       const beats = Math.max(0, Math.floor(this.run.state.beat));
       const flags = recordRun(this.progress, r, ids, { beats });
+      this.finishAttempt(r, flags.newBestScore || flags.newBestProgress, null);
+      flags.meta = this.lastMeta ?? undefined;
       const after = getProfile().endless;
       const s = this.run.state;
       this.endlessOver = true;
@@ -748,7 +819,10 @@ export class Game {
       else this.ui.showDeath({ progress: 0, attempt: this.attempts, best: 0, newBest: false, practice: false, flags });
       return;
     }
+    const before = levelProgress(this.progress, this.level.id);
     const flags = recordRun(this.progress, r, ids);
+    this.finishAttempt(r, flags.newBestProgress || flags.newBestScore, before);
+    flags.meta = this.lastMeta ?? undefined;
     const practiceChip = this.noteDeathLoop(flags.newBestProgress);
     if (practiceChip) this.deathHold = DEATH_CHIP_RETRY;
     this.ui.showDeath({ progress: r.progress, attempt: this.attempts, best: levelProgress(this.progress, this.level.id).bestProgress, newBest: flags.newBestProgress, practice: this.mode === 'practice', flags, practiceChip });
@@ -758,11 +832,109 @@ export class Game {
     this.screen = 'complete';
     this.completeAt = performance.now();
     this.lastResults = r;
+    if (this.replay) {
+      // a replay never records anything: show its results in the REPLAY state
+      const prev = levelProgress(this.progress, this.level.id);
+      this.ui.showResults(r, prev, { newBestScore: false, newBestProgress: false, newRank: false, prev, replay: true });
+      return;
+    }
+    const before = levelProgress(this.progress, this.level.id);
     const flags = recordRun(this.progress, r, LEVELS.map((e) => e.id));
+    this.finishAttempt(r, flags.newBestProgress || flags.newBestScore, before);
+    flags.meta = this.lastMeta ?? undefined;
     this.ui.showResults(r, levelProgress(this.progress, this.level.id), flags);
     // the results screen offers NEXT: get its song ready
     const next = this.nextLevelId();
     if (next) this.preload(next, 0);
+  }
+
+  // ------------------------------------------------------------------ ghosts / replays / meta
+
+  /** Bots queue inputs through this view of the run, so their times sit on the replay grid too. */
+  private quantizedRun(): Run {
+    if (this.botRun !== this.run || !this.botProxy) {
+      const run = this.run;
+      const input = (down: boolean, t: number) => run.input(down, quantizeInputT(t));
+      this.botRun = run;
+      this.botProxy = new Proxy(run, { get: (o, k) => (k === 'input' ? input : Reflect.get(o, k)) });
+    }
+    return this.botProxy;
+  }
+
+  /** Pick and start the ghost for this attempt (normal mode from the start, setting on, not a replay). */
+  private setupGhost(fromStart: boolean): void {
+    this.ghost = null;
+    if (!fromStart || this.replay || this.mode !== 'normal' || this.kind === 'endless') return;
+    const hash = levelHash(this.level);
+    const ch = this.challenge;
+    let rec: GhostRecord | null = null;
+    let label = '';
+    if (ch && ch.levelId === this.level.id && ch.inputs && (!ch.hash || ch.hash === hash)) {
+      rec = { levelId: ch.levelId, hash, inputs: ch.inputs, score: ch.score, progress: 1, completed: true, rank: null, accuracy: 0, maxCombo: 0, counts: { perfect: 0, great: 0, ok: 0, miss: 0, off: 0 }, shards: 0, meanOffsetMs: 0, date: Date.now() };
+      label = 'RIVAL';
+    } else if (this.settings.ghost !== 'off') {
+      invalidateGhosts(this.level.id, hash);
+      rec = this.settings.ghost === 'last' ? lastGhost(this.level.id, hash) : bestGhost(this.level.id, hash);
+      label = this.settings.ghost === 'last' ? 'LAST' : 'BEST';
+    }
+    if (!rec) return;
+    let edges: LoggedEdge[];
+    try { edges = decodeInputs(rec.inputs); } catch { return; }
+    this.ghost = { rec, label, run: new Run(this.level, { record: false }), feeder: new ReplayFeeder(edges) };
+  }
+
+  private ghostPose(r: Run): NonNullable<ViewState['ghost']> {
+    const s = r.state;
+    const p: PlayerState = s.player;
+    const g = this.ghostView;
+    g.x = s.x;
+    g.y = p.y;
+    g.mode = p.mode;
+    g.gravity = p.gravity;
+    g.mini = p.mini;
+    g.alive = s.status !== 'dead';
+    g.rot = p.mode === 'runner' ? (p.grounded ? 0 : -p.gravity * Math.PI * p.airTime)
+      : p.mode === 'zig' ? (p.holding === (p.gravity === 1) ? -Math.PI / 4 : Math.PI / 4) : 0;
+    return g;
+  }
+
+  /** After recordRun(): store the ghost, record missions/quests/titles, note the session. */
+  private finishAttempt(r: RunResults, newBest: boolean, before: LevelProgress | null): void {
+    const g = this.ghost;
+    if (!r.practice && this.kind !== 'endless' && this.inputLog.edges.length) {
+      storeGhost({
+        levelId: r.levelId, hash: levelHash(this.level), inputs: encodeInputs(this.inputLog.edges), score: r.score, progress: r.progress,
+        completed: r.completed, rank: r.rank, accuracy: r.accuracy, maxCombo: r.maxCombo, counts: { ...r.counts }, shards: r.shards,
+        meanOffsetMs: r.meanOffsetMs, date: Date.now(),
+      });
+    }
+    this.lastMeta = recordMeta(r, {
+      level: this.level, kind: this.kind, tracker: this.tracker, ghostScore: g && g.label !== 'RIVAL' ? g.rec.score : null,
+      ghostCompleted: !!g?.rec.completed, newBest, endlessStage: this.kind === 'endless' ? this.endlessStage : 0, levelIds: LEVEL_IDS,
+    });
+    if (before) session.note(r.levelId, r, before);
+  }
+
+  /** WATCH REPLAY: play the stored best run of a level, driven by its input log. */
+  async watchReplay(levelId: string): Promise<boolean> {
+    const lv = resolveLevel(levelId).level;
+    const rec = bestGhost(levelId, levelHash(lv));
+    if (!rec) return false;
+    let edges: LoggedEdge[];
+    try { edges = decodeInputs(rec.inputs); } catch { return false; }
+    this.bot = null;
+    this.replay = { rec, feeder: new ReplayFeeder(edges) };
+    await this.start(levelId, 'normal');
+    return true;
+  }
+
+  /** Music duck/low-pass on death and pause, through the audio API when it has one. */
+  duckMusic(kind: 'death' | 'pause' | 'clear'): void {
+    const a = this.audio as unknown as Record<string, unknown>;
+    try {
+      if (typeof a.duck === 'function') (a.duck as (k: string) => void).call(this.audio, kind);
+      else if (typeof a.setDuck === 'function') (a.setDuck as (on: boolean) => void).call(this.audio, kind !== 'clear');
+    } catch { /* optional API */ }
   }
 
   /** Apply the last run's mean timing offset to the calibration setting. */

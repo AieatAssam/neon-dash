@@ -23,10 +23,12 @@ export interface DeathInfo {
   flags?: RecordFlags;
   /** Death loop (5 deaths in one stretch, no new best): offer PRACTICE THIS SECTION (calls game.practiceSection()). */
   practiceChip?: boolean;
+  /** WATCH REPLAY ended in a death (no retry; the game returns to the menu). */
+  replay?: boolean;
 }
 
 /** The fields of RecordFlags the results screen needs (older callers pass only the first three). */
-export type ResultFlags = Pick<RecordFlags, 'newBestScore' | 'newBestProgress' | 'newRank'> & Partial<RecordFlags>;
+export type ResultFlags = Pick<RecordFlags, 'newBestScore' | 'newBestProgress' | 'newRank'> & Partial<RecordFlags> & { replay?: boolean };
 
 export interface GameUI {
   /** Wire buttons to game actions (called once). */
@@ -37,7 +39,7 @@ export interface GameUI {
    * `tag`: HUD badge for generated modes (daily modifier, REMIX, endless STAGE n);
    * `endless`: the HUD shows distance and stage instead of % progress.
    */
-  showPlay(o: { practice: boolean; attempt: number; levelName: string; tag?: string; endless?: boolean }): void;
+  showPlay(o: { practice: boolean; attempt: number; levelName: string; tag?: string; endless?: boolean; replay?: boolean }): void;
   showPause(): void;
   showDeath(o: DeathInfo): void;
   showResults(r: RunResults, best: LevelProgress, flags: ResultFlags): void;
@@ -50,4 +52,9 @@ export interface GameUI {
   hudInsets?(): HudInsets | null;
   /** Optional: every batch of sim events (stats, checkpoint flashes, toasts). */
   onEvents?(events: readonly SimEvent[]): void;
+  /**
+   * Optional: ghost race split at a section boundary. delta = live score - ghost score,
+   * label = BEST | LAST | RIVAL, ghostAlive = the ghost is still running.
+   */
+  onRaceDelta?(delta: number, label: string, ghostAlive: boolean): void;
 }
