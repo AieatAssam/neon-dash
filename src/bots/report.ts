@@ -33,6 +33,32 @@ export const TARGETS: Record<DiffClass, Target[]> = {
   ],
 };
 
+/**
+ * Agreed per-level targets (median attempts to first clear). A level listed
+ * here is judged against these instead of its class defaults: the wave-2
+ * levels share a class with an older level but were given their own bands
+ * (final-frequency is the finale and must stay above overclock).
+ */
+export const LEVEL_TARGETS: Record<string, Target[]> = {
+  'first-spark': TARGETS.EASY,
+  'chrome-heartbeat': TARGETS.NORMAL,
+  'voltage-alley': TARGETS.HARD,
+  'glass-circuit': [{ tier: 'skilled', lo: 8, hi: 30, text: 'skilled median 8..30' }],
+  'acid-rain': TARGETS.HARDER,
+  'twin-signal': [{ tier: 'skilled', lo: 20, hi: 70, text: 'skilled median 20..70' }],
+  overclock: TARGETS.INSANE,
+  'final-frequency': [
+    { tier: 'skilled', lo: 60, hi: 200, text: 'skilled median 60..200' },
+    { tier: 'expert', lo: 1, hi: 60, text: 'expert median <= 60' },
+  ],
+  afterhours: [{ tier: 'casual', lo: 1, hi: 15, text: 'casual median <= 15' }],
+};
+
+/** Targets for a level: its agreed per-level band, else its class defaults. */
+export function targetsFor(id: string, cls: DiffClass): Target[] {
+  return LEVEL_TARGETS[id] ?? TARGETS[cls];
+}
+
 /** Deaths in the first 15% of a level should stay under this share on EASY and NORMAL levels. */
 export const EARLY_DEATH_MAX = 0.2;
 
@@ -199,7 +225,7 @@ export function buildLevelReport(
   narrowCues.sort((a, b) => Math.min(a.late, -a.early) - Math.min(b.late, -b.early));
 
   const verdicts: Verdict[] = [];
-  for (const t of TARGETS[cls]) {
+  for (const t of targetsFor(entry.id, cls)) {
     const r = tiers.find((x) => x.tier === t.tier);
     if (!r) { verdicts.push({ tier: t.tier, target: t.text, median: null, pass: null, text: `${t.tier}: not run` }); continue; }
     const med = r.medianCensored ? Infinity : r.attemptsToClear.median;
@@ -229,7 +255,7 @@ export function buildLevelReport(
     return { tier: r.tier, rows: rows.slice(0, 3).map((x) => ({ beat: x.beat, missPct: x.missPct, objects: describeObjects(level, x.beat) })) };
   });
 
-  const recommendations = recommend(level, ctx, tiers, spikes, narrowCues, boredom, verdicts, cls);
+  const recommendations = recommend(level, ctx, tiers, spikes, narrowCues, boredom, verdicts, cls, entry.id);
   const earlyRule = cls === 'EASY' || cls === 'NORMAL';
   const earlyDeaths = tiers.map((r) => ({ tier: r.tier, share: r.earlyDeathShare, pass: earlyRule && r.totalDeaths > 0 ? r.earlyDeathShare < EARLY_DEATH_MAX : null }));
   const judgedCues = level.cues.filter((c) => !c.secret);
@@ -267,7 +293,7 @@ export function buildLevelReport(
 
 function recommend(
   level: Level, ctx: LevelContext, tiers: TierResult[], spikes: LevelReport['spikes'], narrow: CueRow[],
-  boredom: LevelReport['boredom'], verdicts: Verdict[], cls: DiffClass,
+  boredom: LevelReport['boredom'], verdicts: Verdict[], cls: DiffClass, id: string,
 ): string[] {
   const out: string[] = [];
   // 1. frustration spikes, casual and skilled first
@@ -300,7 +326,7 @@ function recommend(
       const r = tiers.find((x) => x.tier === v.tier);
       if (!r) continue;
       const med = r.medianCensored ? Infinity : r.attemptsToClear.median;
-      const dir = med > (TARGETS[cls].find((t) => t.tier === v.tier)?.hi ?? Infinity) ? 'too hard' : 'too easy';
+      const dir = med > (targetsFor(id, cls).find((t) => t.tier === v.tier)?.hi ?? Infinity) ? 'too hard' : 'too easy';
       out.push(`${cls} target missed for ${v.tier}: ${dir} (median ${Number.isFinite(med) ? med : `>${r.attempts}`}, ${v.target}). ${dir === 'too hard' ? 'Relieve the spikes above first.' : 'Add a difficulty spike or shorten the gaps between cues.'}`);
     }
   }
@@ -490,6 +516,12 @@ export function renderMarkdown(reports: LevelReport[], meta: { command: string; 
   L.push('| class | target (median attempts to first clear) |');
   L.push('| --- | --- |');
   for (const c of DIFF_CLASSES) L.push(`| ${c} | ${TARGETS[c].map((t) => t.text).join('; ')} |`);
+  L.push('');
+  L.push('Agreed per-level targets (these decide the verdicts):');
+  L.push('');
+  L.push('| level | target |');
+  L.push('| --- | --- |');
+  for (const r of reports) L.push(`| ${r.id} | ${targetsFor(r.id, r.diffClass).map((t) => t.text).join('; ')} |`);
   L.push('');
   L.push(`Also checked: no single cue causes more than ${Math.round(SPIKE_SHARE * 100)}% of a tier's deaths (unless it is the intended climax), no stretch of more than 8 beats without a cue outside intros and breaks, and on EASY and NORMAL levels fewer than ${Math.round(EARLY_DEATH_MAX * 100)}% of deaths fall in the first 15% of the level.`);
   L.push('');
