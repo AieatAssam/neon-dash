@@ -10,10 +10,11 @@
  *  - lapses: per-cue chance of a missed cue or a late reaction (the tier's
  *    reactive RT, ex-Gaussian: long right tail);
  *  - first sight (no earlier attempt reached the cue): 1.5x SD and 1.5x lapses,
- *    and no learned early bias. A cue on the eighth-note grid can still be
- *    anticipated from the pulse (error centred on the beat); a syncopated cue
- *    (off that grid) is timed by eye: error = RT - visibility lead (tier RT,
- *    ex-Gaussian, lead 220 ms);
+ *    and no learned early bias. A syncopated cue (off the eighth-note grid) is
+ *    timed by eye: error = RT - visibility lead (tier RT, ex-Gaussian, lead
+ *    220 ms). A cue on the grid is timed by eye half of the time (the player is
+ *    still reading what the obstacle needs) and otherwise anticipated from the
+ *    pulse (error centred on the beat);
  *  - syncopation: off-grid cues keep a 1.15x SD after learning;
  *  - fatigue: in a long unbroken chain of judged edges (no rest of 2+ beats),
  *    SD grows up to 1.25x and lapses up to 2x (from the 16th to the 64th edge);
@@ -80,6 +81,8 @@ export const HUMAN = {
   rtMax: 600,
   /** First-sight SD multiplier. */
   firstSightSd: 1.5,
+  /** Share of first-sight on-grid cues timed by eye (the rest are anticipated from the pulse). */
+  firstSightByEye: 0.5,
   /** Learning: reduction L = min(1 - learnBase^k, learnCap). */
   learnBase: 0.7,
   learnCap: 0.8,
@@ -215,8 +218,8 @@ export class HumanDraws {
         continue;
       }
       if (e.kind === 'press') {
-        if (first && e.offGrid) {
-          // syncopated, never seen: timed by eye (reaction time minus the visibility lead)
+        if (first && (e.offGrid || this.rng() < HUMAN.firstSightByEye)) {
+          // never seen and syncopated (or still being read): timed by eye (reaction time minus the visibility lead)
           const rt = drawRt(this.rng, p.rtMs);
           err[i] = rt - HUMAN.visMs + u * p.sd * HUMAN.firstSightSd * tempo;
         } else if (first) {

@@ -264,24 +264,34 @@ function meanSd(xs: number[]): { mean: number; sd: number } {
   return { mean, sd: Math.sqrt(xs.reduce((s, v) => s + (v - mean) ** 2, 0) / xs.length) };
 }
 
-test('first sight: on-grid cues are anticipated from the pulse, syncopated cues are timed by eye (later)', () => {
+test('first sight: syncopated cues are timed by eye; on-grid cues are partly anticipated from the pulse', () => {
   const n = 4000;
   const onGrid = syntheticPlan(n, (i) => i * 2);
   const offGrid = syntheticPlan(n, (i) => i * 2 + 0.25);
   const firstSight = new Uint16Array(n);
-  const errs = (plan: PlanEdge[]) => {
-    const d = new HumanDraws({ ...TIER_PARAMS.skilled, lapse: 0 }, 3, n);
+  const errs = (plan: PlanEdge[], params = TIER_PARAMS.skilled) => {
+    const d = new HumanDraws({ ...params, lapse: 0 }, 3, n);
     d.draw(plan, firstSight);
-    return meanSd(Array.from(d.err));
+    return Array.from(d.err);
   };
+  const near = (xs: number[]) => xs.filter((x) => Math.abs(x) < 20).length / xs.length;
   const on = errs(onGrid);
   const off = errs(offGrid);
-  // on the grid: centred on the beat, 1.5x the tier SD
-  assert.ok(Math.abs(on.mean) < 5, `on-grid first-sight mean ${on.mean.toFixed(1)}`);
-  assert.ok(Math.abs(on.sd - TIER_PARAMS.skilled.sd * HUMAN.firstSightSd) < 4, `on-grid first-sight SD ${on.sd.toFixed(1)}`);
-  // off the grid: reaction-time driven, so later and wider
-  assert.ok(off.mean > on.mean + 5, `off-grid mean ${off.mean.toFixed(1)} vs on-grid ${on.mean.toFixed(1)}`);
-  assert.ok(off.sd > on.sd, `off-grid SD ${off.sd.toFixed(1)} vs ${on.sd.toFixed(1)}`);
+  // off the grid every cue is reaction-time driven: wider, and fewer near the beat
+  assert.ok(meanSd(off).sd > meanSd(on).sd, `off-grid SD ${meanSd(off).sd.toFixed(1)} vs on-grid ${meanSd(on).sd.toFixed(1)}`);
+  assert.ok(near(on) > near(off) + 0.05, `near the beat: on-grid ${near(on).toFixed(2)} vs off-grid ${near(off).toFixed(2)}`);
+  // with the share timed by eye set to 0, on-grid first sight is centred on the beat at 1.5x the tier SD
+  const saved = HUMAN.firstSightByEye;
+  (HUMAN as { firstSightByEye: number }).firstSightByEye = 0;
+  try {
+    const pure = meanSd(errs(onGrid));
+    assert.ok(Math.abs(pure.mean) < 5, `anticipated first-sight mean ${pure.mean.toFixed(1)}`);
+    assert.ok(Math.abs(pure.sd - TIER_PARAMS.skilled.sd * HUMAN.firstSightSd) < 4, `anticipated first-sight SD ${pure.sd.toFixed(1)}`);
+  } finally {
+    (HUMAN as { firstSightByEye: number }).firstSightByEye = saved;
+  }
+  // an expert reads first-sight cues more precisely than a casual player
+  assert.ok(meanSd(errs(onGrid, TIER_PARAMS.expert)).sd < meanSd(errs(onGrid, TIER_PARAMS.casual)).sd);
   // learned: back to the tier's anticipatory (early) mean
   const learned = new Uint16Array(n).fill(5);
   const d = new HumanDraws({ ...TIER_PARAMS.skilled, lapse: 0 }, 3, n);
