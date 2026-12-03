@@ -81,78 +81,92 @@ export function buildTwinSignal(): Level {
   ]);
   L.at(47.5).flourish();
   twin(L, C, [
-    [49, 'f'], [50, 'c'], [51, 'b2'], [52.5, 'f2'], [53.5, 'c'],
-    [56, 'b'], [57, 'f2'], [58, 'c2'], [59, 'b'], [60.5, 'c'], [61.5, 'f2'], [62.5, 'b2'],
+    [49, 'f2'], [50, 'c2'], [51, 'b2'], [52.5, 'f2'], [53.5, 'c2'],
+    [56, 'b2'], [57, 'f2'], [58, 'c2'], [59, 'b2'], [60.5, 'c2'], [61.5, 'f2'], [62.5, 'b2'],
   ]);
   L.at(55).cue('press', 'jump', { secret: true }); // shard 1: jump on the rest
   L.at(55.5).shard(1, { y: 3.1 });
 
-  // ---------------- BUILD (64-80): rail chain at 1.1x
+  // ---------------- BUILD (64-80): rail chain at 1.2x, short grinds, no rest between them
   L.at(64).portal({ twin: false }).speed(1.2);
   L.at(65).jump('spike2');
-  grind(L, 66, 3);            // release 69, lands ~70.6
-  L.at(69.75).spike({ count: 2 });
-  L.at(71).jump('spike2');
-  grind(L, 72, 2, { tight: true });            // release 74
-  L.at(74.75).spike({ count: 2 });
-  grind(L, 76, 2, { tight: true });            // release 78, lands ~79.6
-  L.at(78.75).spike({ count: 2 });
+  grind(L, 66, 1.5);           // release 67.5, lands ~69
+  L.at(68.25).spike({ count: 2 });
+  L.at(69.25).jump('spike2');
+  L.at(70.5).jump('spike2');
+  grind(L, 71.5, 1.5, { tight: true }); // release 73
+  L.at(73.75).spike({ count: 2 });
+  L.at(74.75).jump('spike2');
+  grind(L, 76, 1.5, { tight: true });   // release 77.5
+  L.at(78.25).spike({ count: 2 });
+  L.at(79.5).jump('spike');
 
-  // ---------------- DROP (80-128) at 1.15x
+  // ---------------- DROP (80-128) at 1.25x
   L.at(80).portal({ twin: true }).speed(1.25).corridor(96, C);
   twin(L, C, [
-    [81, 'b2'], [82, 'f3'], [83, 'c2'], [84.5, 'b3'], [85.5, 'f2'], [86.5, 'c3'],
-    [88, 'b2'], [89.25, 'f3'], [90.25, 'c2'], [91.5, 'b3'], [92.5, 'f2'], [93.5, 'c3'], [94.5, 'b2'],
+    [81, 'b2'], [82.25, 'f3'], [83.5, 'c3'], [84.75, 'b3'], [86, 'f3'], [87.25, 'c3'], [88.5, 'b3'],
+    [89.75, 'f3'], [91, 'c3'], [92.25, 'b3'], [93.5, 'f3'], [94.75, 'c3'],
   ]);
   L.at(96).portal({ twin: false });
-  L.at(97).jump('spike2');
-  grind(L, 98, 2, { tight: true });            // release 100
-  L.at(100.75).spike({ count: 2 });
-  L.at(102).jump('spike2');
-  grind(L, 103, 3, { tight: true });           // release 106
-  L.at(106.75).ring('jump', { y: 7.6, secret: true }); // shard 2: ring at the launch apex
-  L.at(107.25).shard(2, { y: 9.2 });
-  L.at(109).jump('spike2');
-  L.at(110).flourish();
-  L.at(111).jump('spike2');
+  L.at(96.5).jump('spike2');
+  grind(L, 98, 1.5, { tight: true });   // release 99.5
+  L.at(100.25).spike({ count: 2 });
+  L.at(101.25).jump('spike2');
+  L.at(102.5).jump('spike2');
+  grind(L, 103.5, 1.5, { tight: true }); // release 105
+  L.at(105.75).ring('jump', { y: 7.6, secret: true }); // shard 2: ring at the launch apex
+  L.at(106.25).shard(2, { y: 9.2 });
+  L.at(105.75).spike({ count: 2 });
+  L.at(106.75).jump('spike2');
+  L.at(108).jump('spike2');
+  L.at(109).jump('spike3');
+  L.at(110).jump('spike2');
+  L.at(111.5).jump('spike2');
   L.at(112).portal({ twin: true }).corridor(128, C);
   twin(L, C, [
-    [113, 'f3'], [114, 'c3'], [115, 'b3'], [116.25, 'f3'], [117.25, 'c3'], [118.5, 'b3'],
-    [119.5, 'f3'], [120.5, 'c3'], [121.5, 'b3'], [122.5, 'f3'], [124, 'b3'], [125, 'c3'], [126, 'f3'], [127, 'b3'],
+    [113, 'f3'], [114.25, 'c3'], [115.5, 'b3'], [116.75, 'f3'], [118, 'c3'], [119.25, 'b3'], [120.5, 'f3'],
+    [121.75, 'c3'], [123, 'b3'], [124.25, 'f3'], [125.5, 'c3'], [126.75, 'b3'],
   ]);
 
-  // ---------------- BREAK (128-144): calm
+  // ---------------- BREAK (128-144): slower, but no rest: two short grinds
   L.at(128).portal({ twin: false }).speed(1);
-  L.at(129).jump('spike2');
-  L.at(131).flourish();
-  grind(L, 132, 4);           // the long slow grind, release 136
-  L.at(136.75).spike({ count: 3 });
-  L.at(138).jump('spike2');
-  L.at(139.5).flourish();
+  L.at(128.25).jump('spike2');
+  L.at(129.5).jump('spike2');
+  grind(L, 131, 1.5);         // release 132.5
+  L.at(133.25).spike({ count: 2 });
+  L.at(134.25).jump('spike2');
+  grind(L, 135.5, 1.5);       // release 137
+  L.at(137.75).spike({ count: 3 });
+  L.at(138.75).jump('spike2');
+  L.at(140).jump('spike2');
   L.at(141).jump('spike2');
   L.at(142).jump('spike2');
+  L.at(143.5).jump('spike2');
 
   // ---------------- BUILD 2 (144-160): twin, rising
   L.at(144).portal({ twin: true }).speed(1.2).corridor(160, C);
   twin(L, C, [
-    [145, 'f3'], [146, 'c3'], [147, 'b3'], [148, 'f3'], [149, 'c3'], [150, 'b3'], [151, 'f3'],
-    [152, 'c3'], [153.25, 'f3'], [154.25, 'b3'], [155.5, 'c3'], [156.5, 'f3'], [157.5, 'b3'], [158.5, 'c3'],
+    [145, 'f3'], [146.25, 'c3'], [147.5, 'b2'], [148.75, 'f3'], [150, 'c2'], [151.25, 'b3'], [152.5, 'f3'],
+    [153.75, 'c3'], [155, 'b3'], [156.25, 'f2'], [157.5, 'c3'], [158.75, 'b2'], [159.75, 'f3'],
   ]);
 
   // ---------------- DROP 2 (160-192) at 1.25x
   L.at(160).speed(1.3).corridor(176, C);
   twin(L, C, [
-    [161, 'b3'], [162, 'f3'], [163, 'c3'], [164.25, 'b3'], [165.25, 'f3'], [166.25, 'c3'], [167.5, 'b3'],
-    [168.5, 'f3'], [169.5, 'c3'], [170.5, 'b3'], [171.5, 'f3'], [172.5, 'c3'], [173.5, 'b3'], [174.5, 'f3'],
+    // syncopated: a hit every 1.25 beats, so every other one falls between the eighths
+    [161, 'b3'], [162.25, 'f3'], [163.5, 'c3'], [164.75, 'b3'], [166, 'f3'], [167.25, 'c3'], [168.5, 'b3'],
+    [169.75, 'f3'], [171, 'c3'], [172.25, 'b3'], [173.5, 'f3'], [174.75, 'c3'],
   ]);
   L.at(176).portal({ twin: false });
-  L.at(177).jump('spike2');
-  grind(L, 178, 2, { tight: true });           // release 180
-  L.at(180.75).spike({ count: 2 });
-  L.at(182).jump('spike2');
-  grind(L, 183, 2, { tight: true });           // release 185
+  L.at(176.25).jump('spike2');
+  grind(L, 178, 1.5, { tight: true });  // release 179.5
+  L.at(180.25).spike({ count: 2 });
+  L.at(181.25).jump('spike2');
+  L.at(182.5).jump('spike2');
+  grind(L, 183.5, 1.5, { tight: true }); // release 185
   L.at(185.75).spike({ count: 2 });
-  grind(L, 187, 3, { tight: true });           // release 190
+  L.at(186.75).jump('spike2');
+  grind(L, 188, 2, { tight: true });    // release 190
   L.at(190.75).spike({ count: 3 });
 
   // ---------------- OUTRO (192-204)
