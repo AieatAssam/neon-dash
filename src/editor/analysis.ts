@@ -36,6 +36,10 @@ export interface QuickReport {
   stats: { objects: number; cues: number; presses: number; shards: number };
   /** Cue beats (press) the cue bot plays. */
   pressBeats: number[];
+  /** Every press cue as the level has it (taps from hazards included): beat, hold length, flags. */
+  taps: Array<{ beat: number; hold: number; optional: boolean; secret: boolean }>;
+  /** Ceilings as compiled: [fromBeat, toBeat, ceilY]. */
+  ceilings: Array<[number, number, number]>;
 }
 
 export interface CueWindowOut { beat: number; earlyMs: number; lateMs: number; tight: boolean }
@@ -153,6 +157,11 @@ export function quick(doc: EditorDoc): QuickReport {
     levelId: level.id, path: tr.path, diedAt: tr.diedAt, deathCause: tr.cause, endBeat: docEndBeat(doc), issues,
     stats: { objects: level.objects.length, cues: level.cues.length, presses: presses.length, shards: level.objects.filter((o) => o.kind === 'shard').length },
     pressBeats: presses.map((c) => c.beat),
+    taps: level.cues.filter((c) => c.edge === 'press').map((c) => {
+      const rel = level.cues.find((r) => r.edge === 'release' && r.pairOf === c.id);
+      return { beat: c.beat, hold: rel ? rel.beat - c.beat : 0, optional: c.optional, secret: c.secret };
+    }),
+    ceilings: level.corridors.map((c) => [c.fromBeat, c.toBeat, c.ceilY] as [number, number, number]),
   };
 }
 

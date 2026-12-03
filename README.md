@@ -108,6 +108,31 @@ timing variations before it is used, and each level is checked by a bot.
 - A secret level opens with shards; NEXT GOAL on the menu and results always
   names the nearest thing to go for.
 
+### Level editor
+
+Open **EDITOR** from the menu to build levels on any song. Pick an object in
+the dock and tap the beat grid to place it, then drag to move it. Hold an
+object, or double-click it, to edit its settings. The dotted line shows where
+the runner goes. The status pill tells you whether your level is clear, or the
+beat where the runner dies.
+
+- **Play** listens from the playhead, with a metronome.
+- **TEST** plays from the playhead with checkpoints and brings you back where
+  you died.
+- **PROVE IT** runs the solver and times every tap.
+- **Share** makes a `#lvl=` link or a `.json` file. Whoever opens a link sees
+  a preview card and checks the verified badge again on their own device.
+
+Templates and campaign remixes are under *New level*. Your levels stay on this
+device in *Library*. Keyboard shortcuts:
+
+- Space: play
+- T: test
+- Ctrl+Z: undo
+- Ctrl+C / Ctrl+V: copy and paste
+- M: mirror
+- 1-9: pick an object
+
 ### Calibration
 
 Bluetooth headphones and some phones play audio late. Settings, then

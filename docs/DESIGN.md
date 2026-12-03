@@ -1021,3 +1021,53 @@ Boss structure (the finale): call-and-response locked to the song. On the call
 beats the Conductor's baton snaps toward the lane and fires (`bossFire`); the
 bolts land on the answer beats, where an on-beat jump (or flip) dodges. Phases
 change on song sections, and the finisher is a row of on-beat `strike` rings.
+
+## 17. Level editor (`src/editor`)
+
+Opened from the menu's EDITOR entry (`registerMenuEntry`, installed by
+`src/editor/entry.ts`; the screen is lazy-loaded). The editor works on an
+`EditorDoc` (`doc.ts`): `{v, name, author, songId, themeId, startMode,
+difficulty, endBeat, objects: [{id, kind, beat, y, p}]}`. Positions are in beats
+and tiles (beats are quantised to 1/960). `compileDoc` turns a document into an
+ordinary sim `Level` through the level DSL, and `decompileLevel` turns any
+campaign level back into a document, so campaign levels can be remixed.
+
+- **Catalogue** (`catalogue.ts`, `kinds-wave2.ts`). Every placeable kind is one
+  `KindDef`: label, palette group, colour, param schema (`ParamSpec`), icon and
+  grid drawing, hit box, `compile(o, ctx)` and an optional `fromLevel` reader.
+  Palette, inspector, codec and validation are all driven from it. Unknown kinds
+  (from a newer build or a hand-edited file) are kept, drawn as "?" and skipped
+  at compile time with a note.
+- **Cues.** Hazards carry a "Jump tap" param that adds a press half a beat
+  before them in runner and hop modes. The tap lane under the grid holds
+  explicit taps: holds, optional and secret taps, flourishes. Rings carry their
+  own cue. The cue action follows the active mode.
+- **Checks** (`analysis.ts`, run in a module Worker by `client.ts`, with a
+  main-thread fallback). The quick check runs on every edit, debounced. It
+  compiles the doc, runs `validateLevel`, plays the cue bot and traces the
+  ghost path at 8 samples a beat. Each issue is mapped back to object ids.
+  PROVE IT runs the solver with a 150k-node cap and a 25 s time-box (the
+  worker is restarted when that expires). It also measures the survival window
+  of each cue; cues under the level's minimum survival window (`minSurvivalWindowMs`) are marked tight and estimates 1 to 5
+  stars. The 3-shard rule is only a note for custom levels.
+- **History** (`history.ts`): a snapshot command stack, at most 200 entries.
+  Drags and param edits merge into one entry, and no-op edits are dropped.
+- **Codec** (`codec.ts`): `ND` + version + flags, then a string table and
+  delta-coded varints. Numbers are signed varints ×960. The payload is
+  deflate-raw (CompressionStream) and base64url. Decoding caps every input:
+  200k-character codes, a 512 kB inflated payload, 8-byte varints, 3000
+  objects and 16 params per object. Values are clamped to the schema and text
+  is sanitised; nothing is ever evaluated. Links are `#lvl=<code>` and warn
+  above 8 kB. Files are JSON (`{kind: 'neon-dash-level', v, doc}`).
+- **Verified badge.** The link's verified flag is only a claim. The preview
+  card (`share.ts`) re-proves the level on the opening device, and the library
+  stores proof only as the level id the proof was made for.
+- **Playing.** `registerCustomLevel(level)` (`src/app/levels.ts`, id
+  `custom-<hash>`) makes the compiled level startable through `Game.start` /
+  `Game.startAt(id, beat)`, like daily and endless levels. TEST starts practice
+  from a checkpoint at the playhead. Shift+T or "Play full run" is a normal run
+  that ends on the results screen. Custom runs never record progress, XP,
+  missions or ghosts. After `toMenu()`, the editor's `menuHooks` entry reopens
+  it at the death beat. A chosen theme is mapped with `THEMES[level.id]`.
+- **Library** (`library.ts`): localStorage through `storage.ts`. It holds an
+  index plus one key per document (80 levels at most) and per-device prefs.
