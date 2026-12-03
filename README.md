@@ -1,21 +1,74 @@
+<div align="center">
+
 # NEON DASH
 
-A one-tap rhythm auto-runner with neon rave visuals. The track runs to the
-music, every obstacle sits on the beat, and hitting the beat exactly is what
-scores. Chain PERFECTs to raise the multiplier, fill the hype meter and
-trigger OVERDRIVE.
+**A one-button rhythm runner where the level *is* the song.**
+Every obstacle lands on the beat. Hit the beat dead-on and the whole rave lights up.
 
-It runs in any modern browser, on phones and desktops, and works offline once
-loaded (it is an installable PWA).
+### [▶ Play it now in your browser](https://aieatassam.github.io/neon-dash/)
+
+Free · no install · no account · phone, tablet or desktop · works offline once loaded
+
+![The drop hits: the runner on the ceiling lane at 1.2x speed under a neon sun](docs/media/render-drop-desktop.png)
+
+</div>
+
+## Why you'll keep hitting retry
+
+- **You play the music.** The track is the clock: jumps, lasers, drops and
+  speed-ups are all locked to the beat, so playing well feels like drumming
+  along.
+- **Perfect timing is the whole game.** Every tap is graded PERFECT, GREAT or
+  OK. Chain PERFECTs to climb a x4 multiplier, charge the hype meter and blow
+  the level open into **OVERDRIVE**.
+- **One button, many ways to use it.** Jump, fly, flip gravity, zigzag,
+  hop in mid-air, grind rails, ride teleports, and steer two mirrored runners
+  at once.
+- **A boss that conducts the song.** The finale ends in a call-and-response
+  duel with THE CONDUCTOR and an eight-hit finishing combo.
+- **Back in a third of a second.** Crash, tap, go. No menus between you and
+  the next attempt.
+- **Always something to chase.** S+ ranks, hidden shards, missions, daily
+  quests, a new Daily Remix level every day, an Endless mode, your own ghost
+  to race, and skins and trails to unlock. Rumour has it the shards open
+  something, too.
+- **Build your own.** A full level editor on any of the songs, with levels
+  shared as a single link.
 
 | | |
 | --- | --- |
-| ![The first drop on desktop](docs/media/render-drop-desktop.png) | ![OVERDRIVE on desktop](docs/media/render-overdrive-desktop.png) |
-| ![The level select on desktop](docs/media/ui-menu-1440x900.png) | ![Results on desktop](docs/media/ui-results-1440x900.png) |
+| ![The Conductor's second phase: dodging bolts under a ceiling of spikes with a 166 combo](docs/media/wave2-boss-phase2.png) | ![The finishing blows: hit 5 of 8 on the boss with a 207 combo](docs/media/wave2-finisher.png) |
+| ![Twin mode in OVERDRIVE: a mirrored runner on the ceiling](docs/media/wave2-twin.png) | ![Beat blocks phasing in on the beat, with a PERFECT and a x2 multiplier](docs/media/wave2-beat-blocks.png) |
+
+<div align="center">
 
 | | | | |
 | --- | --- | --- | --- |
-| ![The level select on a phone](docs/media/ui-menu-390x844.png) | ![The first drop on a phone](docs/media/render-drop-portrait.png) | ![OVERDRIVE on a phone](docs/media/render-overdrive-portrait.png) | ![Results on a phone](docs/media/ui-results-390x844.png) |
+| ![Level select on a phone](docs/media/wave2-ui-menu-390x844.png) | ![The first drop on a phone](docs/media/render-drop-portrait.png) | ![OVERDRIVE on a phone](docs/media/render-overdrive-portrait.png) | ![An S+ result on a phone](docs/media/ui-results-390x844.png) |
+
+</div>
+
+## The levels
+
+Eight hand-built levels, each on its own original track, from a gentle first
+lesson to a boss fight at 164 BPM.
+
+| # | Level | BPM | Difficulty | What's in it |
+| --- | --- | --- | --- | --- |
+| 1 | First Spark | 118 | easy | learn to jump, fly and ride rings |
+| 2 | Chrome Heartbeat | 128 | normal | gravity flips and mid-air hops over the void |
+| 3 | Voltage Alley | 136 | hard | lasers that fire on the beat, a zigzag run at the drop |
+| 4 | Glass Circuit | 132 | hard | blocks that blink with the music, teleport gates |
+| 5 | Acid Rain | 144 | harder | a shrunken zigzag under falling lasers |
+| 6 | Twin Signal | 140 | harder | grind rails and a mirrored twin on the ceiling |
+| 7 | Overclock | 156 | insane | all five modes, a fake-out and a tightrope |
+| 8 | Final Frequency | 164 | insane+ | everything, then THE CONDUCTOR |
+
+Stuck? Every level can be played in **Practice** with checkpoints, even
+before you unlock it.
+
+All music and sound effects are original and synthesized in code. The game
+ships no audio files.
 
 ## How to play
 
@@ -69,7 +122,7 @@ Each level hides three shards off the main line.
 
 ### Modes
 
-- **Campaign**: nine hand-built levels (below), the last one secret. A level
+- **Campaign**: the eight levels above. A level
   unlocks when the one before it is cleared or reached 60%; locked levels are
   always open in Practice, which respawns you at the last checkpoint.
 - **Daily Remix**: a new generated level every day, the same for everyone,
@@ -77,26 +130,12 @@ Each level hides three shards off the main line.
 - **Endless**: an infinite generated run over a looping track that gets harder
   every stage. Death ends the run; retry the same seed or draw a new one.
 - **Remix**: on a cleared level card, REMIX generates a new level on that
-  level's song (levels 1-7; the boss and secret songs have no remix).
+  level's song (levels 1-7).
 
 Generated levels are fair by construction: every phrase is proven against
 timing variations before it is used, and each level is checked by a bot.
 
-| # | Level | BPM | Difficulty | Modes and mechanics |
-| --- | --- | --- | --- | --- |
-| 1 | First Spark | 118 | easy | runner, jet, rings; a first (dark) beat block |
-| 2 | Chrome Heartbeat | 128 | normal | runner, flip, hop |
-| 3 | Voltage Alley | 136 | hard | runner, jet, flip, zig, beat lasers |
-| 4 | Glass Circuit | 132 | hard | beat blocks, teleport gates, a jet wire, flip |
-| 5 | Acid Rain | 144 | harder | runner, jet, zig (+mini) |
-| 6 | Twin Signal | 140 | harder | grind rails, TWIN (a mirrored runner on the ceiling) |
-| 7 | Overclock | 156 | insane | all five modes |
-| 8 | Final Frequency | 164 | insane+ | everything, crushers, and the boss THE CONDUCTOR |
-| 9 | Afterhours (secret) | 124 | easy to clear, hard to S+ | a long flow lap through every mechanic; opens with 12 shards |
-
-![The Conductor's second phase](docs/media/wave2-boss-phase2.png)
-
-### Wave 2 mechanics
+### More mechanics
 
 - **Beat blocks** blink on the beat: A blocks are lit on even beats, B on odd
   ones. A lit block is solid (or deadly); a dark one you pass through. Each
@@ -138,8 +177,8 @@ twin mirroring your own spikes).
   like ON THE GRID and METRONOME on your results and share card.
 - **Share and challenge**: a result card image to share, and challenge links
   that put a score to beat (and your ghost) on a friend's HUD.
-- A secret level opens with shards; NEXT GOAL on the menu and results always
-  names the nearest thing to go for.
+- NEXT GOAL on the menu and results always names the nearest thing to go
+  for.
 
 | | | |
 | --- | --- | --- |
