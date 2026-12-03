@@ -862,7 +862,7 @@ npm run build          # tsc strict + vite build to dist/
 
 In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue')`.
 
-## 12. Known gaps (end of phase 1)
+## 12. Known gaps
 
 - **Audio.** The placeholder synth (`src/audio/synth/placeholder.ts`) has
   only been checked by its structure, never listened to. Agent C replaces it.
@@ -887,20 +887,22 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   | first-spark | 21 | 5 | 2 | 1 | casual <= 8, novice <= 25 |
   | chrome-heartbeat | >250 (7% clear) | 34 | 4 | 2 | casual 10-40 |
   | voltage-alley | >250 (2%) | 48 | 7 | 2 | casual 30-90, skilled 5-20 |
-  | glass-circuit | >250 (0%) | 46 | 7 | 3 | skilled 8-30 (missed: 7) |
+  | glass-circuit | >250 (0%) | 78 | 9 | 4 | skilled 8-30 |
   | acid-rain | >250 (0%) | >250 (2%) | 21 | 7 | skilled 15-60 |
-  | twin-signal | >250 (0%) | 220 (72%) | 12 | 5 | skilled 20-70 (missed: 12) |
+  | twin-signal | >250 (0%) | >250 (0%) | 26 | 8 | skilled 20-70 |
   | overclock | >250 (0%) | >250 (0%) | 43 | 12 | skilled 40-150, expert <= 40 |
-  | final-frequency | >250 (0%) | >250 (0%) | 18 | 7 | skilled 60-200 (missed: 18), expert <= 60 |
+  | final-frequency | >250 (0%) | >250 (0%) | 94 | 15 | skilled 60-200, expert <= 60 |
   | afterhours (secret) | 39 | 10 | 2 | 1 | casual <= 15 |
 
-  No cue takes more than 15% of any tier's deaths on any level. The new
-  levels hold their survival-window floors (HARD +-90 ms, HARDER/INSANE+
-  +-70 ms, afterhours +-110 ms), and that floor is why glass-circuit,
-  twin-signal and final-frequency land under their targets: at about one
-  press per beat, a cue that every tier can hit +-70 ms cannot be made riskier
-  without breaking the floor. Raising them further needs longer levels or
-  denser charts, not tighter cues.
+  All 13 per-level verdicts pass (`LEVEL_TARGETS` in `src/bots/report.ts`).
+  Final Frequency is the hardest level and its boss is the peak: the
+  FORTISSIMO bolts are its top killers (9% of skilled deaths at most). The
+  survival-window floors hold (HARD +-90 ms, HARDER/INSANE+ +-70 ms,
+  afterhours +-110 ms); the extra difficulty comes from longer unbroken
+  chains, syncopation (twin hits every 1.25 beats), precision gaps and jet
+  steering, not tighter cues. Glass Circuit sits at the bottom of its band
+  (skilled 9). No targeted tier has a cue above 15% of its deaths; the
+  untargeted novice tier does at one early Chrome Heartbeat spike.
   The tiers are model hypotheses, not measured players. The hard-level
   skilled medians depend on how often a first-sight cue is timed by eye (a
   guessed 50%): at 0% and 100% overclock skilled is 29 and 58. Calibrate
