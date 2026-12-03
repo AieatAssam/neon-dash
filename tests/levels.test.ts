@@ -32,7 +32,8 @@ for (const entry of LEVELS) {
     }
   });
   test(`${entry.id}: every required cue survives its difficulty's timing error (±110/90/70 ms)`, () => {
-    const min = minSurvivalWindowMs(level) - 5;
+    // the secret flow level is generous: ±110 ms whatever its stars
+    const min = (entry.secret ? 110 : minSurvivalWindowMs(level)) - 5;
     const tight = cueSurvivalWindows(level).filter((w) => w.earlyMs > -min || w.lateMs < min);
     assert.deepEqual(tight, []);
   });
@@ -46,9 +47,9 @@ for (const entry of LEVELS) {
       .filter((w) => w.kind === 'release' && !w.optional && (w.early > -min || w.late < min));
     assert.deepEqual(tight, []);
   });
-  test(`${entry.id}: 55-95 s long`, () => {
+  test(`${entry.id}: 55-95 s long (the secret flow level up to 110 s)`, () => {
     const secs = (level.endBeat * 60) / level.song.bpm;
-    assert.ok(secs >= 55 && secs <= 95, `${secs}s`);
+    assert.ok(secs >= 55 && secs <= (entry.secret ? 110 : 95), `${secs}s`);
   });
 }
 

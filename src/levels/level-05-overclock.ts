@@ -166,6 +166,8 @@ export function buildOverclock(): Level {
   // ---- fitted geometry
   slabs(L, hops, 49, 62.6);
   slabs(L, hops2, 129, 142.6);
+  // wave 2: a beat flourish in the fake-out, right before the silence
+  L.at(148).flourish();
   const tr = L.trace();
   // flip lanes: armed close to every flip
   L.hazardLane(32.8125, 47.75, tr, { ceil: 6, slack: 0.25, clear: 1.2, every: 0.125 });

@@ -116,6 +116,22 @@ export const THEMES: Record<string, Theme> = {
     id: 'overclock', name: 'Overclock', skyTop: '#0e0000', skyBottom: '#4a0608', horizon: '#ff5a1a',
     accent: '#ffd9c2', accent2: '#ff3a2a', ground: '#0e0203', hazard: '#ff2bd6', weather: 'ash', sun: 'stripes', skyline: 0.75, lasers: 1.5,
   }),
+  'glass-circuit': makeTheme({
+    id: 'glass-circuit', name: 'Glass Circuit', skyTop: '#010a14', skyBottom: '#0c3a52', horizon: '#e6fdff',
+    accent: '#8ff4ff', accent2: '#ffffff', ground: '#02101a', shard: '#ffb21a', weather: 'data', sun: 'ring', skyline: 0.6, lasers: 0.9,
+  }),
+  'twin-signal': makeTheme({
+    id: 'twin-signal', name: 'Twin Signal', skyTop: '#0a0214', skyBottom: '#2a0c3a', horizon: '#2affd5',
+    accent: '#2affd5', accent2: '#c86bff', ground: '#08030f', shard: '#ffe600', weather: 'sparks', sun: 'eclipse', skyline: 0.8, lasers: 1.2,
+  }),
+  'final-frequency': makeTheme({
+    id: 'final-frequency', name: 'Final Frequency', skyTop: '#000000', skyBottom: '#1c1102', horizon: '#ffcf4a',
+    accent: '#ffd76a', accent2: '#fff1c8', ground: '#050300', hazard: '#ff2350', shard: '#19f6ff', weather: 'embers', sun: 'eclipse', skyline: 0.5, lasers: 1.6,
+  }),
+  afterhours: makeTheme({
+    id: 'afterhours', name: 'Afterhours', skyTop: '#02041a', skyBottom: '#2a1a5e', horizon: '#ff9ac8',
+    accent: '#7aa8ff', accent2: '#c49bff', ground: '#03051a', shard: '#b6ff00', weather: 'dust', sun: 'stripes', skyline: 0.65, lasers: 0.6,
+  }),
   'endless-grid': makeTheme({
     id: 'endless-grid', name: 'Endless Grid', skyTop: '#06061f', skyBottom: '#1a1350', horizon: '#ff2bd6',
     accent: '#19f6ff', accent2: '#8a5cff', ground: '#09061c', weather: 'dust', sun: 'ring', skyline: 0.7, lasers: 1.2,

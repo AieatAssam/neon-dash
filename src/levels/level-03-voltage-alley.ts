@@ -151,6 +151,9 @@ export function buildVoltageAlley(): Level {
   for (const b of [161, 162]) L.at(b).cue('press', 'jump', { optional: true });
 
   // ---- fitted geometry: tunnels around the traced on-beat paths
+  // wave 2: beat flourishes (optional style cues) and dark beat blocks to run through
+  for (const b of [14, 28]) L.at(b).flourish();
+  L.at(10.25).beatBlock(10.75, { ab: 'B', role: 'hazard', h: 1.2 });
   const tr1 = L.trace();
   L.hazardLane(48.75, 63.5, tr1, { ceil: 7, slack: 0.5, clear: 1.6 });
   //L.gates([53.75, 61.75], tr1, { ceil: 7, gap: 3.6, slack: 0.25 });

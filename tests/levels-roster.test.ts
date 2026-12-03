@@ -7,10 +7,29 @@ import { validateLevel } from '../src/sim/validate';
 import { noiseCheck } from '../scripts/level-noise-check';
 
 const ORDER = ['first-spark', 'chrome-heartbeat', 'voltage-alley', 'acid-rain', 'overclock'];
+const WAVE2 = ['glass-circuit', 'twin-signal', 'final-frequency', 'afterhours'];
+const ALL = ['first-spark', 'chrome-heartbeat', 'voltage-alley', 'glass-circuit', 'acid-rain', 'twin-signal', 'overclock', 'final-frequency', 'afterhours'];
 
-test('roster: five levels in menu order with rising difficulty and menu metadata', () => {
-  assert.deepEqual(LEVELS.slice(0, 5).map((e) => e.id), ORDER);
-  LEVELS.slice(0, 5).forEach((e, i) => {
+test('roster: nine levels in menu order (rising difficulty, the secret level last)', () => {
+  assert.deepEqual(LEVELS.map((e) => e.id), ALL);
+  const open = LEVELS.filter((e) => !e.secret);
+  for (let i = 1; i < open.length; i++) assert.ok((open[i].difficulty ?? 0) >= (open[i - 1].difficulty ?? 0), open[i].id);
+  const secret = LEVELS.filter((e) => e.secret);
+  assert.deepEqual(secret.map((e) => [e.id, e.unlock?.shards]), [['afterhours', 12]]);
+  for (const e of LEVELS) {
+    assert.equal(e.songId, e.id);
+    assert.equal(e.themeId, e.id);
+    assert.ok(e.tagline && e.tagline.length < 60, `${e.id} tagline`);
+    const level = getLevel(e.id);
+    assert.equal(level.difficulty, e.difficulty, e.id);
+    assert.equal(level.song, SONGS[e.id], `${e.id} uses its own chart`);
+    assert.equal(e.bpm, level.song.bpm);
+  }
+});
+
+test('roster: the first five keep their stars', () => {
+  ORDER.forEach((id, i) => {
+    const e = LEVELS.find((x) => x.id === id)!;
     assert.equal(e.difficulty, i + 1, e.id);
     assert.equal(e.songId, e.id);
     assert.equal(e.themeId, e.id);
@@ -22,7 +41,7 @@ test('roster: five levels in menu order with rising difficulty and menu metadata
   });
 });
 
-for (const id of ORDER) {
+for (const id of [...ORDER, ...WAVE2]) {
   const level = getLevel(id);
   const entry = LEVELS.find((e) => e.id === id)!;
 

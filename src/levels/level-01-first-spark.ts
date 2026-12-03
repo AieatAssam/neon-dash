@@ -122,6 +122,10 @@ export function buildFirstSpark(): Level {
   L.at(146).jump('spike');
   for (const b of [148, 149, 150, 152]) L.at(b).cue('press', 'jump', { optional: true });
 
+  // wave 2: beat flourishes (optional style cues) and a dark beat block to run through
+  for (const b of [14, 48, 94, 126]) L.at(b).flourish();
+  L.at(52.25).beatBlock(52.75, { ab: 'B', role: 'hazard', h: 1.2 });
+  L.at(53.25).beatBlock(53.75, { ab: 'A', role: 'hazard', h: 1.2 });
   const tr = L.trace();
   L.gates([130, 132, 134, 138, 140], tr, { ceil: 8, gap: 4.2, slack: 0.3 });
   // shard 2: tucked under the ceiling between two gates

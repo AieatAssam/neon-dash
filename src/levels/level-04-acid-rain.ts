@@ -160,6 +160,8 @@ export function buildAcidRain(): Level {
   for (const b of [184.5, 185.5, 186.5]) { L.at(b).cue('press', 'jump', { optional: true }); acid(b); }
 
   // ---- fitted geometry
+  // wave 2: beat flourishes (optional style cues)
+  for (const b of [22, 176]) L.at(b).flourish();
   const tr = L.trace();
   // jet lanes: lethal floor/ceiling only where the beat line never goes
   L.hazardLane(48.75, 63.5, tr, { ceil: 7, slack: 0.5, clear: 1.7 });

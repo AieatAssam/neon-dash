@@ -178,6 +178,8 @@ export function buildChromeHeartbeat(): Level {
   slabs(L, lubs2, 0.9);
 
   // ---- fitted geometry around the traced on-beat path
+  // wave 2: beat flourishes (optional style cues)
+  for (const b of [44, 136]) L.at(b).flourish();
   const tr = L.trace();
   // intro: lasers fire overhead on every other beat (look, don't touch)
   L.beatLasers(4, 31, tr, { ceil: 9, every: 2, on: 0.5, margin: 2.5 });
