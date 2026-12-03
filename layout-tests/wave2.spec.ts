@@ -22,7 +22,7 @@ async function boot(page: Page, errors: string[], init?: () => void, path = '/')
 const learned = () => {
   if (sessionStorage.getItem('seeded')) return;
   sessionStorage.setItem('seeded', '1');
-  localStorage.setItem('neon-dash:tutorial', JSON.stringify({ v: 1, learned: { jump: 1, ring: 1, flip: 1, hop: 1, jet: 1, zig: 1 } }));
+  localStorage.setItem('neon-dash:tutorial', JSON.stringify({ v: 1, learned: { jump: 1, ring: 1, flip: 1, hop: 1, jet: 1, zig: 1 }, hints: { flourish: 1 } }));
 };
 
 /** Wait until the run is past the count-in (seek is a no-op before that). */
@@ -227,7 +227,7 @@ for (const vp of VIEWPORTS) {
     await boot(page, errors, () => {
       if (sessionStorage.getItem('seeded')) return;
       sessionStorage.setItem('seeded', '1');
-      localStorage.setItem('neon-dash:tutorial', JSON.stringify({ v: 1, learned: { jump: 1, ring: 1, flip: 1, hop: 1, jet: 1, zig: 1 } }));
+      localStorage.setItem('neon-dash:tutorial', JSON.stringify({ v: 1, learned: { jump: 1, ring: 1, flip: 1, hop: 1, jet: 1, zig: 1 }, hints: { flourish: 1 } }));
       const lv = (a: number, c: number, s: number, r: string | null, p: number, sh: number) => ({ attempts: a, clears: c, bestScore: s, bestAccuracy: 0.9, bestRank: r, bestProgress: p, shards: sh, bestCombo: 40 });
       localStorage.setItem('neon-dash:save', JSON.stringify({ v: 2, levels: { 'first-spark': lv(5, 2, 82800, 'S', 1, 7), 'chrome-heartbeat': lv(12, 1, 60000, 'A', 1, 3), 'voltage-alley': lv(20, 0, 0, null, 0.55, 1) },
         profile: { xp: 2600, totals: { attempts: 37 }, bestCombo: 60, deaths: { 'voltage-alley': [0, 0, 0, 1, 0, 2, 3, 1, 0, 0, 5, 8, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } } }));

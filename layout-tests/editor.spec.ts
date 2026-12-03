@@ -16,7 +16,7 @@ async function boot(page: Page, errors: string[], path = '/', seed: Record<strin
   await page.addInitScript((seed) => {
     if (sessionStorage.getItem('seeded')) return;
     sessionStorage.setItem('seeded', '1');
-    localStorage.setItem('neon-dash:tutorial', JSON.stringify({ v: 1, learned: { jump: 1, ring: 1, flip: 1, hop: 1, jet: 1, zig: 1 } }));
+    localStorage.setItem('neon-dash:tutorial', JSON.stringify({ v: 1, learned: { jump: 1, ring: 1, flip: 1, hop: 1, jet: 1, zig: 1 }, hints: { flourish: 1 } }));
     for (const [k, v] of Object.entries(seed)) localStorage.setItem(`neon-dash:${k}`, JSON.stringify(v));
   }, seed);
   await page.goto(path);
