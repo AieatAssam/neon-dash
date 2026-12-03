@@ -85,6 +85,7 @@ export class DomUI implements GameUI {
     click('calBannerGo', () => { markCalibrationPrompted(); $('calBanner').hidden = true; this.openPanel('calib'); });
     click('calBannerNo', () => { markCalibrationPrompted(); $('calBanner').hidden = true; });
     click('pauseBtn', () => game.pause());
+    click('deathPractice', () => game.practiceSection());
     click('resumeBtn', () => game.resume());
     click('restartBtn', () => game.retry());
     click('pauseMenuBtn', () => game.toMenu(), true);
@@ -231,6 +232,10 @@ export class DomUI implements GameUI {
     // honest near-miss line: only when it is actually true
     close.hidden = o.practice || o.progress < 0.9;
     if (!close.hidden) close.textContent = `${Math.max(1, 100 - pc)}% from the finish`;
+    // death loop: one tap into practice from the checkpoint before this spot (never forced)
+    const chip = $('deathPractice');
+    chip.hidden = !o.practiceChip;
+    if (o.practiceChip) pop(chip, [{ transform: 'scale(.8)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], 200, 'ease-out');
     pop($('deathLine'), [{ transform: 'scaleX(1.25) scaleY(.6)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], 140, 'ease-out');
     if (o.flags) this.toastFlags(o.flags.newAchievements, o.flags.newCosmetics);
   }

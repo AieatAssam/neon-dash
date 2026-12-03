@@ -20,6 +20,8 @@ export interface DeathInfo {
   practice: boolean;
   /** Full record flags (achievements, XP) when the game passes them. */
   flags?: RecordFlags;
+  /** Death loop (5 deaths in one stretch, no new best): offer PRACTICE THIS SECTION (calls game.practiceSection()). */
+  practiceChip?: boolean;
 }
 
 /** The fields of RecordFlags the results screen needs (older callers pass only the first three). */

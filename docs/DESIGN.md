@@ -135,7 +135,15 @@ before), pit, deco (renderer hint, no collision).
   tighter: touch input on phones jitters by 17-50 ms. `tests/judge.test.ts`
   pins the windows end to end (34 ms PERFECT, 36 ms GREAT, 124 ms OK).
 - Practice: restarts at the last checkpoint snapshot. Practice runs are
-  flagged in `RunResults` and do not set the best score.
+  flagged in `RunResults` and do not set the best score. Checkpoint objects
+  sit at section starts and emit `checkpoint` events in both modes; only
+  practice keeps snapshots.
+- Death-loop help: normal mode always restarts from 0 (genre convention).
+  After 5 deaths within ±4 beats of each other with no new best on that
+  level, the death flash offers PRACTICE THIS SECTION (`Game.practiceSection()`):
+  a practice run is fast-forwarded quietly with the cue bot to the latest
+  checkpoint before the death spot and resumes there with the 2-beat lead-in.
+  Never forced; the flash waits 1.6 s for it and any other tap retries.
 
 ## 6. Sim API (`src/sim/run.ts`, `src/sim/solver.ts`)
 

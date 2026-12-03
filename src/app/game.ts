@@ -665,6 +665,53 @@ export class Game {
     }
   }
 
+  /**
+   * Death-loop help: deaths since the last new best on this level, by beat.
+   * Five in the same ~8-beat stretch offer PRACTICE THIS SECTION on the flash.
+   */
+  private deathBeats: number[] = [];
+  private deathLevel = '';
+
+  /** The latest checkpoint object before world x (practice can start there), or null. */
+  private checkpointBefore(x: number): { id: number; x: number } | null {
+    let best: { id: number; x: number } | null = null;
+    for (const o of this.level.objects) if (o.kind === 'checkpoint' && o.x < x - 1 && (!best || o.x > best.x)) best = { id: o.id, x: o.x };
+    return best;
+  }
+
+  /** Normal mode: record this death; true when the practice chip should be offered. */
+  private noteDeathLoop(newBest: boolean): boolean {
+    if (this.mode !== 'normal' || this.kind === 'endless' || this.bot) return false;
+    if (this.deathLevel !== this.level.id || newBest) { this.deathLevel = this.level.id; this.deathBeats = []; }
+    const b = this.run.state.beat;
+    this.deathBeats.push(b);
+    if (this.deathBeats.length > 40) this.deathBeats.shift();
+    const near = this.deathBeats.filter((d) => Math.abs(d - b) <= 4).length;
+    return near >= 5 && this.checkpointBefore(this.run.state.x) !== null;
+  }
+
+  /**
+   * One tap from the death flash: practice mode from the latest checkpoint
+   * before where the run just ended (normal mode still restarts from 0).
+   * The practice run is fast-forwarded there quietly with the cue bot.
+   */
+  practiceSection(): void {
+    if (this.screen !== 'dead' || this.kind === 'endless') return;
+    const cp = this.checkpointBefore(this.run.state.x);
+    this.deathBeats = [];
+    this.mode = 'practice';
+    this.audio.stop(0.02);
+    const run = new Run(this.level, { practice: true });
+    if (cp) {
+      for (const e of cueInputs(this.level)) run.input(e.down, e.t);
+      const end = timeAtBeat(this.level.timeline, this.level.endBeat);
+      while (run.state.status === 'running' && run.state.t < end && !run.checkpoints.some((c) => c.objId === cp.id)) run.stepOnce();
+      run.drainEvents();
+    }
+    this.run = run;
+    this.beginAttempt(!run.checkpoints.length);
+  }
+
   /** The death flash offers a choice (practice chip): keep it up long enough to tap. */
   holdDeathFlash(): void {
     if (this.screen === 'dead') this.deathHold = DEATH_CHIP_RETRY;
@@ -701,7 +748,9 @@ export class Game {
       return;
     }
     const flags = recordRun(this.progress, r, ids);
-    this.ui.showDeath({ progress: r.progress, attempt: this.attempts, best: levelProgress(this.progress, this.level.id).bestProgress, newBest: flags.newBestProgress, practice: this.mode === 'practice', flags });
+    const practiceChip = this.noteDeathLoop(flags.newBestProgress);
+    if (practiceChip) this.deathHold = DEATH_CHIP_RETRY;
+    this.ui.showDeath({ progress: r.progress, attempt: this.attempts, best: levelProgress(this.progress, this.level.id).bestProgress, newBest: flags.newBestProgress, practice: this.mode === 'practice', flags, practiceChip });
   }
 
   private onComplete(r: RunResults): void {
