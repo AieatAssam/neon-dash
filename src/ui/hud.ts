@@ -36,6 +36,8 @@ export class Hud {
   private best = 0;
   private passedBest = false;
   private lastBeatInt = -1;
+  /** The running beat-ring approach animation (one WAAPI animation per beat, no per-frame style writes). */
+  private ringAnim: Animation | null = null;
   private practice = false;
   private cpCount = 0;
   private endless = false;
@@ -250,15 +252,34 @@ export class Hud {
     // beat indicator: an approach ring that closes onto the core on every beat
     const phase = v.beatPhase;
     const bi = Math.floor(v.beat);
-    if (v.screen === 'play' && v.run.status === 'running') {
-      const rm = reducedMotion();
-      E.beatRing.style.transform = `scale(${(1 + (rm ? 0.3 : 0.75) * (1 - phase)).toFixed(3)})`;
-      E.beatRing.style.opacity = (0.25 + 0.75 * phase).toFixed(2);
+    const live = v.screen === 'play' && v.run.status === 'running' && game.frameSongTime >= game.run.state.t - 0.004;
+    if (live) {
+      if (bi !== this.lastBeatInt || !this.ringAnim) {
+        // the approach ring closes onto the core over one beat: a compositor animation started on
+        // each beat at the current phase (the frame loop never touches its style)
+        const rm = reducedMotion();
+        const beatMs = 60000 / v.level.song.bpm;
+        this.ringAnim?.cancel();
+        try {
+          this.ringAnim = E.beatRing.animate(
+            [{ transform: `scale(${rm ? 1.3 : 1.75})`, opacity: 0.25 }, { transform: 'scale(1)', opacity: 1 }],
+            { duration: beatMs, fill: 'forwards' },
+          );
+          this.ringAnim.currentTime = phase * beatMs;
+        } catch {
+          E.beatRing.style.transform = `scale(${(1 + (rm ? 0.3 : 0.75) * (1 - phase)).toFixed(3)})`;
+          E.beatRing.style.opacity = (0.25 + 0.75 * phase).toFixed(2);
+        }
+      }
       if (bi !== this.lastBeatInt && v.beat >= 0) {
         const down = ((bi % v.level.song.beatsPerBar) + v.level.song.beatsPerBar) % v.level.song.beatsPerBar === 0;
         E.beatCore.dataset.down = down ? '1' : '0';
         pop(E.beatCore, [{ transform: `scale(${down ? 1.9 : 1.5})`, opacity: 1 }, { transform: 'scale(1)', opacity: 0.7 }], 180, 'ease-out');
       }
+    } else if (this.ringAnim) {
+      // paused, dead or counting in: the ring rests until the beat runs again
+      this.ringAnim.cancel();
+      this.ringAnim = null;
     }
     this.lastBeatInt = bi;
     // count-in (pause resume and practice lead-in): the song plays ahead of the sim
@@ -266,7 +287,7 @@ export class Hud {
     if (v.screen === 'play') {
       const st = game.run.state;
       const song = game.level.song;
-      const t = game.songTime();
+      const t = game.frameSongTime;
       if (st.t > 0.1 && t < st.t - 0.004) {
         const sb = ((t - song.offsetSec) * song.bpm) / 60;
         count = Math.max(0, Math.floor(st.beat + 1e-6) - Math.floor(sb));

@@ -17,7 +17,7 @@ import { cueInputs } from '../sim/solver';
 import { timeAtBeat } from '../sim/timeline';
 import { Camera } from '../render/camera';
 import { createRenderer } from '../render/index';
-import type { Quality, Renderer, RenderStats, Screen } from '../render/types';
+import type { Quality, Renderer, RenderStats, Screen, ViewState } from '../render/types';
 import { HAPTICS, hapticFor, layerTargets, sfxFor, type HapticName, type SfxCall } from './feedback';
 import { InputRouter } from './input';
 import { chartForId, dailyId, generatedEntry, isResolvedCheaply, levelKind, levelName, resolveLevel, type LevelKind, type ResolvedLevel } from './levels';
@@ -103,6 +103,9 @@ export function setQualityDetector(f: (() => Quality) | null): void {
   qualityDetector = f;
 }
 
+/** Campaign level ids (cosmetics unlock checks); built once, not per frame. */
+const LEVEL_IDS: readonly string[] = LEVELS.map((e) => e.id);
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export class Game {
@@ -130,6 +133,11 @@ export class Game {
   endlessOver = false;
   lastEndless: EndlessSummary | null = null;
   lastJudge: JudgeInfo | null = null;
+  /**
+   * The heard song time this frame's view was built at (UI reads it instead of
+   * asking the engine again: engine.songTime() advances its smoothing state).
+   */
+  frameSongTime = 0;
 
   private renderer: Renderer;
   private quality: Quality;
@@ -157,6 +165,8 @@ export class Game {
   private preloadWanted: SongChart | null = null;
   private preloadTimer = 0;
   private playPreloadTimer = 0;
+  /** ViewState.settings, rebuilt only when the settings change (no per-frame allocation). */
+  private viewSettings: ViewState['settings'] | null = null;
 
   constructor(private canvas: HTMLCanvasElement, surface: HTMLElement, readonly ui: GameUI) {
     this.settings = loadSettings();
@@ -270,6 +280,7 @@ export class Game {
 
   updateSettings(patch: Partial<Settings>): void {
     this.settings = { ...this.settings, ...patch };
+    this.viewSettings = null;
     saveSettings(this.settings);
     this.applyAudioSettings();
     if (patch.quality) this.setQuality(this.resolveQuality(), true);
@@ -483,6 +494,7 @@ export class Game {
     this.trackPerf(dt);
     this.input.pollGamepads();
     let songTime = this.audio.songTime();
+    this.frameSongTime = songTime;
     if (this.screen === 'play') {
       this.stepTo(songTime);
       if (this.screen === 'play') this.syncLayers();
@@ -499,9 +511,9 @@ export class Game {
       songTime, camera: this.camera, aspect: this.cssW / this.cssH, realTime: now / 1000, dt,
       sinceDeath: this.deathAt !== null ? (now - this.deathAt) / 1000 : null,
       sinceComplete: this.completeAt !== null ? (now - this.completeAt) / 1000 : null,
-      settings: { reducedFlash: this.settings.reducedFlash, shake: this.settings.reducedMotion ? 0 : this.settings.shake, showCueMarkers: this.settings.showCueMarkers, fxIntensity: this.settings.fxIntensity },
+      settings: this.viewSettings ??= { reducedFlash: this.settings.reducedFlash, shake: this.settings.reducedMotion ? 0 : this.settings.shake, showCueMarkers: this.settings.showCueMarkers, fxIntensity: this.settings.fxIntensity },
       energy: this.energy,
-      cosmetics: equippedCosmetics(LEVELS.map((e) => e.id)),
+      cosmetics: equippedCosmetics(LEVEL_IDS),
       reducedMotion: this.settings.reducedMotion,
     });
     const events = this.renderEvents;

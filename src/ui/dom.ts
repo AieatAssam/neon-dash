@@ -12,6 +12,7 @@ import { EndlessOver } from './endless';
 import { endlessId, randomSeed } from '../app/levels';
 import type { EndlessSummary } from '../app/game';
 import { Hud } from './hud';
+import { gamepadsConnected } from '../app/input';
 import { levelIds, levelInfo } from './levelinfo';
 import { Locker } from './locker';
 import { Menu } from './menu';
@@ -36,6 +37,7 @@ export class DomUI implements GameUI {
   /** Achievements toasted during the current attempt (also listed on its results screen). */
   private runAch: string[] = [];
   private current: ScreenId | null = 'menu';
+  private deathEl: HTMLElement | null = null;
   /** Where panels return to ('menu' or 'pause'). */
   private panelBase: 'menu' | 'pause' = 'menu';
   private panelStack: ScreenId[] = [];
@@ -90,7 +92,9 @@ export class DomUI implements GameUI {
     click('tabAch', () => this.tab(true));
     this.bindSettings();
     window.addEventListener('keydown', this.onKey, true);
-    requestAnimationFrame(this.padLoop);
+    // menu navigation by gamepad: the loop only runs while a pad is connected
+    gamepadsConnected();
+    addEventListener('gamepadconnected', () => { if (!this.padRunning) { this.padRunning = true; requestAnimationFrame(this.padLoop); } });
     addEventListener('pagehide', () => persist());
   }
 
@@ -252,7 +256,10 @@ export class DomUI implements GameUI {
 
   updateHud(v: ViewState, game: Game): void {
     if (v.screen === 'play' || v.screen === 'dead') this.hud.update(v, game);
-    if (v.screen === 'play' && !$('death').hidden) $('death').hidden = true;
+    if (v.screen === 'play') {
+      const d = (this.deathEl ??= $('death'));
+      if (!d.hidden) d.hidden = true;
+    }
   }
 
   onJudge(grade: Grade, offsetMs: number): void {
@@ -406,7 +413,9 @@ export class DomUI implements GameUI {
     }
   };
 
+  private padRunning = false;
   private padLoop = () => {
+    if (!gamepadsConnected()) { this.padRunning = false; return; }
     requestAnimationFrame(this.padLoop);
     if (!this.current || this.current === 'loading') return;
     const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];

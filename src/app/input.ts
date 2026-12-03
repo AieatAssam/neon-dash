@@ -6,6 +6,24 @@
  */
 export type EdgeHandler = (down: boolean, perfMs: number) => void;
 
+/**
+ * True while at least one gamepad is connected. navigator.getGamepads() is
+ * not free (it builds snapshot objects), so the per-frame pollers skip it
+ * until a 'gamepadconnected' event arrives.
+ */
+let padCount = 0;
+let padsKnown = false;
+export function gamepadsConnected(): boolean {
+  if (!padsKnown) {
+    padsKnown = true;
+    if (typeof window !== 'undefined') {
+      addEventListener('gamepadconnected', () => { padCount++; });
+      addEventListener('gamepaddisconnected', () => { padCount = Math.max(0, padCount - 1); });
+    }
+  }
+  return padCount > 0;
+}
+
 const KEYS = new Set(['Space', 'ArrowUp', 'KeyW', 'KeyZ', 'KeyX', 'KeyJ', 'KeyK', 'Enter', 'NumpadEnter']);
 
 function stamp(e: Event): number {
@@ -93,6 +111,7 @@ export class InputRouter {
 
   /** Poll gamepads once per frame (any face button / d-pad up / triggers). */
   pollGamepads(): void {
+    if (!gamepadsConnected() && !this.pad) return;
     const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
     let down = false;
     for (const p of pads) {

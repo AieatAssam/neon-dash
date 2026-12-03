@@ -11,13 +11,14 @@ export const pct = (p: number) => `${Math.floor(Math.max(0, Math.min(1, p)) * 10
 export const easeOutCubic = (u: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3);
 
 /** True when UI animation should be minimal (setting or OS preference). */
+let rmQuery: MediaQueryList | null | undefined;
 export function reducedMotion(): boolean {
   if (document.documentElement.classList.contains('rm')) return true;
-  try {
-    return matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
+  // one MediaQueryList, created once (matchMedia() per call showed up in frame profiles)
+  if (rmQuery === undefined) {
+    try { rmQuery = matchMedia('(prefers-reduced-motion: reduce)'); } catch { rmQuery = null; }
   }
+  return !!rmQuery?.matches;
 }
 
 /** Fire-and-forget Web Animation (transform/opacity only; no reflow needed to restart). */
