@@ -5,6 +5,7 @@
  * - daily     `daily-YYYY-MM-DD`            -> dailyLevel(date)  (local date key)
  * - endless   `endless-<seed>`              -> new EndlessStream(seed) (grows while playing)
  * - remix     `remix-<levelId>-<seed>`      -> remixLevel(levelId, seed)
+ * - custom    `custom-<hash>`               -> a level registered by the editor (registerCustomLevel)
  *
  * Generated levels are deterministic, so they are cached by id (a few at most).
  * The audio engine always gets `audioChartFor(level)` (endless plays the
@@ -17,7 +18,7 @@ import type { SongChart } from '../sim/song';
 import { SONGS } from '../songs/index';
 import { dayKey } from './progress';
 
-export type LevelKind = 'campaign' | 'daily' | 'endless' | 'remix';
+export type LevelKind = 'campaign' | 'daily' | 'endless' | 'remix' | 'custom';
 
 export interface ResolvedLevel {
   id: string;
@@ -35,11 +36,23 @@ export interface ResolvedLevel {
 const DAILY_RE = /^daily-(\d{4}-\d{2}-\d{2})$/;
 const ENDLESS_RE = /^endless-(\d+)$/;
 const REMIX_RE = /^remix-(.+)-(\d+)$/;
+const CUSTOM_RE = /^custom-[a-z0-9-]+$/;
+
+/** Levels built in the level editor (src/editor), by id. A few at most. */
+const customLevels = new Map<string, Level>();
+/** Make an editor-built level startable by id (`custom-...`; Game.start / startAt). */
+export function registerCustomLevel(level: Level): void {
+  if (!CUSTOM_RE.test(level.id)) throw new Error(`custom level ids look like custom-<hash>, got ${level.id}`);
+  customLevels.delete(level.id);
+  customLevels.set(level.id, level);
+  while (customLevels.size > 4) customLevels.delete(customLevels.keys().next().value as string);
+}
 
 export function levelKind(id: string): LevelKind {
   if (DAILY_RE.test(id)) return 'daily';
   if (ENDLESS_RE.test(id)) return 'endless';
   if (REMIX_RE.test(id)) return 'remix';
+  if (CUSTOM_RE.test(id)) return 'custom';
   return 'campaign';
 }
 
@@ -81,7 +94,7 @@ export function peekGenerated(id: string): GeneratedEntry | null {
 /** True when resolving `id` needs no (slow) generation. */
 export function isResolvedCheaply(id: string): boolean {
   const k = levelKind(id);
-  return k === 'campaign' || generated.has(id);
+  return k === 'campaign' || k === 'custom' || generated.has(id);
 }
 
 /** Resolve any playable id. Endless ids get a fresh stream each call. Throws on unknown ids. */
@@ -91,6 +104,11 @@ export function resolveLevel(id: string): ResolvedLevel {
     const seed = Number(ENDLESS_RE.exec(id)![1]);
     const stream = new EndlessStream(seed);
     return { id, kind, level: stream.level, entry: null, modifierLabel: '', stream, seed };
+  }
+  if (kind === 'custom') {
+    const level = customLevels.get(id);
+    if (!level) throw new Error(`custom level ${id} is not registered`);
+    return { id, kind, level, entry: null, modifierLabel: '', stream: null, seed: null };
   }
   if (kind === 'daily' || kind === 'remix') {
     const e = generatedEntry(id)!;
@@ -108,6 +126,7 @@ export function resolveLevel(id: string): ResolvedLevel {
 export function chartForId(id: string): SongChart | null {
   const kind = levelKind(id);
   if (kind === 'endless') return SONGS[ENDLESS_SONG_ID] ?? null;
+  if (kind === 'custom') return customLevels.get(id)?.song ?? null;
   if (kind === 'campaign') {
     const e = LEVELS.find((l) => l.id === id);
     if (!e) return null;
@@ -125,6 +144,8 @@ export function levelName(id: string): string {
   const g = generated.get(id);
   if (g) return g.name;
   if (levelKind(id) === 'endless') return 'ENDLESS';
+  const c = customLevels.get(id);
+  if (c) return c.name;
   if (levelKind(id) === 'daily') return `DAILY ${DAILY_RE.exec(id)![1]}`;
   return id;
 }
