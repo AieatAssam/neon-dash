@@ -78,8 +78,9 @@
         </svg>
       </h1>
       <button class="player-chip" id="playerChip" aria-label="Player level and stats">
-        <span class="pc-lv">LV <b id="pcLevel">1</b></span>
+        <span class="pc-lv">LV <b id="pcLevel">1</b><span class="pc-volts" title="Volts"><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M7 0L1 9h4l-1 7 6-9H6z"/></svg><b id="pcVolts">0</b></span></span>
         <span class="pc-bar"><i id="pcBar"></i></span>
+        <span class="pc-title" id="pcTitle">ROOKIE</span>
       </button>
     </header>
 
@@ -90,6 +91,12 @@
     </div>
     <div class="car-dots" id="carDots" aria-hidden="true"></div>
 
+    <p class="next-goal" id="menuGoal" hidden><span class="ng-k">NEXT</span><span id="menuGoalText"></span></p>
+    <div class="challenge" id="challenge" hidden>
+      <span class="ch-text"><small>CHALLENGE</small><b id="chText"></b></span>
+      <button class="btn small" id="chPlay">PLAY IT</button>
+      <button class="icon-x" id="chClose" aria-label="Dismiss challenge">×</button>
+    </div>
     <div class="menu-go">
       <div class="seg" role="radiogroup" aria-label="Mode">
         <button class="seg-btn" id="modeNormal" role="radio" aria-checked="true">NORMAL</button>
@@ -101,6 +108,7 @@
 
     <nav class="menu-nav" aria-label="Menu">
       <button class="nav-btn" id="lockerBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M9 4v16 M13 9h3"/></svg>LOCKER</button>
+      <button class="nav-btn" id="questsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M8 9l2 2 4-4 M8 15h8"/></svg>QUESTS<i class="nav-badge" id="questsBadge"></i></button>
       <button class="nav-btn" id="statsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2"/></svg>STATS</button>
       <button class="nav-btn" id="settingsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10 M18 7h2 M4 17h4 M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>SETTINGS</button>
       <!-- editor-entry: buttons from registerMenuEntry() (src/ui/modes.ts) are inserted here -->
@@ -112,6 +120,15 @@
       <button class="link" id="calBannerNo">Not now</button>
     </div>
   </section>
+
+  <!-- session summary: once after >= 10 attempts, when returning to the menu -->
+  <div class="sheet" id="sessionSheet" hidden role="dialog" aria-labelledby="sessTitle">
+    <div class="sheet-in">
+      <h2 id="sessTitle">THIS SESSION</h2>
+      <div id="sessBody"></div>
+      <button class="btn primary small" id="sessOk">KEEP GOING</button>
+    </div>
+  </div>
 
   <section class="screen loading" id="loading" hidden>
     <div class="loading-name" id="loadingName"></div>
@@ -153,14 +170,31 @@
         <div class="cell"><b id="resShards" class="res-shards"><i></i><i></i><i></i></b><small>SHARDS</small></div>
       </div>
       <div class="res-counts" id="resCounts"></div>
+      <div class="res-seals" id="resSeals"></div>
+      <div class="res-missions" id="resMissions"></div>
       <div class="res-offset" id="resOffset"></div>
       <div class="res-unlocks" id="resUnlocks"></div>
+      <p class="next-goal res-goal" id="resGoal" hidden><span class="ng-k">NEXT</span><span id="resGoalText"></span></p>
+      <div class="res-share" id="resShare">
+        <span class="res-titleline" id="resTitleLine"></span>
+        <button class="btn small" id="resShareBtn">SHARE CARD</button>
+        <button class="btn small" id="resLinkBtn" hidden>CHALLENGE LINK</button>
+        <span class="res-share-msg" id="resShareMsg" aria-live="polite"></span>
+      </div>
     </div>
     <!-- pinned footer: the next step is always on screen, whatever the rewards list holds -->
     <div class="res-actions">
       <button class="btn primary" id="resRetryBtn">RETRY</button>
       <button class="btn" id="resNextBtn">NEXT LEVEL</button>
       <button class="btn ghost" id="resMenuBtn">MENU</button>
+    </div>
+  </section>
+
+  <!-- ============================================================ QUESTS -->
+  <section class="screen panel quests" id="quests" hidden aria-label="Daily quests and missions">
+    <header class="panel-head"><button class="back" id="questsBack" aria-label="Back">‹</button><h2>QUESTS</h2></header>
+    <div class="panel-body">
+      <div id="questsPane"></div>
     </div>
   </section>
 
@@ -189,7 +223,14 @@
         <label class="set-row tog"><span>Beat markers on the floor</span><input type="checkbox" id="setCues"><i class="sw"></i></label>
         <label class="set-row tog"><span>Vibration</span><input type="checkbox" id="setHaptics"><i class="sw"></i></label>
       </div>
-      <p class="hint">Space, Up, tap, click or a gamepad button to jump. Esc pauses, R retries, M mutes.</p>
+      <div class="set-group">
+        <h3>Racing</h3>
+        <label class="set-row"><span>Ghost runner</span>
+          <select id="setGhost"><option value="best">Your best run</option><option value="last">Your last run</option><option value="off">Off</option></select>
+        </label>
+        <label class="set-row tog"><span>Song preview on level select</span><input type="checkbox" id="setPreview"><i class="sw"></i></label>
+      </div>
+      <p class="hint">Space, Up, tap, click or a gamepad button to jump. Esc pauses, R restarts instantly, M mutes.</p>
     </div>
   </section>
 
@@ -212,7 +253,7 @@
 
   <!-- ============================================================ LOCKER -->
   <section class="screen panel locker" id="locker" hidden aria-label="Locker">
-    <header class="panel-head"><button class="back" id="lockerBack" aria-label="Back">‹</button><h2>LOCKER</h2></header>
+    <header class="panel-head"><button class="back" id="lockerBack" aria-label="Back">‹</button><h2>LOCKER</h2><span class="volts-pill" id="lockerVolts"></span></header>
     <div class="panel-body locker-body">
       <div class="locker-stage">
         <canvas id="lockerPreview" width="320" height="200" aria-label="Runner preview"></canvas>
@@ -223,6 +264,12 @@
         <div class="tiles" id="skinTiles" role="listbox" aria-label="Skins"></div>
         <h3>Trails</h3>
         <div class="tiles" id="trailTiles" role="listbox" aria-label="Trails"></div>
+        <h3>Death effect</h3>
+        <div class="tiles tiles-text" id="deathTiles" role="listbox" aria-label="Death effects"></div>
+        <h3 id="sfxHead">Jump sounds</h3>
+        <div class="tiles tiles-text" id="sfxTiles" role="listbox" aria-label="Jump sound packs"></div>
+        <h3>Title</h3>
+        <div class="tiles tiles-text" id="titleTiles" role="listbox" aria-label="Player titles"></div>
         <h3>Hue</h3>
         <div class="hue-row" id="hueRow"><input type="range" id="hueRange" min="0" max="359" step="1" aria-label="Hue"><span class="hue-lock" id="hueLock"></span></div>
       </div>

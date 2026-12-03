@@ -5,13 +5,26 @@
  */
 import type { Game } from '../app/game';
 import { achievementById, cosmeticById, levelForXp } from '../app/cosmetics';
-import { getProfile, type LevelProgress } from '../app/progress';
+import { getProfile, getSave, isLevelUnlocked, secretRule, type LevelProgress } from '../app/progress';
+import { missionProgress, missionsFor } from '../app/missions';
+import { nextGoal, playerTitle } from '../app/meta';
+import { questDef } from '../app/quests';
+import { TITLES } from '../app/cosmetics';
+import { bestGhost } from '../app/ghosts';
+import { levelHash } from '../app/replay';
+import { challengeUrl, shareCard, shareLink, type CardData } from '../app/share';
+import { dayKey } from '../app/progress';
 import type { RunResults } from '../sim/events';
 import { levelIds, levelInfo } from './levelinfo';
 import type { ResultFlags } from './types';
 import { $, easeOutCubic, esc, fmt, pop, reducedMotion } from './util';
 
 const T = { score: 0, grid: 250, counts: 550, rank: 1050, deltas: 1350, xp: 1500, unlocks: 1750, done: 2000 };
+
+/** The next campaign level is open (secret levels only once unlocked). */
+function isNextOpen(ids: string[], i: number): boolean {
+  return isLevelUnlocked(ids, ids[i + 1]) || !secretRule(ids[i + 1]);
+}
 
 export class Results {
   private game!: Game;
@@ -36,6 +49,8 @@ export class Results {
     btn('resRetryBtn', actions.retry);
     btn('resNextBtn', actions.next);
     btn('resMenuBtn', actions.menu);
+    btn('resShareBtn', () => void this.share());
+    btn('resLinkBtn', () => void this.link());
     $('resUnlocks').addEventListener('click', (e) => {
       const more = (e.target as HTMLElement).closest('.unl-more');
       if (!more) return;
@@ -71,7 +86,9 @@ export class Results {
     this.xpFrom = Math.max(0, xpNow - (flags.xpGained ?? 0));
     const info = levelInfo(r.levelId);
     $('resLevel').textContent = info.name;
-    $('resTitle').textContent = r.practice ? 'PRACTICE CLEAR' : flags.newBestScore && (this.prev?.clears ?? 0) > 0 ? 'NEW RECORD' : flags.newBestScore ? 'FIRST CLEAR' : 'CLEAR';
+    const replay = !!flags.replay;
+    $('results').classList.toggle('replay', replay);
+    $('resTitle').textContent = replay ? 'REPLAY · YOUR BEST RUN' : r.practice ? 'PRACTICE CLEAR' : flags.newBestScore && (this.prev?.clears ?? 0) > 0 ? 'NEW RECORD' : flags.newBestScore ? 'FIRST CLEAR' : 'CLEAR';
     $('results').classList.toggle('record', !!flags.newBestScore && !r.practice);
     const rank = $('rank');
     rank.textContent = r.rank ?? '—';
@@ -105,7 +122,32 @@ export class Results {
       }
       if (flags.newRank && r.rank) deltas.push(`<span class="up">NEW RANK ${esc(r.rank)}</span>`);
     }
+    // ghost race result
+    const gh = this.game.ghost;
+    if (!replay && !r.practice && gh) {
+      const d = r.score - gh.rec.score;
+      deltas.push(`<span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d))} vs ${esc(gh.label)} ghost</span>`);
+    }
     $('resDelta').innerHTML = deltas.join('');
+    // seals: full combo / all perfect (sim flags when present, else from the counts)
+    const fc = r.fullCombo ?? (r.completed && r.counts.miss === 0 && r.counts.off === 0);
+    const ap = r.allPerfect ?? (fc && r.counts.great === 0 && r.counts.ok === 0 && r.counts.perfect > 0);
+    $('resSeals').innerHTML = !r.practice && fc ? `<span class="seal${ap ? ' ap' : ''}">${ap ? 'ALL PERFECT' : 'FULL COMBO'}</span>` : '';
+    // missions (campaign levels)
+    const meta = flags.meta;
+    const newly = new Set((meta?.missions ?? []).map((m) => m.index));
+    let ms: ReturnType<typeof missionsFor> = [];
+    try { ms = missionsFor(r.levelId, this.game.level); } catch { ms = []; }
+    const mask = getSave().profile.missions[r.levelId] ?? 0;
+    const tr = this.game.tracker;
+    $('resMissions').innerHTML = ms.length && !replay
+      ? `<h4>MISSIONS</h4>${ms.map((m) => {
+        const done = !!(mask & (1 << m.index));
+        const prog = done ? '' : missionProgress(m, r, tr);
+        return `<div class="mi${done ? ' done' : ''}${newly.has(m.index) ? ' new' : ''}"><i aria-hidden="true"></i><span>${esc(m.label)}</span><em>${newly.has(m.index) ? `+${m.volts} VOLTS` : done ? 'DONE' : esc(prog)}</em></div>`;
+      }).join('')}`
+      : '';
+    this.newMissions = newly.size;
     // unlocks
     const items: string[] = [];
     const ids = levelIds();
@@ -116,6 +158,12 @@ export class Results {
     for (const id of flags.newCosmetics ?? []) {
       const it = cosmeticById(id);
       if (it) items.push(`<div class="unl unl-cos"><small>${it.kind === 'hue' ? 'NEW FEATURE' : `NEW ${it.kind.toUpperCase()}`}</small><b>${esc(it.name)}</b></div>`);
+    }
+    for (const q of meta?.questsDone ?? []) items.push(`<div class="unl unl-q"><small>QUEST DONE</small><b>${esc(questDef(q).label)}</b></div>`);
+    if (meta?.questSetDone) items.push(`<div class="unl unl-q"><small>ALL QUESTS</small><b>DAILY SET DONE</b></div>`);
+    for (const id of meta?.newTitles ?? []) {
+      const t = TITLES.find((x) => x.id === id);
+      if (t) items.push(`<div class="unl unl-title"><small>NEW TITLE</small><b>${esc(t.name)}</b></div>`);
     }
     for (const id of flags.newAchievements ?? []) {
       const a = achievementById(id);
@@ -130,8 +178,19 @@ export class Results {
     }
     $('resUnlocks').classList.remove('all');
     $('resUnlocks').innerHTML = items.join('');
-    const hasNext = i >= 0 && i + 1 < ids.length;
+    const hasNext = !replay && i >= 0 && i + 1 < ids.length && (this.game.nextLevelId() ?? '') !== '' && isNextOpen(ids, i);
     $('resNextBtn').hidden = !hasNext;
+    // title, share, NEXT GOAL
+    const title = playerTitle(ids);
+    $('resTitleLine').innerHTML = `<small>TITLE</small><b>${esc(title)}</b>${meta?.volts ? `<em>+${meta.volts} volts</em>` : ''}`;
+    $('resShareMsg').textContent = '';
+    $('resShare').hidden = replay;
+    const k = this.game.kind;
+    $('resLinkBtn').hidden = r.practice || replay || !(k === 'daily' || k === 'remix' || k === 'campaign');
+    const goal = replay ? null : nextGoal(ids, { levelId: r.levelId, results: r, ghostScore: gh && gh.label !== 'RIVAL' ? gh.rec.score : null });
+    $('resGoal').hidden = !goal;
+    if (goal) $('resGoalText').textContent = goal.text;
+    $('resXp').hidden = replay;
     // reset stage visibility
     const sec = $('results');
     sec.dataset.stage = '0';
@@ -198,6 +257,52 @@ export class Results {
       this.game.haptic('rank');
     }
     if (prev < 6 && st >= 6 && $('resUnlocks').children.length) this.game.playSfx({ name: 'collect', gain: 0.5 });
+    // mission-complete flourish: each new mission chip lights up in turn with a rising tone
+    if (prev < 4 && st >= 4 && this.newMissions) {
+      $('resMissions').querySelectorAll<HTMLElement>('.mi.new').forEach((el, k) => {
+        setTimeout(() => {
+          el.classList.add('lit');
+          pop(el, [{ transform: 'scale(1.06)', filter: 'brightness(2)' }, { transform: 'scale(1)', filter: 'none' }], 380);
+          this.game.playSfx({ name: 'collect', gain: 0.45, pitch: 3 * k });
+          this.game.haptic('shard');
+        }, k * 260);
+      });
+    }
+  }
+
+  private newMissions = 0;
+
+  private cardData(): CardData | null {
+    const r = this.r;
+    if (!r) return null;
+    const g = this.game;
+    const fc = r.fullCombo ?? (r.completed && r.counts.miss === 0 && r.counts.off === 0);
+    const ap = r.allPerfect ?? (fc && r.counts.great === 0 && r.counts.ok === 0 && r.counts.perfect > 0);
+    return {
+      level: levelInfo(r.levelId).name, subtitle: g.kind === 'campaign' ? '' : g.kind === 'daily' ? `Daily Remix${g.modifierLabel ? ` · ${g.modifierLabel}` : ''}` : g.kind.toUpperCase(),
+      rank: r.rank, score: r.score, accuracy: r.accuracy, maxCombo: r.maxCombo, shards: r.shards, title: playerTitle(levelIds()),
+      date: dayKey(), seals: { fullCombo: !!fc, allPerfect: !!ap }, completed: r.completed, progress: r.progress,
+    };
+  }
+
+  private async share(): Promise<void> {
+    const d = this.cardData();
+    if (!d) return;
+    $('resShareMsg').textContent = 'Making the card…';
+    const res = await shareCard(d);
+    $('resShareMsg').textContent = res === 'shared' ? 'Shared.' : res === 'downloaded' ? 'Card saved as PNG.' : res === 'cancelled' ? '' : 'Could not make the card here.';
+  }
+
+  /** A link that challenges someone to beat this score on this exact level (with this run as their rival ghost). */
+  private async link(): Promise<void> {
+    const r = this.r;
+    if (!r) return;
+    const L = this.game.level;
+    const hash = levelHash(L);
+    const rec = bestGhost(r.levelId, hash);
+    const url = challengeUrl({ levelId: r.levelId, score: r.score, title: playerTitle(levelIds()), date: dayKey(), hash, inputs: rec && rec.score === r.score ? rec.inputs : undefined });
+    const res = await shareLink(url, `Beat ${fmt(r.score)} on ${levelInfo(r.levelId).name} in Neon Dash`);
+    $('resShareMsg').textContent = res === 'copied' ? 'Challenge link copied.' : res === 'shared' ? 'Shared.' : url;
   }
 
   /** Skip the reveal to its end state. */

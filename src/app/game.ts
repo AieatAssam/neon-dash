@@ -235,6 +235,7 @@ export class Game {
     this.input.onAnyGesture = () => { void this.audio.unlock(); };
     this.input.onCommand = (c) => this.onCommand(c);
     this.applyAudioSettings();
+    this.applyCosmeticAudio();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.screen === 'play') this.pause();
     });
@@ -363,6 +364,7 @@ export class Game {
    */
   async start(levelId: string = this.level.id, mode: PlayMode = 'normal'): Promise<void> {
     const token = ++this.loadingToken;
+    this.previewSong(null);
     // a replay only survives the start it was set up for
     if (this.replay && this.replay.rec.levelId !== levelId) this.replay = null;
     const kind = levelKind(levelId);
@@ -958,6 +960,50 @@ export class Game {
     this.replay = { rec, feeder: new ReplayFeeder(edges) };
     await this.start(levelId, 'normal');
     return true;
+  }
+
+  private previewTimer = 0;
+  private previewing = false;
+
+  /**
+   * Level select: play the focused card's song (setting `songPreview`, only
+   * after the first gesture unlocked audio, through the audio API's preview
+   * call when it has one). null stops the preview.
+   */
+  previewSong(target: string | null, delayMs = 450): void {
+    clearTimeout(this.previewTimer);
+    const a = this.audio as unknown as Record<string, unknown>;
+    const stop = () => {
+      if (!this.previewing) return;
+      this.previewing = false;
+      try { if (typeof a.stopPreview === 'function') (a.stopPreview as () => void).call(this.audio); } catch { /* optional */ }
+    };
+    if (!target || !this.settings.songPreview || this.settings.muted || this.screen !== 'menu') { stop(); return; }
+    const ctx = this.audio.ctx;
+    if (!ctx || ctx.state !== 'running' || typeof a.previewSong !== 'function') return;
+    this.previewTimer = window.setTimeout(() => {
+      if (this.screen !== 'menu') return;
+      const id = target === 'daily' ? dailyId() : target === 'endless' ? 'endless-0' : target;
+      const chart = chartForId(id);
+      if (!chart) return;
+      try {
+        // accepts a chart (preferred) or a song id
+        const r = (a.previewSong as (c: SongChart | string) => unknown).call(this.audio, chart);
+        this.previewing = true;
+        void r;
+      } catch { /* optional */ }
+    }, delayMs);
+  }
+
+  /** True when the audio engine can switch jump/land SFX packs (`setSfxPack`). */
+  sfxPacksSupported(): boolean {
+    return typeof (this.audio as unknown as { setSfxPack?: unknown }).setSfxPack === 'function';
+  }
+
+  /** Apply the equipped SFX pack (no-op until the audio engine supports packs). */
+  applyCosmeticAudio(pack: string = equippedCosmetics(LEVEL_IDS).sfx ?? 'classic'): void {
+    const a = this.audio as unknown as { setSfxPack?: (id: string) => void };
+    try { a.setSfxPack?.(pack); } catch { /* optional */ }
   }
 
   /** Music duck/low-pass on death and pause, through the audio API when it has one. */

@@ -20,11 +20,14 @@ import { modeLauncher } from './modes';
 import { Results } from './results';
 import { renderStats } from './stats';
 import type { DeathInfo, GameUI, MenuModel, ResultFlags } from './types';
-import { $, focusables, pop, reducedMotion } from './util';
+import { $, esc, focusables, pct, pop, reducedMotion } from './util';
+import { questBadge, renderQuests } from './quests';
+import { nextGoal, playerTitle, takeSessionSummary } from '../app/meta';
+import { levelKind } from '../app/levels';
 
-const SCREENS = ['menu', 'loading', 'pause', 'results', 'settings', 'calib', 'locker', 'stats', 'endless'] as const;
+const SCREENS = ['menu', 'loading', 'pause', 'results', 'settings', 'calib', 'locker', 'stats', 'endless', 'quests'] as const;
 type ScreenId = (typeof SCREENS)[number];
-const PANELS: ScreenId[] = ['settings', 'calib', 'locker', 'stats'];
+const PANELS: ScreenId[] = ['settings', 'calib', 'locker', 'stats', 'quests'];
 
 export class DomUI implements GameUI {
   private game!: Game;
@@ -76,11 +79,16 @@ export class DomUI implements GameUI {
     this.locker.bind(game, (ids) => this.toastAchievements(ids));
     this.calib.bind(game);
     click('lockerBtn', () => this.openPanel('locker'));
+    click('questsBtn', () => this.openPanel('quests'));
+    click('chPlay', () => { const c = game.challenge; if (c) void game.start(c.levelId, 'normal'); });
+    click('chClose', () => { game.challenge = null; $('challenge').hidden = true; }, true);
+    click('sessOk', () => { $('sessionSheet').hidden = true; $<HTMLButtonElement>('playBtn').focus({ preventScroll: true }); });
+    this.menu.onSelect = () => this.renderGoal();
     click('statsBtn', () => this.openPanel('stats'));
     click('playerChip', () => this.openPanel('stats'));
     click('settingsBtn', () => this.openPanel('settings'));
     click('pauseSettingsBtn', () => { this.panelBase = 'pause'; this.openPanel('settings', 'pause'); });
-    for (const b of ['settingsBack', 'lockerBack', 'statsBack', 'calibBack']) click(b, () => this.back(), true);
+    for (const b of ['settingsBack', 'lockerBack', 'statsBack', 'calibBack', 'questsBack']) click(b, () => this.back(), true);
     click('calBtn', () => this.openPanel('calib'));
     click('calBannerGo', () => { markCalibrationPrompted(); $('calBanner').hidden = true; this.openPanel('calib'); });
     click('calBannerNo', () => { markCalibrationPrompted(); $('calBanner').hidden = true; });
@@ -128,6 +136,7 @@ export class DomUI implements GameUI {
     if (id === 'settings') this.fillSettings();
     if (id === 'locker') this.locker.open();
     if (id === 'stats') { renderStats(); this.tab(false); }
+    if (id === 'quests') renderQuests();
     if (id === 'calib') this.calib.open(() => this.fillSettings());
     if (id !== 'calib' && id !== 'locker') focusables($(id))[0]?.focus({ preventScroll: true });
   }
@@ -183,7 +192,42 @@ export class DomUI implements GameUI {
     const lat = this.game.audio.latencyInfo;
     $('calBanner').hidden = p.calibrated || p.calibrationPrompted || lat.output + lat.base < 0.08;
     requestAnimationFrame(() => $<HTMLButtonElement>('playBtn').focus({ preventScroll: true }));
+    this.renderMenuMeta();
     this.flushToasts();
+  }
+
+  /** Title, quests badge, challenge strip, NEXT GOAL and the session summary on the menu. */
+  private renderMenuMeta(): void {
+    const g = this.game;
+    $('pcTitle').textContent = playerTitle(levelIds());
+    $('questsBadge').textContent = questBadge();
+    $('questsBadge').classList.toggle('all', questBadge() === '✓');
+    const ch = g.challenge;
+    $('challenge').hidden = !ch;
+    if (ch) {
+      const k = levelKind(ch.levelId);
+      const what = k === 'daily' ? `DAILY ${ch.date ?? ch.levelId.slice(6)}` : k === 'endless' ? 'ENDLESS (same seed)' : k === 'remix' ? 'REMIX' : levelInfo(ch.levelId).name;
+      $('chText').textContent = `${what}: beat ${ch.score.toLocaleString('en-US')}${ch.title ? ` by ${ch.title}` : ''}${ch.inputs ? ' · ghost included' : ''}`;
+    }
+    this.renderGoal();
+    const sum = takeSessionSummary(levelIds());
+    if (sum) {
+      const trend = sum.trend === 'up' ? 'up' : sum.trend === 'down' ? 'down' : 'steady';
+      const rows = sum.levels.map((l) => `<li><b>${esc(l.name)}</b><span>${pct(l.from)} → ${l.cleared ? 'CLEAR' : pct(l.to)}</span></li>`).join('');
+      $('sessBody').innerHTML = `<p class="sess-n"><b>${sum.attempts}</b> attempts since you sat down.</p>
+        <ul class="sess-levels">${rows}</ul>
+        <p class="sess-trend ${trend}">PERFECT rate ${Math.round(sum.perfectFirst * 100)}% → ${Math.round(sum.perfectLast * 100)}% <em>${trend === 'up' ? 'trending up' : trend === 'down' ? 'trending down: a break can help' : 'holding steady'}</em></p>`;
+      $('sessionSheet').hidden = false;
+      requestAnimationFrame(() => $<HTMLButtonElement>('sessOk').focus({ preventScroll: true }));
+    }
+  }
+
+  /** NEXT GOAL for the focused card (or overall). */
+  private renderGoal(): void {
+    const sel = this.menu.selectedLevel;
+    const goal = nextGoal(levelIds(), sel ? { levelId: sel } : undefined);
+    $('menuGoal').hidden = !goal;
+    if (goal) $('menuGoalText').textContent = goal.text;
   }
   private lastMenuSelected = '';
 
@@ -388,6 +432,9 @@ export class DomUI implements GameUI {
     chk('setHaptics', (on) => g.updateSettings({ haptics: on }));
     const gd = $<HTMLSelectElement>('setGuide');
     gd.addEventListener('change', () => g.updateSettings({ timingGuide: gd.value as Game['settings']['timingGuide'] }));
+    const gh = $<HTMLSelectElement>('setGhost');
+    gh.addEventListener('change', () => g.updateSettings({ ghost: gh.value as Game['settings']['ghost'] }));
+    chk('setPreview', (on) => { g.updateSettings({ songPreview: on }); if (!on) g.previewSong(null); });
     const q = $<HTMLSelectElement>('setQuality');
     q.addEventListener('change', () => g.updateSettings({ quality: q.value as Game['settings']['quality'] }));
   }
@@ -406,6 +453,8 @@ export class DomUI implements GameUI {
     $<HTMLInputElement>('setHaptics').checked = s.haptics;
     $<HTMLSelectElement>('setQuality').value = s.quality;
     $<HTMLSelectElement>('setGuide').value = s.timingGuide;
+    $<HTMLSelectElement>('setGhost').value = s.ghost;
+    $<HTMLInputElement>('setPreview').checked = s.songPreview;
     $<HTMLInputElement>('setFx').value = String(s.fxIntensity);
     $('setFxVal').textContent = `${Math.round(s.fxIntensity * 100)}%`;
   }
