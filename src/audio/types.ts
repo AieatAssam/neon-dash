@@ -41,7 +41,11 @@ export type SfxName =
   | 'combo' | 'overdrive' | 'complete' | 'ui' | 'countdown'
   // added by the music pass (see docs/DESIGN.md section 8 for when to fire them)
   | 'jump' | 'land' | 'combo2' | 'combo3' | 'combo4' | 'dash' | 'mode' | 'speed'
-  | 'overdriveOff' | 'respawn' | 'rank' | 'uiBack';
+  | 'overdriveOff' | 'respawn' | 'rank' | 'uiBack'
+  // wave 2 event SFX (EVENT_SFX_NAMES in sfx.ts; see docs/DESIGN.md section 8 for the event each answers)
+  | 'closeCall' | 'flawless' | 'streak10' | 'streak25' | 'streak50' | 'streak100' | 'flourish'
+  | 'teleport' | 'railStart' | 'railLaunch' | 'beatBlock' | 'twin'
+  | 'bossTelegraph' | 'bossAttack' | 'bossHit' | 'bossPhase' | 'bossDefeat';
 
 export interface SfxOptions {
   /** Semitone shift. */

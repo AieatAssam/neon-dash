@@ -11,11 +11,30 @@
  *
  * Without Web Audio (or before unlock) a silent performance.now clock stands
  * in, so the game and tests still run.
+ *
+ * Adaptive music (all scheduled on the audio clock, no extra memory):
+ * - music bus -> low-pass "duck" filter -> M/S width matrix -> master.
+ *   duck('death' | 'pause') closes the filter (death sweeps down over the
+ *   stop fade), the next play() (respawn, resume) sweeps it back open;
+ *   duck('clear') opens it now if music is playing.
+ * - setLayer('overdrive', x) also widens the stereo image (side gain up to
+ *   1.35) so overdrive feels like the track opening up.
+ * - a WaveShaper soft clip (fx.busSoftClip, linear below 0.85, no latency)
+ *   ends the music chain so all layers at full level never clip.
+ * - previewSong(chart | id) / stopPreview(): ~10 s looping drop preview for
+ *   the level-select carousel, rendered lazily at 22.05 kHz (main stem
+ *   only, ~1-2 MB each, 4 kept), crossfaded on its own bus.
+ * - playAmbience() / stopAmbience(): 20 s menu ambience loop (3.5 MB,
+ *   rendered on first use), ducked under previews, stopped by play().
  */
 import type { SongChart } from '../sim/song';
 import { chartDurationSec } from '../sim/song';
+import { renderAmbiencePCM, AMBIENCE_SR } from './ambience';
 import { buildSfx, SfxDirector } from './sfx';
+import { busSoftClipCurve, BUS_RANGE } from './synth/fx';
+import { previewChart } from './synth/neon';
 import { renderStemPCM, synthFor } from './tracks/index';
+import { SONGS } from '../songs/index';
 import type { SfxName, SfxOptions, StemId } from './types';
 
 interface Rendered { stems: Map<StemId, AudioBuffer>; duration: number }
@@ -27,6 +46,16 @@ export class AudioEngine {
   private master: GainNode | null = null;
   private musicBus: GainNode | null = null;
   private sfxBus: GainNode | null = null;
+  private duckFilter: BiquadFilterNode | null = null;
+  /** M/S width matrix gains: [L->L, R->L, R->R, L->R]. */
+  private widthGains: GainNode[] = [];
+  private ducked = false;
+  private previewBus: GainNode | null = null;
+  private previewSrc: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private previewCache = new Map<string, Promise<AudioBuffer>>();
+  private previewToken = 0;
+  private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private ambienceBuf: AudioBuffer | null = null;
   private layerGains = new Map<StemId, GainNode>();
   private layerLevels = new Map<StemId, number>([['main', 1], ['hype', 0], ['overdrive', 0]]);
   private sources: AudioBufferSourceNode[] = [];
@@ -72,7 +101,9 @@ export class AudioEngine {
         this.master = this.ctx.createGain();
         this.master.connect(this.ctx.destination);
         this.musicBus = this.ctx.createGain();
-        this.musicBus.connect(this.master);
+        this.buildMusicChain(this.ctx, this.musicBus, this.master);
+        this.previewBus = this.ctx.createGain();
+        this.previewBus.connect(this.master);
         this.sfxBus = this.ctx.createGain();
         this.sfxBus.gain.value = 0.7;
         this.sfxBus.connect(this.master);
@@ -104,8 +135,12 @@ export class AudioEngine {
     return p;
   }
 
-  /** Rendered charts kept in memory (see prepare). */
-  static MAX_CACHED = 3;
+  /**
+   * Rendered charts kept in memory (see prepare). A 110 s chart is ~59 MB
+   * (main 39 + hype 10.6 + overdrive 9.7), so 2 keep the worst case near
+   * the old 3 x 40 MB budget (the playing chart plus the next/previous one).
+   */
+  static MAX_CACHED = 2;
 
   isPrepared(chartId: string): boolean {
     return this.cache.has(chartId);
@@ -155,9 +190,13 @@ export class AudioEngine {
     }
     const rendered = await this.prepare(chart);
     if (token !== this.playToken) return; // superseded by another play/stop
+    this.stopPreview(0.15);
+    this.stopAmbience(0.3);
     this.source = 'audio';
     this.playing = true;
     const when = ctx.currentTime + delaySec;
+    // respawn / resume: the music comes back muffled and sweeps open
+    if (this.ducked) this.openFilter(when, 0.6);
     this.startCtxTime = when;
     this.startOffset = fromSec;
     // looping charts (parts.loop, e.g. endless-grid) loop sample-exactly at
@@ -197,9 +236,223 @@ export class AudioEngine {
     return t;
   }
 
-  /** Pause keeps the position; resume with play(chart, pausedTime). */
+  /** Pause keeps the position; resume with play(chart, pausedTime). The next play() sweeps the low-pass open. */
   pause(): number {
-    return this.stop(0.02);
+    const t = this.stop(0.02);
+    this.duck('pause');
+    return t;
+  }
+
+  // ------------------------------------------------------------------ adaptive music
+
+  private buildMusicChain(ctx: AudioContext, input: GainNode, out: AudioNode): void {
+    try {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 20000;
+      f.Q.value = 0.9;
+      f.channelCount = 2;
+      f.channelCountMode = 'explicit';
+      input.connect(f);
+      // M/S width: L' = a L + b R, R' = a R + b L with a = (1 + k) / 2, b = (1 - k) / 2
+      const split = ctx.createChannelSplitter(2);
+      const merge = ctx.createChannelMerger(2);
+      f.connect(split);
+      const gs = [0, 1, 2, 3].map(() => ctx.createGain());
+      split.connect(gs[0], 0);
+      gs[0].connect(merge, 0, 0);
+      split.connect(gs[1], 1);
+      gs[1].connect(merge, 0, 0);
+      split.connect(gs[2], 1);
+      gs[2].connect(merge, 0, 1);
+      split.connect(gs[3], 0);
+      gs[3].connect(merge, 0, 1);
+      // zero-latency safety soft clip (all layers at full + widening can just reach 0 dBFS)
+      const pre = ctx.createGain();
+      pre.gain.value = 1 / BUS_RANGE;
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = busSoftClipCurve() as Float32Array<ArrayBuffer>;
+      shaper.oversample = 'none';
+      merge.connect(pre).connect(shaper).connect(out);
+      this.duckFilter = f;
+      this.widthGains = gs;
+      this.setWidth(1, 0);
+    } catch {
+      input.connect(out);
+    }
+  }
+
+  private setWidth(k: number, rampSec: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.widthGains.length !== 4) return;
+    const a = (1 + k) / 2;
+    const b = (1 - k) / 2;
+    const now = ctx.currentTime;
+    [a, b, a, b].forEach((v, i) => {
+      const p = this.widthGains[i].gain;
+      p.cancelScheduledValues(now);
+      p.setValueAtTime(p.value, now);
+      p.linearRampToValueAtTime(v, now + Math.max(0.005, rampSec));
+    });
+  }
+
+  private openFilter(at: number, sec: number): void {
+    const f = this.duckFilter;
+    this.ducked = false;
+    if (!f) return;
+    f.frequency.cancelScheduledValues(0);
+    f.frequency.setValueAtTime(320, at);
+    f.frequency.exponentialRampToValueAtTime(20000, at + sec);
+  }
+
+  /**
+   * Music low-pass duck. 'death': sweep down to ~300 Hz over 0.12 s (heard
+   * through the stop fade); 'pause': close at once; both mark the music as
+   * ducked so the next play() (respawn, resume) sweeps it open over 0.6 s.
+   * 'clear': open now (0.4 s) if music is playing, else on the next play().
+   */
+  duck(kind: 'death' | 'pause' | 'clear'): void {
+    const ctx = this.ctx;
+    const f = this.duckFilter;
+    if (kind === 'clear') {
+      if (this.playing && this.source === 'audio' && ctx) this.openFilter(ctx.currentTime, 0.4);
+      return;
+    }
+    this.ducked = true;
+    if (!ctx || !f) return;
+    const now = ctx.currentTime;
+    f.frequency.cancelScheduledValues(now);
+    f.frequency.setValueAtTime(f.frequency.value, now);
+    if (kind === 'death') f.frequency.exponentialRampToValueAtTime(300, now + 0.12);
+    else f.frequency.setValueAtTime(320, now + 0.02);
+  }
+
+  /** Same as duck(on ? 'pause' : 'clear'). */
+  setDuck(on: boolean): void {
+    this.duck(on ? 'pause' : 'clear');
+  }
+
+  get isDucked(): boolean {
+    return this.ducked;
+  }
+
+  /** Previews kept rendered (LRU). Each is ~1-2 MB (22.05 kHz stereo, 6-12 s). */
+  static PREVIEW_CACHED = 4;
+
+  private renderPreview(chart: SongChart): Promise<AudioBuffer> {
+    const key = chart.id;
+    let p = this.previewCache.get(key);
+    if (!p) {
+      const ctx = this.ctx!;
+      const pc = previewChart(chart);
+      const spec = { id: 'main' as const, channels: 2 as const, sampleRate: 22050 };
+      const length = Math.round(chartDurationSec(pc) * spec.sampleRate);
+      p = renderStemPCM(synthFor(pc.synth), pc, spec, length).then((data) => {
+        const buf = ctx.createBuffer(2, length, spec.sampleRate);
+        for (let c = 0; c < 2; c++) buf.copyToChannel(data[Math.min(c, data.length - 1)] as Float32Array<ArrayBuffer>, c);
+        return buf;
+      });
+      p.catch(() => this.previewCache.delete(key));
+    }
+    this.previewCache.delete(key);
+    this.previewCache.set(key, p);
+    while (this.previewCache.size > AudioEngine.PREVIEW_CACHED) this.previewCache.delete(this.previewCache.keys().next().value as string);
+    return p;
+  }
+
+  /**
+   * Level-select preview: loop the first bars of the song's first drop (~6-12 s,
+   * seamless) on the preview bus, fading in over 0.35 s; replaces a running
+   * preview (crossfade) and ducks the menu ambience. Accepts a chart or a song
+   * id. Resolves when it starts (false: no audio, unknown id, or superseded).
+   * Render cost: ~0.1-0.3 s in the worker on a desktop core.
+   */
+  async previewSong(chartOrId: SongChart | string): Promise<boolean> {
+    const chart = typeof chartOrId === 'string' ? SONGS[chartOrId] : chartOrId;
+    const ctx = this.ctx;
+    const token = ++this.previewToken;
+    if (!chart || !ctx || ctx.state !== 'running' || this.playing) return false;
+    let buf: AudioBuffer;
+    try {
+      buf = await this.renderPreview(chart);
+    } catch {
+      return false;
+    }
+    if (token !== this.previewToken || this.playing) return false;
+    this.stopPreview(0.25, false);
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.9, now + 0.35);
+    src.connect(gain).connect(this.previewBus!);
+    src.start(now + 0.02);
+    this.previewSrc = { src, gain };
+    if (this.ambience) {
+      this.ambience.gain.gain.cancelScheduledValues(now);
+      this.ambience.gain.gain.setValueAtTime(this.ambience.gain.gain.value, now);
+      this.ambience.gain.gain.linearRampToValueAtTime(0.2, now + 0.3);
+    }
+    return true;
+  }
+
+  /** Fade out the level-select preview (and bring the menu ambience back up). */
+  stopPreview(fadeSec = 0.3, cancel = true): void {
+    if (cancel) this.previewToken++;
+    const ctx = this.ctx;
+    const p = this.previewSrc;
+    this.previewSrc = null;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (p) {
+      p.gain.gain.cancelScheduledValues(now);
+      p.gain.gain.setValueAtTime(p.gain.gain.value, now);
+      p.gain.gain.linearRampToValueAtTime(0, now + fadeSec);
+      try { p.src.stop(now + fadeSec + 0.02); } catch { /* stopped */ }
+    }
+    if (this.ambience && cancel) {
+      this.ambience.gain.gain.cancelScheduledValues(now);
+      this.ambience.gain.gain.setValueAtTime(this.ambience.gain.gain.value, now);
+      this.ambience.gain.gain.linearRampToValueAtTime(0.7, now + 0.5);
+    }
+  }
+
+  /** Start the looping menu ambience (no-op if running, playing a song, or no audio). */
+  playAmbience(fadeSec = 1.2): boolean {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.ambience || this.playing) return false;
+    if (!this.ambienceBuf) {
+      const [l, r] = renderAmbiencePCM(AMBIENCE_SR);
+      const b = ctx.createBuffer(2, l.length, AMBIENCE_SR);
+      b.copyToChannel(l as Float32Array<ArrayBuffer>, 0);
+      b.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
+      this.ambienceBuf = b;
+    }
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.ambienceBuf;
+    src.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(this.previewSrc ? 0.2 : 0.7, now + fadeSec);
+    src.connect(gain).connect(this.previewBus!);
+    src.start(now);
+    this.ambience = { src, gain };
+    return true;
+  }
+
+  stopAmbience(fadeSec = 0.5): void {
+    const ctx = this.ctx;
+    const a = this.ambience;
+    this.ambience = null;
+    if (!ctx || !a) return;
+    const now = ctx.currentTime;
+    a.gain.gain.cancelScheduledValues(now);
+    a.gain.gain.setValueAtTime(a.gain.gain.value, now);
+    a.gain.gain.linearRampToValueAtTime(0, now + fadeSec);
+    try { a.src.stop(now + fadeSec + 0.02); } catch { /* stopped */ }
   }
 
   get pausedTime(): number {
@@ -289,6 +542,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(g.gain.value, ctx.currentTime);
       g.gain.linearRampToValueAtTime(level, ctx.currentTime + rampSec);
     }
+    if (id === 'overdrive') this.setWidth(1 + 0.35 * Math.max(0, Math.min(1, level)), rampSec);
   }
 
   playSfx(name: SfxName, o: SfxOptions = {}): void {

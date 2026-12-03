@@ -1,7 +1,7 @@
 /** SFX rendering and the in-key SFX director. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { renderSfxPCM, SFX_NAMES, SfxDirector } from '../src/audio/sfx';
+import { ALL_SFX_NAMES, EVENT_SFX_NAMES, renderSfxPCM, SFX_NAMES, SfxDirector } from '../src/audio/sfx';
 import { chordTones } from '../src/audio/synth/theory';
 import { SONGS } from '../src/songs/index';
 import type { SfxName } from '../src/audio/types';
@@ -9,8 +9,12 @@ import type { SfxName } from '../src/audio/types';
 const SR = 48000;
 
 test('every SFX renders: finite, <= 0 dBFS, instant attack, short', () => {
-  const long: Partial<Record<SfxName, number>> = { complete: 1.7, overdrive: 1, combo4: 0.8 };
-  for (const name of SFX_NAMES) {
+  const long: Partial<Record<SfxName, number>> = {
+    complete: 1.7, overdrive: 1, combo4: 0.8,
+    flawless: 1.5, streak50: 1, streak100: 1.6, bossTelegraph: 0.8, bossAttack: 0.9, bossHit: 1, bossPhase: 1.8, bossDefeat: 2.9, streak25: 0.7,
+  };
+  assert.equal(new Set(ALL_SFX_NAMES).size, SFX_NAMES.length + EVENT_SFX_NAMES.length, 'no duplicate SFX names');
+  for (const name of ALL_SFX_NAMES) {
     const x = renderSfxPCM(name, SR);
     let pk = 0;
     let first = -1;
@@ -25,6 +29,20 @@ test('every SFX renders: finite, <= 0 dBFS, instant attack, short', () => {
     // judged/movement SFX must be audible within ~5 ms so they feel on time
     if (!['portal', 'overdrive', 'speed', 'dash', 'complete', 'mode'].includes(name)) assert.ok(first / SR < 0.005, `${name} attack at ${(first / SR * 1000).toFixed(1)} ms`);
     assert.ok(Math.abs(x[x.length - 1]) < 1e-3, `${name} ends with a click`);
+  }
+  // boss SFX are heavy: real low end and loud
+  for (const name of ['bossHit', 'bossAttack', 'bossPhase', 'bossDefeat'] as SfxName[]) {
+    const x = renderSfxPCM(name, SR);
+    let lo = 0;
+    let all = 0;
+    let z = 0;
+    const a = Math.exp((-2 * Math.PI * 150) / SR);
+    for (let i = 0; i < x.length; i++) {
+      z = x[i] + a * (z - x[i]);
+      lo += z * z;
+      all += x[i] * x[i];
+    }
+    assert.ok(lo / all > 0.2, `${name} low-end share ${(lo / all).toFixed(2)}`);
   }
   const death = renderSfxPCM('death', SR);
   assert.ok(death.length / SR <= 0.35, 'death stays short');
@@ -59,4 +77,16 @@ test('consecutive PERFECTs climb the chord arpeggio; a GREAT resets it', () => {
   }
   d.pitchFor('great', chart, t);
   assert.equal(d.pitchFor('perfect', chart, t), ladder[0], 'ladder restarts');
+});
+
+test('wave 2 event SFX are tonal where musical: the director retunes them onto the chord', () => {
+  const chart = SONGS['final-frequency'];
+  const d = new SfxDirector();
+  const t = (60 / chart.bpm) * 4 + 0.01; // bar 1
+  const rootPc = (chart.rootMidi + chordTones(chart, 1)[0]) % 12;
+  for (const n of ['flawless', 'streak10', 'streak100', 'bossHit', 'bossPhase', 'bossDefeat', 'twin', 'beatBlock'] as SfxName[]) {
+    const shift = d.pitchFor(n, chart, t);
+    assert.equal((((9 + shift) % 12) + 12) % 12, rootPc, `${n} lands on the chord root`);
+  }
+  assert.equal(d.pitchFor('teleport', chart, t), 0, 'noise-like SFX are not retuned');
 });

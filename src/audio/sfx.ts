@@ -23,14 +23,31 @@ const TAU = Math.PI * 2;
 const hz = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
 const env = (t: number, a: number, d: number) => (t < a ? t / a : Math.exp(-(t - a) / d));
 
-/** Every SFX the game can trigger (keep in sync with SfxName). */
+/** The core SFX set (all wired by the app shell; keep in sync with SfxName). */
 export const SFX_NAMES: SfxName[] = [
   'perfect', 'great', 'ok', 'miss', 'off', 'collect', 'death', 'pad', 'ring', 'portal', 'checkpoint', 'combo', 'overdrive', 'complete', 'ui', 'countdown',
   'jump', 'land', 'combo2', 'combo3', 'combo4', 'dash', 'mode', 'speed', 'overdriveOff', 'respawn', 'rank', 'uiBack',
 ];
 
+/**
+ * Wave 2 event SFX (close call, flawless section, perfect streaks, beat
+ * flourish, teleport, rails, beat blocks, twin, boss). Kept apart from
+ * SFX_NAMES until the app wires them; ALL_SFX_NAMES is what gets rendered.
+ */
+export const EVENT_SFX_NAMES: SfxName[] = [
+  'closeCall', 'flawless', 'streak10', 'streak25', 'streak50', 'streak100', 'flourish',
+  'teleport', 'railStart', 'railLaunch', 'beatBlock', 'twin',
+  'bossTelegraph', 'bossAttack', 'bossHit', 'bossPhase', 'bossDefeat',
+];
+
+export const ALL_SFX_NAMES: SfxName[] = [...SFX_NAMES, ...EVENT_SFX_NAMES];
+
 /** SFX that are pitched to the current chord by the director. */
-const TONAL = new Set<SfxName>(['perfect', 'great', 'ok', 'collect', 'pad', 'ring', 'checkpoint', 'combo', 'combo2', 'combo3', 'combo4', 'complete', 'jump', 'respawn', 'overdrive']);
+const TONAL = new Set<SfxName>([
+  'perfect', 'great', 'ok', 'collect', 'pad', 'ring', 'checkpoint', 'combo', 'combo2', 'combo3', 'combo4', 'complete', 'jump', 'respawn', 'overdrive',
+  'closeCall', 'flawless', 'streak10', 'streak25', 'streak50', 'streak100', 'flourish', 'railLaunch', 'beatBlock', 'twin',
+  'bossTelegraph', 'bossHit', 'bossPhase', 'bossDefeat',
+]);
 
 function makeNoise(sr: number): Float32Array {
   const rand = mulberry32(1234);
@@ -60,7 +77,36 @@ function saw(ph: number): number {
   return 2 * (ph - Math.floor(ph)) - 1;
 }
 
-interface Spec { dur: number; gen: (noise: Float32Array, sr: number) => Gen }
+interface Spec {
+  dur: number;
+  gen: (noise: Float32Array, sr: number) => Gen;
+  /** Normalize the rendered peak to this (new, layered SFX). */
+  peak?: number;
+}
+
+/** Low thump: sine with a fast pitch drop (sub hits under stingers and boss SFX). */
+function thump(t: number, f0: number, f1: number, dec: number): number {
+  return Math.sin(TAU * (f0 * t + ((f1 - f0) * (1 - Math.exp(-t * 40))) / 40)) * Math.exp(-t / dec);
+}
+
+/** Saw stack (detuned) of MIDI notes at time t. */
+function sawStack(notes: number[], t: number, det = 0.006): number {
+  let v = 0;
+  for (const n of notes) {
+    const f = hz(n);
+    v += saw(f * (1 - det) * t) + saw(f * (1 + det) * t) + 0.6 * saw(f * t + 0.31);
+  }
+  return v / (notes.length * 2.6);
+}
+
+/** One-pole low-pass state machine with a per-sample cutoff. */
+function lpf(sr: number): (x: number, fc: number) => number {
+  let y = 0;
+  return (x, fc) => {
+    y += (x - y) * (1 - Math.exp((-TAU * fc) / sr));
+    return y;
+  };
+}
 
 /** Tonal SFX are written on A (69 = A4) so the director can shift them. */
 const SPECS: Record<SfxName, Spec> = {
@@ -183,6 +229,203 @@ const SPECS: Record<SfxName, Spec> = {
       return (thump * 0.7 + metal + nz[i % nz.length] * 0.2 * Math.exp(-t * 50)) * 0.55;
     },
   },
+  // ------------------------------------------------ wave 2 event SFX
+  closeCall: {
+    dur: 0.36,
+    peak: 0.75,
+    gen: (nz, sr) => {
+      const a = lpf(sr);
+      const b = lpf(sr);
+      return (t, i) => {
+        // doppler whoosh (band of noise falling) + a bright fifth ping
+        const fc = 5500 * Math.exp(-t * 7) + 500;
+        const x = nz[i % nz.length];
+        const band = a(x, fc) - b(x, fc * 0.35);
+        const whoosh = band * Math.sin(Math.PI * Math.min(1, t / 0.34)) * 1.4;
+        const ping = bell(hz(93), t, 0.8) * env(t, 0.0008, 0.06) * 0.5 + (t > 0.05 ? bell(hz(100), t - 0.05, 0.6) * env(t - 0.05, 0.001, 0.08) * 0.35 : 0);
+        return whoosh * 0.6 + ping;
+      };
+    },
+  },
+  flawless: {
+    dur: 1.4,
+    peak: 0.8,
+    gen: () => {
+      const arp = arpGen([69, 76, 81, 85, 88, 93, 97], 0.05, 0.3, 0.9, 0.22);
+      return (t, i) => {
+        let v = arp(t, i);
+        if (t > 0.3) for (const n of [81, 85, 88, 93]) v += Math.sin(TAU * hz(n) * t) * 0.06 * env(t - 0.3, 0.06, 0.45) * (1 + 0.3 * Math.sin(TAU * 7 * t));
+        return v;
+      };
+    },
+  },
+  streak10: { dur: 0.45, peak: 0.6, gen: () => arpGen([81, 85, 88], 0.045, 0.1, 0.8, 0.3) },
+  streak25: {
+    dur: 0.62,
+    peak: 0.65,
+    gen: (nz) => {
+      const arp = arpGen([76, 81, 85, 88, 93], 0.04, 0.12, 0.85, 0.27);
+      return (t, i) => arp(t, i) + (nz[i % nz.length] - nz[(i + 1) % nz.length]) * 0.05 * env(t, 0.002, 0.15);
+    },
+  },
+  streak50: {
+    dur: 0.9,
+    peak: 0.75,
+    gen: () => {
+      const arp = arpGen([69, 76, 81, 85, 88, 93], 0.04, 0.16, 0.9, 0.25);
+      return (t, i) => arp(t, i) + thump(t, 160, 55, 0.12) * 0.35;
+    },
+  },
+  streak100: {
+    dur: 1.5,
+    peak: 0.85,
+    gen: (nz, sr) => {
+      const arp = arpGen([69, 73, 76, 81, 85, 88, 93, 97, 100], 0.035, 0.25, 1, 0.22);
+      const hp = lpf(sr);
+      return (t, i) => {
+        const x = nz[i % nz.length];
+        const crash = (x - hp(x, 4000)) * 0.25 * env(t, 0.002, 0.5);
+        let v = arp(t, i) + thump(t, 170, 50, 0.18) * 0.4 + crash;
+        if (t > 0.35) for (const n of [69, 76, 81, 85]) v += sawStack([n], t) * 0.05 * env(t - 0.35, 0.08, 0.5);
+        return v;
+      };
+    },
+  },
+  flourish: { dur: 0.32, peak: 0.5, gen: () => arpGen([93, 88, 85, 88, 93, 97], 0.028, 0.06, 0.9, 0.25) },
+  teleport: {
+    dur: 0.4,
+    peak: 0.6,
+    gen: () => {
+      let ph = 0;
+      let last = 0;
+      return (t) => {
+        // zap: fast fall then rise, ring-modulated for a phasey shimmer
+        const f = t < 0.14 ? 2200 * Math.exp(-t * 14) + 180 : 180 + 2600 * (t - 0.14) / 0.26;
+        ph += f * (t - last);
+        last = t;
+        const ring = Math.sin(TAU * 57 * t);
+        return Math.sin(TAU * ph) * (0.6 + 0.4 * ring) * env(t, 0.001, 0.2);
+      };
+    },
+  },
+  railStart: {
+    dur: 0.42,
+    peak: 0.55,
+    gen: (nz, sr) => {
+      const a = lpf(sr);
+      const b = lpf(sr);
+      return (t, i) => {
+        // metal scrape: resonant noise band + a square rasp
+        const x = nz[i % nz.length];
+        const band = a(x, 3800) - b(x, 2400);
+        const rasp = (Math.sin(TAU * 1180 * t) > 0 ? 1 : -1) * 0.08 * Math.exp(-t * 9);
+        return (band * 2.2 + rasp) * env(t, 0.002, 0.16);
+      };
+    },
+  },
+  railLaunch: {
+    dur: 0.46,
+    peak: 0.6,
+    gen: () => {
+      let ph = 0;
+      let last = 0;
+      return (t) => {
+        const f = 300 * Math.pow(6, Math.min(1, t / 0.22));
+        ph += f * (t - last);
+        last = t;
+        return Math.sin(TAU * ph) * 0.35 * env(t, 0.001, 0.12) + bell(hz(81), t, 0.7) * env(t, 0.001, 0.12) * 0.35 + (t > 0.12 ? bell(hz(88), t - 0.12, 0.8) * env(t - 0.12, 0.001, 0.12) * 0.3 : 0);
+      };
+    },
+  },
+  beatBlock: {
+    dur: 0.14,
+    peak: 0.5,
+    gen: () => (t) => ((Math.sin(TAU * hz(81) * t) > 0 ? 1 : -1) * 0.3 + Math.sin(TAU * hz(88) * t) * 0.4) * env(t, 0.0005, 0.03),
+  },
+  twin: {
+    dur: 0.46,
+    peak: 0.55,
+    gen: () => (t) => bell(hz(81), t, 0.7) * env(t, 0.001, 0.12) * 0.5 + bell(hz(81) * 1.004, t, 0.5) * env(t, 0.001, 0.12) * 0.3 + (t > 0.04 ? bell(hz(88), t - 0.04, 0.7) * env(t - 0.04, 0.001, 0.12) * 0.45 : 0),
+  },
+  bossTelegraph: {
+    dur: 0.78,
+    peak: 0.75,
+    gen: (_nz, sr) => {
+      const f = lpf(sr);
+      return (t) => {
+        // alarm: alternating root / fifth every 90 ms over a rising low drone
+        const n = Math.floor(t / 0.09) % 2 ? 76 : 69;
+        const alarm = f(sawStack([n], t, 0.004), 2600) * (0.6 + 0.4 * Math.sin(TAU * 11 * t));
+        const drone = sawStack([33 + 2 * t], t, 0.01) * 0.5;
+        return (alarm * 0.9 + drone) * env(t, 0.002, 0.5);
+      };
+    },
+  },
+  bossAttack: {
+    dur: 0.85,
+    peak: 0.85,
+    gen: (nz, sr) => {
+      const f = lpf(sr);
+      let ph1 = 0;
+      let ph2 = 0;
+      let last = 0;
+      return (t, i) => {
+        // descending distorted growl + boom
+        const fr = 420 * Math.exp(-t * 4.2) + 38;
+        const dt = t - last;
+        last = t;
+        ph1 += fr * dt;
+        ph2 += fr * 1.013 * dt;
+        const growl = Math.tanh((saw(ph1) + saw(ph2)) * 2.5) * 0.5;
+        const nzz = f(nz[i % nz.length], 900 * Math.exp(-t * 3) + 150) * 1.5;
+        return (growl + nzz + thump(t, 120, 40, 0.25) * 0.8) * env(t, 0.001, 0.32);
+      };
+    },
+  },
+  bossHit: {
+    dur: 0.95,
+    peak: 0.9,
+    gen: (_nz, sr) => {
+      const f = lpf(sr);
+      return (t) => {
+        const sub = thump(t, 140, 45, 0.22);
+        const clang = (Math.sin(TAU * 1730 * t) + Math.sin(TAU * 2410 * t) * 0.8 + Math.sin(TAU * 3150 * t) * 0.6) * 0.18 * Math.exp(-t * 9);
+        const stab = Math.tanh(f(sawStack([45, 52, 57], t), 2400 * Math.exp(-t * 5) + 300) * 4) * 0.45 * Math.exp(-t * 4);
+        return sub * 0.8 + clang + stab;
+      };
+    },
+  },
+  bossPhase: {
+    dur: 1.7,
+    peak: 0.85,
+    gen: (_nz, sr) => {
+      const f = lpf(sr);
+      const f2 = lpf(sr);
+      return (t) => {
+        // cinematic "braam": power-chord saw cluster, filter blooms then closes
+        const cut = 180 + 3200 * Math.min(1, t / 0.35) * Math.exp(-Math.max(0, t - 0.35) * 1.6);
+        const x = sawStack([33, 40, 45, 52], t, 0.008);
+        const y = f2(f(x, cut), cut);
+        return Math.tanh(y * 5) * 0.6 * env(t, 0.004, 0.75) + thump(t, 110, 38, 0.4) * 0.6;
+      };
+    },
+  },
+  bossDefeat: {
+    dur: 2.8,
+    peak: 0.9,
+    gen: (nz, sr) => {
+      const lp = lpf(sr);
+      const arp = arpGen([69, 73, 76, 81, 85, 88, 93], 0.07, 0.4, 0.9, 0.2);
+      return (t, i) => {
+        // explosion, then a rising major arpeggio and a swelling major chord
+        const boom = (lp(nz[i % nz.length], 2500 * Math.exp(-t * 3) + 80) * 1.8 + thump(t, 150, 35, 0.6)) * Math.exp(-t * 1.6) * 0.8;
+        let v = boom;
+        if (t > 0.25) v += arp(t - 0.25, i);
+        if (t > 0.6) v += sawStack([57, 64, 69, 73, 76], t, 0.007) * 0.35 * Math.min(1, (t - 0.6) / 0.5) * Math.exp(-Math.max(0, t - 1.4) * 1.5);
+        return v;
+      };
+    },
+  },
 };
 
 /** Render one SFX to mono PCM at `sr` (instant attack, de-clicked tail). */
@@ -192,6 +435,11 @@ export function renderSfxPCM(name: SfxName, sr: number, noise = makeNoise(sr)): 
   const d = new Float32Array(n);
   const gen = spec.gen(noise, sr);
   for (let i = 0; i < n; i++) d[i] = gen(i / sr, i);
+  if (spec.peak) {
+    let pk = 0;
+    for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i]));
+    if (pk > 0) for (let i = 0; i < n; i++) d[i] *= spec.peak / pk;
+  }
   const fade = Math.min(n, Math.floor(0.006 * sr));
   for (let i = 0; i < fade; i++) d[n - 1 - i] *= i / fade;
   return d;
@@ -201,7 +449,7 @@ export function buildSfx(ctx: BaseAudioContext): Map<SfxName, AudioBuffer> {
   const sr = ctx.sampleRate;
   const noise = makeNoise(sr);
   const m = new Map<SfxName, AudioBuffer>();
-  for (const name of SFX_NAMES) {
+  for (const name of ALL_SFX_NAMES) {
     const pcm = renderSfxPCM(name, sr, noise);
     const buf = ctx.createBuffer(1, pcm.length, sr);
     buf.copyToChannel(pcm as Float32Array<ArrayBuffer>, 0);

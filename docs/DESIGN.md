@@ -325,7 +325,11 @@ stem, length)` (preferred: pure JS, deterministic, beat 0 at `offsetSec`) or
 | `stop()` / `pause()` | |
 | `songTime()` | The heard time: output latency and calibration are removed, then it is smoothed and kept monotonic. |
 | `songTimeAt(perfMs)` | Maps an input timestamp to song time. |
-| `setLayer(id, level)` | Sets a music layer's level. |
+| `setLayer(id, level)` | Sets a music layer's level. `overdrive` also widens the stereo image (M/S side gain up to 1.35). |
+| `duck(kind)` | `'death'`: low-pass sweeps down to ~300 Hz over 0.12 s (heard through the stop fade). `'pause'`: closes at once (`pause()` does this itself). The next `play()` (respawn, resume) sweeps it back open over 0.6 s from the start time. `'clear'`: opens now (0.4 s) if music is playing, else on the next `play()`. `setDuck(on)` and `isDucked` are shorthands. |
+| `previewSong(chart \| id)` | Level-select preview: loops the first 4 bars (8 at >= 129 BPM) of the song's first drop, 6-12 s, seamless, faded in over 0.35 s, crossfades a running preview. Rendered lazily at 22.05 kHz stereo (main stem only, 1-2 MB, ~0.1-0.3 s in the worker), 4 kept (`AudioEngine.PREVIEW_CACHED`). Resolves `true` when it starts (`false`: no audio, unknown id, superseded, or a song is playing). |
+| `stopPreview(fadeSec = 0.3)` | Fades the preview out (also cancels one still rendering). `play()` stops previews and ambience itself. |
+| `playAmbience()` / `stopAmbience(fadeSec)` | 20 s seamless menu ambience loop (pad, soft heartbeat on every beat, glass notes; `src/audio/ambience.ts`, rendered on first use in ~0.2 s, 3.5 MB). Ducks to 0.2 under a preview. |
 | `playSfx(name, {pitch, gain})` | Plays a sound effect. |
 | `setOffsetMs()` | Sets the calibration offset. |
 | `clockSource` | Either `audio` or `silent`. Without Web Audio, a performance.now clock stands in, which is what headless tests use. |
@@ -342,6 +346,31 @@ Roster (bpm and section bar ranges are frozen, levels are built on them):
 | `acid-rain` | 144 | E phrygian acid techno | 48 / 80 | intro 0-8, build 8-16, drop 16-28, break 28-32, build 32-36, drop 36-44, outro 44-48 |
 | `overclock` | 156 | F# minor hard dance | 56 / 86 | intro 0-8, build 8-16, drop 16-28, break 28-32, build 32-36, fake-out break 36-40, drop 40-52, outro 52-56 |
 | `endless-grid` | 132 | C minor, loops | 32 / 58 | verse 0-8, drop 8-16, break 16-24, drop 24-32; `parts.loop = true` |
+| `glass-circuit` | 132 | D minor crystalline glitch electro | 48 / 87 | intro 0-8, build 8-16, drop 16-28, break 28-36, drop 36-44, outro 44-48 |
+| `twin-signal` | 140 | E minor call-and-response | 52 / 89 | intro 0-8, verse "SIGNAL" 8-16, build 16-20, drop 20-32, break 32-36, build 36-40, drop 40-48, outro 48-52 |
+| `final-frequency` | 164 | C# harmonic minor, finale with boss | 72 / 105 | INTRO 0-8, BUILD 8-16, DROP 1 16-28, BREAK 28-32, BOSS PHASE 1 32-48, BOSS PHASE 2 48-59, SILENCE 59-60, FINISHER 60-62, VICTORY 62-72 |
+| `afterhours` | 124 | Eb dorian deep house (secret) | 56 / 108 | intro 0-8, verse "GROOVE" 8-16, build "RISE" 16-20, drop 20-32, break "DRIFT" 32-40, drop 40-48, outro "DAWN" 48-56 |
+
+New-track arrangement contracts (map gameplay onto these):
+
+- `twin-signal`: the call voice (bright saw) is panned hard left, the answer
+  voice (PWM pulse) hard right. SIGNAL alternates per bar (even bars of the
+  section left), drops per half bar (beats 1-2 left, 3-4 right). Measured
+  in the drops: call halves +7 dB left, answer halves -10 dB (right).
+- `final-frequency` boss: BOSS PHASE 1 = 2-bar boss call (aggressive growl
+  lead, power chords, bass) then 2 bars of drums only (backbeat at half
+  level), x4: calls on bars 32-33, 36-37, 40-41, 44-45. BOSS PHASE 2 =
+  half-bar exchanges in every bar: call on beats 1-2, drums only on 3-4.
+  SILENCE (bar 59) = only a soft rim tick on each beat plus a reverse swell
+  into FINISHER (bars 60-61) = 8 huge on-beat hits (kick, impact, crash,
+  snare, clap, chord stab), nothing in between. VICTORY returns the hero
+  theme. Measured: call/answer lead-band (0.7-3.5 kHz) contrast +7 dB in
+  phase 1, +8 dB median in phase 2; SILENCE 20 dB under the fight. The
+  generator in `src/gen` assumes 4-bar sections: the 1- and 2-bar sections
+  here need special handling there (or excluding this chart from dailies).
+- `glass-circuit`: 1/32 hat ratchets every other bar (beat 3.5) and glass
+  stutters mid-phrase. `afterhours`: shaker 16ths, off-beat open hats and
+  7th stabs everywhere, no 16th hats: a steady groove for long combos.
 
 All use the `neon` synth (`synth/neon.ts`, styles and hooks in `synth/styles.ts`;
 charts without a style entry get a tempo preset and a generated hook, so
@@ -355,31 +384,54 @@ generated charts also get full music). Guarantees, checked by
 - Builds: snare roll 1/4 -> 1/8 -> 1/16 -> 1/32, riser, a half-beat gap and a
   reverse cymbal ending exactly on the drop downbeat. A break that leads into
   a drop gets a one-bar mini build.
-- Main peak <= 0.79, hype peak <= 0.25, so main and hype at full level stay
-  at about 0 dBFS. The hype layer sits about 10 dB under main in drops and is
-  quieter elsewhere. Intros and breaks sit >= 1.5 dB below the drops.
+- Main peak <= 0.79, hype peak <= 0.25, overdrive peak <= 0.16. All three
+  at full level, widened, go through the engine's zero-latency bus soft clip
+  (`fx.busSoftClip`, linear below 0.85): it touches < 0.1% of samples. The
+  hype layer sits about 10 dB under main in drops and is quieter elsewhere.
+  Intros and breaks sit >= 5 dB below the drops (section fader with a 9.5 dB
+  energy range, builds swell up, drops hit at full level on their downbeat);
+  every beat stays audible (salience and dominance checks above).
+- Drops are brighter than before the wave 2 pass (spectral centroid, test
+  `upgraded tracks`): first-spark 704 -> 1151 Hz, chrome-heartbeat 454/530 ->
+  701/825, voltage-alley 542/553 -> 742/756, acid-rain 276/277 -> 508/500,
+  overclock 368/418 -> 535/608, endless-grid 567/498 -> 898/767.
 - Endless loop: the buffer past `chartDurationSec` repeats the loop sample for
   sample (reverb/delay tails and sidechain wrap). `engine.play()` loops such
   charts gaplessly, with `loopEnd` set to the chart length. Song time keeps
   counting up across loops, so the beat grid simply continues.
 
-Stems: `main` (stereo) and `hype` (mono 16th arp, 16th shaker, octave-up
-hook). The game fades `hype` in on hype level and sets it to 1 in overdrive.
+Stems: `main` (stereo), `hype` (mono 16th arp, 16th shaker, octave-up
+bell hook) and `overdrive` (mono: the hero hook an octave up on a bright
+supersaw, off-beat open hats, phrase crashes; with the engine's widening
+the track "opens up"). The game fades `hype` in on hype level and sets
+`hype` and `overdrive` to 1 in overdrive. Both layers are silent in the
+SILENCE bar and leave the boss call/answer to the boss.
 
-Memory and speed (90 s song): `main` 44.1 kHz stereo float = 32 MB, `hype`
-24 kHz mono = 8.6 MB. Rendering also needs about 45 MB of scratch memory that
-is freed afterwards. One render takes about 1.0-1.3 s for main and 0.2 s for
-hype in Node on a desktop core. `setTrackQuality('low')` (from
-`audio/tracks`) renders main at 22.05 kHz and hype at 16 kHz, which is 2.5x
-faster and needs 22 MB. Low quality is picked automatically when
-`deviceMemory <= 2` or there are 2 cores or fewer. The engine keeps the 3 most
-recently prepared charts (`AudioEngine.MAX_CACHED`, LRU, about 120 MB at
-most). Stems render in a module Web Worker (`tracks/render-worker.ts`
+Musicality (wave 2): every drop hook gets a bright glass octave double,
+leads are brighter, pads carry 7ths, odd bars anticipate the next chord in
+the bass, drops add a sine sub and a deeper sidechain pump, the bar before a
+drop cuts the pad half a beat early, and every 8-bar drop phrase ends with a
+riser + reverse cymbal (4-bar swells in intros/verses, stutters mid-phrase).
+Master: two-band glue (split at 150 Hz) with air lift and per-section M/S
+width (drops 1.4), loudness to a fixed target, soft knee, limiter.
+
+Memory and speed (110 s song, the longest): `main` 44.1 kHz stereo float =
+39 MB, `hype` 24 kHz mono = 10.6 MB, `overdrive` 22.05 kHz mono = 9.7 MB
+(59 MB; 34 MB in low quality). The sidechain is applied as notes are mixed
+(no separate duck bus), so a render needs only ~40 MB of scratch on top of
+its output (half-rate sends and their returns), freed afterwards. One render
+takes about 1.5-2.3 s for main and 0.2-0.3 s per layer in Node on a desktop
+core (25-45 calibration units in `tests/audio-tracks.test.ts`, budget 100).
+`setTrackQuality('low')` (from `audio/tracks`) renders main at 22.05 kHz and
+the layers at 16 kHz, about 2x faster. Low quality is picked automatically
+when `deviceMemory <= 2` or there are 2 cores or fewer. The engine keeps the
+2 most recently prepared charts (`AudioEngine.MAX_CACHED`, LRU, about 120 MB
+at most; it was 3 x 40 MB before the overdrive stem). Stems render in a module Web Worker (`tracks/render-worker.ts`
 through `renderStemPCM`), which falls back to the main thread. In Chromium
 the main thread never stalls more than one frame during a render.
 
 Inspect by ear or with numbers: `npx tsx scripts/render-wav.ts [--low] [id...]`
-writes `id.wav`, `id-hype.wav`, and `id-overdrive.wav` (main + hype) and prints
+writes `id.wav`, `id-hype.wav`, and `id-overdrive.wav` (main + hype + overdrive) and prints
 per-section RMS, crest, centroid, bass share, correlation and beat alignment.
 
 ### SFX (`src/audio/sfx.ts`)
@@ -410,6 +462,30 @@ full and `overdrive` = 1 in overdrive). Original table:
 | respawn | restart after death |
 | rank | rank stamp on results |
 | uiBack | back or close buttons |
+
+Wave 2 event SFX (`EVENT_SFX_NAMES`, rendered with the rest; `SFX_NAMES` stays
+the core set the app-integration test checks until these are wired, then
+switch that test to `ALL_SFX_NAMES`). Tonal ones (T) are retuned to the
+playing chord by the director; boss ones are heavy (low end >= 20%):
+
+| SFX | Fire on (gameplay event) |
+| --- | --- |
+| closeCall (T) | close call / near miss: doppler whoosh + bright fifth ping |
+| flawless (T) | flawless section: fast major-9 arpeggio + shimmer chord, 1.4 s |
+| streak10 / streak25 / streak50 / streak100 (T) | perfect-streak tiers 10/25/50/100, each bigger (50 adds a sub thump, 100 a crash and chord) |
+| flourish (T) | beat flourish: quick glitter run, 0.3 s |
+| teleport | teleport: falling-then-rising ring-modulated zap |
+| railStart | rail ride start: metal scrape |
+| railLaunch (T) | rail launch: spring sweep up + two bells |
+| beatBlock (T) | beat-block phase: crisp square/sine blip, 0.14 s |
+| twin (T) | twin runners event (sync / swap): detuned bell dyad |
+| bossTelegraph (T) | boss telegraph: root/fifth alarm over a rising drone, 0.78 s |
+| bossAttack | boss attack: descending distorted growl + boom |
+| bossHit (T) | boss hit: sub thump, metal clang, distorted minor stab |
+| bossPhase (T) | boss phase change: cinematic power-chord "braam", 1.7 s |
+| bossDefeat (T) | boss defeated: explosion, rising major arpeggio, swelling major chord, 2.8 s |
+
+Existing stingers stay as they were: `combo2/3/4` on multiplier tiers.
 
 `AudioEngine.playSfx` runs `engine.sfxDirector.pitchFor(name, chart, t)`.
 Tonal SFX (perfect, great, ok, collect, pad, ring, checkpoint, combo*,
@@ -689,6 +765,68 @@ back. Gamepad: d-pad/stick navigate, A activates, B backs out.
 - Calibration: 4 count-in + 8 scored clicks at 100 BPM scheduled on the
   engine's AudioContext; median (tap - heard click) becomes `audioOffsetMs`.
   The menu suggests it once when output + base latency exceeds 80 ms.
+
+### Wave 2 meta (`replay.ts`, `ghosts.ts`, `missions.ts`, `quests.ts`, `meta.ts`, `share.ts`, `src/ui/hudx.ts`)
+
+- Save v3 (`neon-dash:save`) merges into v2 (any v >= 2 loads): `LevelProgress.seals`
+  (bit0 FULL COMBO, bit1 ALL PERFECT); `profile.volts`, `voltsEarned`,
+  `owned[]` (bought cosmetics), `missions {levelId: bitmask}`, `quests`
+  (`QuestState`), `title`, `titlesSeen[]`, `ghostWins`; `cosmetics.death`,
+  `cosmetics.sfx`. Settings v3 add `ghost: 'off' | 'best' | 'last'` (default
+  best) and `songPreview` (default on). The daily streak only moves forward.
+- Input logs: the sim's own `input` events (step, inputT) quantized to a 10 us
+  grid (live play and bots both go through `quantizeInputT`), encoded as
+  `'a' + base64url varints` (step delta x4 + clamped x2 + down, then the
+  zig-zag tick offset): 5-7 chars per edge. `ReplayFeeder` queues each edge
+  just before the step that applied it, so a replay equals the live run
+  bit for bit (`tests/wave2-meta.test.ts`, `__neon.verifyReplay(id)`).
+- Ghosts (`neon-dash:ghosts`, `{v:1, best, last[<=3], daily}`): one best per
+  level, the last 3 runs, the daily best; each tagged with `levelHash(level)`
+  (FNV over cues, objects, song basics, corridors, timeline) and dropped when
+  the level changes. Endless is never recorded; logs over 24k chars are not
+  kept. The ghost is a second headless `Run` stepped with the live one and
+  reaches renderers as `ViewState.ghost { x, y, mode, gravity, mini, rot,
+  alive }`. At every section boundary the HUD callout shows `+1,240 vs BEST`
+  (or LAST / RIVAL). WATCH REPLAY (level card chip) plays the best log with
+  the HUD in `replay` state and results titled REPLAY; nothing is recorded.
+- Missions: three per level from the registry `missions: MissionSpec[]`
+  (kinds in `missions.ts`), else accuracy (by stars), all 3 shards, and
+  FLAWLESS a drop (when a drop holds >= 4 required cues) or a PERFECT streak.
+  They pay 40/60/80 volts once; practice never completes one. `RunTracker`
+  reads the run's events (closeCall, flawless, streak, flourish, bossHit...).
+- Daily quests: 3 of 12 picked by `mulberry32(hashString('quests:' + day))`
+  (quests that need a clear are left out until one exists), 30 volts each and
+  40 for the set. The quest streak counts days with all three done; missing a
+  day restarts it, nothing is lost or locked, there are no timers.
+- Unlocks: a registry entry with `secret: true, unlock: { shards: n }` opens
+  when the campaign holds n shards; its card is a shard meter until then and
+  it never gates the levels after it. Cosmetics add a boss-defeat skin
+  (crown; `boss: true` on the registry entry, else the final level), a full
+  combo trail (chord), volts items (two-tap buy in the locker), death
+  effects (`cosmetics.death`: shatter, implode, pixel, confetti), jump SFX
+  packs (shown only when the engine has `setSfxPack`) and 14 titles shown on
+  results and the share card.
+- Share: `drawResultCard` paints a 1080x1350 PNG (Web Share with files, else
+  a download). Challenge links `?challenge=<base64url JSON {v, levelId,
+  score, title?, date?, hash?, inputs?}>` (daily, remix, campaign; the best
+  ghost travels along when it is under 3000 chars) are read and stripped on
+  boot; the menu shows the challenge and the HUD a target bar.
+- HUD extras: the callout slot (right column, one line, priority queue)
+  carries race splits and one-time hints for new mechanics (rail, teleport,
+  beat blocks, twin, boss, crusher, about 2 beats before the first one).
+  When the sim reports style events (`STYLE` exported), CLOSE CALL /
+  FLAWLESS / streak tiers / flourish / boss hits are left to the renderer's
+  single banner; otherwise the HUD derives and shows them. Boss HP/phase bar
+  and a TWIN badge sit in the top bar; the progress bar shows your personal
+  death heatmap (campaign, normal mode).
+- Retention: NEXT GOAL on the menu and results (the nearest of unlock gap,
+  secret shards, rank, ghost, mission, cheapest volts item, XP level), a
+  session summary after 10+ attempts, "R restarts instantly" hint.
+- Music ducks on death/pause and the menu previews the selected song after
+  the first gesture, when the engine has `duck`/`setDuck` and
+  `previewSong`/`stopPreview` (all called defensively).
+- Hooks: `registerMenuEntry({ id, label, icon?, onClick })` in
+  `src/ui/modes.ts` adds a menu nav entry (`<!-- editor-entry -->` slot).
 
 ## 11. How to run
 

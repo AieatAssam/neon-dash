@@ -8,6 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SONGS } from '../src/songs/index';
+import { busSoftClip } from '../src/audio/synth/fx';
 import { beatFlux, correlation, db, monoMix, peak, renderChart, rms, sectionRange, spectrum } from '../tests/audio-analysis';
 
 function wav(chs: Float32Array[], sr: number): Buffer {
@@ -53,15 +54,18 @@ for (const chart of Object.values(SONGS)) {
   const m = monoMix(r);
   writeFileSync(join(out, `${chart.id}.wav`), wav([r.L, r.R], r.sr));
   writeFileSync(join(out, `${chart.id}-hype.wav`), wav([r.hype], r.hypeSr));
-  // main + hype at full level (what overdrive sounds like)
+  // main + hype + overdrive at full level, widened and soft-clipped like the engine (what overdrive sounds like)
   const mix: Float32Array[] = [new Float32Array(r.L.length), new Float32Array(r.L.length)];
   for (let i = 0; i < r.L.length; i++) {
     const h = r.hype[Math.min(r.hype.length - 1, Math.floor((i * r.hypeSr) / r.sr))];
-    mix[0][i] = r.L[i] + h;
-    mix[1][i] = r.R[i] + h;
+    const o = r.od[Math.min(r.od.length - 1, Math.floor((i * r.odSr) / r.sr))];
+    const m = (r.L[i] + r.R[i]) * 0.5 + h + o;
+    const sd = (r.L[i] - r.R[i]) * 0.5 * 1.35;
+    mix[0][i] = busSoftClip(m + sd);
+    mix[1][i] = busSoftClip(m - sd);
   }
   writeFileSync(join(out, `${chart.id}-overdrive.wav`), wav(mix, r.sr));
-  console.log(`\n${chart.id}  ${chart.bpm} BPM  ${(r.length / r.sr).toFixed(1)} s  render main ${r.mainMs.toFixed(0)} ms, hype ${r.hypeMs.toFixed(0)} ms  peak ${peak(r.L).toFixed(3)}/${peak(r.R).toFixed(3)}  hype peak ${peak(r.hype).toFixed(3)}`);
+  console.log(`\n${chart.id}  ${chart.bpm} BPM  ${(r.length / r.sr).toFixed(1)} s  render main ${r.mainMs.toFixed(0)} ms, hype ${r.hypeMs.toFixed(0)} ms, overdrive ${r.odMs.toFixed(0)} ms  peak ${peak(r.L).toFixed(3)}/${peak(r.R).toFixed(3)}  hype peak ${peak(r.hype).toFixed(3)}`);
   console.log('section     kind   bars    RMS dB  crest  centroid  bass%  high%  corr   max|err|ms  salience min/med  dominance min/med');
   for (const s of chart.sections) {
     const [a, b] = sectionRange(r, s);
