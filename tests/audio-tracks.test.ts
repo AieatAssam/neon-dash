@@ -6,7 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HYPE_CEILING, MAIN_CEILING } from '../src/audio/synth/neon';
+import { BUS_KNEE, BUS_RANGE, busSoftClip } from '../src/audio/synth/fx';
+import { HYPE_CEILING, MAIN_CEILING, OD_CEILING } from '../src/audio/synth/neon';
 import { SONGS } from '../src/songs/index';
 import { chartDurationSec } from '../src/sim/song';
 import {
@@ -44,7 +45,7 @@ function get(id: string): Rendered & { calibMs: number } {
   return r;
 }
 
-/** Render budget in units of the calibration workload (measured: 19-26 units for main + hype on a desktop core). */
+/** Render budget in units of the calibration workload (measured: 25-45 units for main + hype + overdrive on a desktop core). */
 const RENDER_BUDGET_UNITS = 100;
 /** Wall-clock line that only warns: a slow render on a quiet machine is worth a look, a loaded CI box is not a failure. */
 const RENDER_SOFT_MS = 4000;
@@ -53,19 +54,40 @@ for (const id of Object.keys(SONGS)) {
   const chart = SONGS[id];
   test(`${id}: renders fast, finite, unclipped, no DC`, () => {
     const r = get(id);
-    console.log(`  ${id}: main ${r.mainMs.toFixed(0)} ms, hype ${r.hypeMs.toFixed(0)} ms, ${(r.length / r.sr).toFixed(1)} s`);
+    console.log(`  ${id}: main ${r.mainMs.toFixed(0)} ms, hype ${r.hypeMs.toFixed(0)} ms, overdrive ${r.odMs.toFixed(0)} ms, ${(r.length / r.sr).toFixed(1)} s`);
     // budget relative to a calibration workload timed in this process (robust to machine load)
-    const ms = r.mainMs + r.hypeMs;
+    const ms = r.mainMs + r.hypeMs + r.odMs;
     const units = ms / Math.max(1, r.calibMs);
     console.log(`  ${id}: ${units.toFixed(0)} calibration units (calibration ${r.calibMs.toFixed(1)} ms)`);
     if (ms > RENDER_SOFT_MS) console.warn(`  warning: ${id} render took ${ms.toFixed(0)} ms (soft limit ${RENDER_SOFT_MS} ms)`);
     assert.ok(units < RENDER_BUDGET_UNITS, `render took ${ms.toFixed(0)} ms = ${units.toFixed(0)} calibration units (budget ${RENDER_BUDGET_UNITS})`);
-    for (const ch of [r.L, r.R, r.hype]) assert.equal(countNaN(ch), 0);
+    for (const ch of [r.L, r.R, r.hype, r.od]) assert.equal(countNaN(ch), 0);
     assert.ok(peak(r.L) <= MAIN_CEILING + 1e-6 && peak(r.R) <= MAIN_CEILING + 1e-6, 'main peak');
     assert.ok(peak(r.hype) <= HYPE_CEILING + 1e-6, 'hype peak');
+    assert.ok(peak(r.od) <= OD_CEILING + 1e-6, 'overdrive peak');
     assert.ok(MAIN_CEILING + HYPE_CEILING <= 1.05, 'main + full hype stays at ~0 dBFS');
+    // what overdrive sounds like: main + hype + overdrive at full level, widened
+    // (side x1.35) and through the bus soft clip, as the engine plays it
+    let all = 0;
+    let raw = 0;
+    let knee = 0;
+    for (let i = 0; i < r.length; i++) {
+      const h = r.hype[Math.min(r.hype.length - 1, Math.floor((i * r.hypeSr) / r.sr))];
+      const o = r.od[Math.min(r.od.length - 1, Math.floor((i * r.odSr) / r.sr))];
+      const m = (r.L[i] + r.R[i]) * 0.5 + h + o;
+      const sd = (r.L[i] - r.R[i]) * 0.5 * 1.35;
+      for (const x of [m + sd, m - sd]) {
+        const a = Math.abs(x);
+        raw = Math.max(raw, a);
+        if (a > BUS_KNEE) knee++;
+        all = Math.max(all, Math.abs(busSoftClip(x)));
+      }
+    }
+    console.log(`  ${id}: all layers + widening: raw peak ${raw.toFixed(3)}, ${((knee / (2 * r.length)) * 100).toFixed(3)}% of samples in the soft clip`);
+    assert.ok(all <= 1.0 && raw < BUS_RANGE, `all layers at full level peak ${all.toFixed(3)} (raw ${raw.toFixed(3)})`);
+    assert.ok(knee / (2 * r.length) < 0.002, 'the bus soft clip only catches rare peaks');
     assert.ok(Math.abs(mean(r.L)) < 0.003 && Math.abs(mean(r.R)) < 0.003, 'DC offset');
-    assert.ok(Math.abs(mean(r.hype)) < 0.003, 'hype DC offset');
+    assert.ok(Math.abs(mean(r.hype)) < 0.003 && Math.abs(mean(r.od)) < 0.003, 'layer DC offset');
   });
 
   test(`${id}: an attack on every beat, within 2 ms of the grid, in every section`, () => {
@@ -94,6 +116,11 @@ for (const id of Object.keys(SONGS)) {
       const crest = peak(m, a, b) / rms(m, a, b);
       const sp = spectrum(m, r.sr, a, b);
       const corr = correlation(r.L, r.R, a, b);
+      // a deliberate near-silence (final-frequency SILENCE, energy < 0.2) only needs its ticks
+      if (s.energy < 0.2) {
+        assert.ok(lv < -26, `${s.name} should be near-silent (${lv.toFixed(1)} dB)`);
+        continue;
+      }
       assert.ok(lv > -24 && lv < -10, `${s.name} RMS ${lv.toFixed(1)} dB`);
       assert.ok(crest > 2.8, `${s.name} over-limited (crest ${crest.toFixed(2)})`);
       assert.ok(corr > 0.5 && corr < 0.985, `${s.name} stereo correlation ${corr.toFixed(2)}`);
@@ -108,7 +135,8 @@ for (const id of Object.keys(SONGS)) {
     for (const s of chart.sections) {
       if (s.kind !== 'intro' && s.kind !== 'break') continue;
       const [a, b] = sectionRange(r, s);
-      assert.ok(db(rms(m, a, b)) < dropDb - 1.5, `${s.name} should sit >1.5 dB below the drops`);
+      const lv = db(rms(m, a, b));
+      assert.ok(lv < dropDb - 5, `${s.name} ${lv.toFixed(1)} dB should sit >= 5 dB below the drops (${dropDb.toFixed(1)} dB)`);
     }
   });
 
@@ -141,6 +169,36 @@ for (const id of Object.keys(SONGS)) {
   });
 }
 
+/**
+ * Drop spectral centroids (Hz) of the six original tracks before the wave 2
+ * musicality pass (measured with scripts/render-wav.ts at commit f0fdd15).
+ * The upgraded mixes must be clearly brighter.
+ */
+const CENTROID_BEFORE: Record<string, Record<string, number>> = {
+  'first-spark': { DROP: 704 },
+  'chrome-heartbeat': { DROP: 454, 'DROP 2': 530 },
+  'voltage-alley': { DROP: 542, 'DROP 2': 553 },
+  'acid-rain': { DROP: 276, 'DROP 2': 277 },
+  overclock: { DROP: 368, 'DROP 2': 418 },
+  'endless-grid': { 'GRID B': 567, 'GRID D': 498 },
+};
+
+test('upgraded tracks: drops are brighter than before the musicality pass', () => {
+  const rows: string[] = [];
+  for (const [id, secs] of Object.entries(CENTROID_BEFORE)) {
+    const r = get(id);
+    const m = monoMix(r);
+    for (const [name, before] of Object.entries(secs)) {
+      const s = r.chart.sections.find((x) => x.name === name)!;
+      const [a, b] = sectionRange(r, s);
+      const c = spectrum(m, r.sr, a, b).centroid;
+      rows.push(`${id} ${name}: ${before} -> ${c.toFixed(0)} Hz (x${(c / before).toFixed(2)})`);
+      assert.ok(c >= before * 1.2, `${id} ${name} centroid ${c.toFixed(0)} Hz, before ${before} Hz`);
+    }
+  }
+  console.log(`  ${rows.join('\n  ')}`);
+});
+
 test('endless-grid loops seamlessly', () => {
   const chart = SONGS['endless-grid'];
   const r = get('endless-grid');
@@ -161,6 +219,8 @@ test('endless-grid loops seamlessly', () => {
   }
   const N2 = Math.round(chartDurationSec(chart) * r.hypeSr);
   for (let i = 0; i < 500; i++) assert.equal(r.hype[N2 + i], r.hype[i]);
+  const N3 = Math.round(chartDurationSec(chart) * r.odSr);
+  for (let i = 0; i < 500; i++) assert.equal(r.od[N3 + i], r.od[i]);
 });
 
 test('renders are deterministic and low quality is cheaper', () => {

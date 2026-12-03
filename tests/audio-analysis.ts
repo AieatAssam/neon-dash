@@ -4,7 +4,7 @@
  */
 import type { SongChart, SongSection } from '../src/sim/song';
 import { chartDurationSec } from '../src/sim/song';
-import { renderHype, renderMain, setTrackQuality, type AudioQuality } from '../src/audio/synth/neon';
+import { renderHype, renderMain, renderOverdrive, setTrackQuality, type AudioQuality } from '../src/audio/synth/neon';
 import { neonSynth } from '../src/audio/synth/neon';
 
 export interface Rendered {
@@ -16,6 +16,10 @@ export interface Rendered {
   hypeSr: number;
   mainMs: number;
   hypeMs: number;
+  /** Overdrive layer (mono). */
+  od: Float32Array;
+  odSr: number;
+  odMs: number;
   length: number;
 }
 
@@ -25,6 +29,7 @@ export function renderChart(chart: SongChart, q: AudioQuality = 'high'): Rendere
   const specs = neonSynth.stems(chart);
   const main = specs.find((s) => s.id === 'main')!;
   const hs = specs.find((s) => s.id === 'hype')!;
+  const os = specs.find((s) => s.id === 'overdrive')!;
   const dur = chartDurationSec(chart) + (4 * 60) / chart.bpm;
   const n = Math.ceil(dur * main.sampleRate);
   let t = performance.now();
@@ -34,8 +39,11 @@ export function renderChart(chart: SongChart, q: AudioQuality = 'high'): Rendere
   const hn = Math.ceil(dur * hs.sampleRate);
   const [hype] = renderHype(chart, hs, hn);
   const hypeMs = performance.now() - t;
+  t = performance.now();
+  const [od] = renderOverdrive(chart, os, Math.ceil(dur * os.sampleRate));
+  const odMs = performance.now() - t;
   setTrackQuality(null);
-  return { chart, sr: main.sampleRate, L, R: R ?? L, hype, hypeSr: hs.sampleRate, mainMs, hypeMs, length: n };
+  return { chart, sr: main.sampleRate, L, R: R ?? L, hype, hypeSr: hs.sampleRate, od, odSr: os.sampleRate, mainMs, hypeMs, odMs, length: n };
 }
 
 export function beatSample(chart: SongChart, beat: number, sr: number): number {
@@ -307,4 +315,26 @@ export function highpass(x: Float32Array, sr: number, hz: number): Float32Array 
     y[i] = h - z2;
   }
   return y;
+}
+
+/**
+ * Energy of x[a, b) in the band [lo, hi) Hz (average power spectrum over
+ * 2048-sample frames; linear, for ratios).
+ */
+export function bandEnergy(x: Float32Array, sr: number, a: number, b: number, lo: number, hi: number): number {
+  const N = 2048;
+  const re = new Float64Array(N);
+  const im = new Float64Array(N);
+  let e = 0;
+  let frames = 0;
+  for (let s = a; s + N <= b; s += N >> 1) {
+    for (let i = 0; i < N; i++) {
+      re[i] = x[s + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+      im[i] = 0;
+    }
+    fft(re, im);
+    for (let k = Math.ceil((lo * N) / sr); k < Math.min(N / 2, (hi * N) / sr); k++) e += re[k] * re[k] + im[k] * im[k];
+    frames++;
+  }
+  return frames ? e / frames : 0;
 }

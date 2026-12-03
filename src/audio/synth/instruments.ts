@@ -500,14 +500,23 @@ export function pluck(k: Kit, midi: number, sec: number, bright: number, square 
   });
 }
 
-export type LeadKind = 'warm' | 'screech' | 'siren' | 'bell';
+export type LeadKind = 'warm' | 'screech' | 'siren' | 'bell' | 'glass' | 'pulse' | 'boss';
 
-/** Mono-synth lead note (stereo via detuned pair). */
+/**
+ * Mono-synth lead note (stereo via detuned pair).
+ *   warm    bright saw pair + sub square, vibrato after 180 ms
+ *   screech hard-dance screech (pitch scoop, resonant, driven)
+ *   siren   square pair
+ *   bell    sine bell
+ *   glass   crystalline FM bell-pluck (inharmonic 3.5x modulator), wide
+ *   pulse   PWM pulse lead (band-limited, saw-minus-saw), the second twin voice
+ *   boss    aggressive growl: 3 detuned saws + sub square, pitch dive, wah, heavy drive
+ */
 export function lead(k: Kit, kind: LeadKind, midi: number, sec: number, bright = 1): Stereo {
   const ns = k.n(sec);
   return k.memo(`lead:${kind}:${midi}:${ns}:${bright}`, () => {
     const sr = k.sr;
-    const rel = k.n(kind === 'bell' ? 0.4 : 0.09);
+    const rel = k.n(kind === 'bell' ? 0.4 : kind === 'glass' ? 0.25 : 0.09);
     const n = ns + rel;
     const L = new Float32Array(n);
     const R = new Float32Array(n);
@@ -515,14 +524,18 @@ export function lead(k: Kit, kind: LeadKind, midi: number, sec: number, bright =
     let p1 = 0;
     let p2 = 0.37;
     let p3 = 0.71;
+    let p4 = 0.13;
+    let pm = 0;
     const fl = new TSVF();
     const fr = new TSVF();
-    const att = k.n(kind === 'warm' ? 0.012 : 0.003);
+    const att = k.n(kind === 'warm' ? 0.008 : kind === 'glass' ? 0.004 : 0.003);
+    const nyq = sr * 0.45;
     for (let i = 0; i < n; i++) {
       const t = i / sr;
       let semis = 0;
-      if (kind === 'warm' || kind === 'siren') semis = 0.18 * Math.min(1, Math.max(0, (t - 0.18) * 4)) * sinp(t * 5.2);
+      if (kind === 'warm' || kind === 'siren' || kind === 'pulse') semis = 0.18 * Math.min(1, Math.max(0, (t - 0.18) * 4)) * sinp(t * 5.2);
       if (kind === 'screech') semis = -2.5 * Math.exp(-t / 0.025) + 0.25 * sinp(t * 6.5) * Math.min(1, t * 6);
+      if (kind === 'boss') semis = 7 * Math.exp(-t / 0.028) + 0.35 * sinp(t * 7.5) * Math.min(1, t * 5);
       const f = hz * Math.pow(2, semis / 12);
       const d1 = (f * 0.995) / sr;
       const d2 = (f * 1.005) / sr;
@@ -534,21 +547,57 @@ export function lead(k: Kit, kind: LeadKind, midi: number, sec: number, bright =
       if (p3 >= 1) p3 -= 1;
       if ((i & 31) === 0) {
         let c: number;
-        if (kind === 'warm') c = (1400 + 2000 * bright) + 2500 * Math.exp(-t / 0.12);
-        else if (kind === 'screech') c = 2400 + 1800 * sinp(t * 3.2);
-        else if (kind === 'siren') c = 1800 * bright + 600;
-        else c = 5000;
-        fl.set(c, sr, kind === 'screech' ? 2.2 : 0.9);
-        fr.set(c * 1.03, sr, kind === 'screech' ? 2.2 : 0.9);
+        let q = 0.9;
+        if (kind === 'warm') c = (2600 + 3200 * bright) + 3500 * Math.exp(-t / 0.12);
+        else if (kind === 'screech') {
+          c = 2400 + 1800 * sinp(t * 3.2);
+          q = 2.2;
+        } else if (kind === 'siren') c = 2600 * bright + 1200;
+        else if (kind === 'pulse') c = 3800 * bright + 1800 + 2500 * Math.exp(-t / 0.08);
+        else if (kind === 'boss') {
+          c = 950 + 1500 * (0.5 + 0.5 * sinp(t * 4)) + 3000 * Math.exp(-t / 0.05);
+          q = 3;
+        } else c = 5000;
+        fl.set(Math.min(nyq, c), sr, q);
+        fr.set(Math.min(nyq, c * 1.03), sr, q);
       }
       let l: number;
       let r: number;
       if (kind === 'bell') {
         const e = Math.exp(-t / 0.5);
         l = r = (sinp(p1 * 2) * 0.6 + sinp(p1 * 4.01) * 0.3 * Math.exp(-t / 0.08) + sinp(p1) * 0.4) * e;
+      } else if (kind === 'glass') {
+        // FM: carrier at f, modulator at 3.5 f with a decaying index
+        pm += (f * 3.5) / sr;
+        if (pm >= 1) pm -= 1;
+        const idx = 0.35 + 0.9 * Math.exp(-t / 0.06);
+        const mod = sinp(pm) * idx;
+        const e = 0.75 * Math.exp(-t / 0.22) + 0.25 * Math.exp(-t / 1.2);
+        p4 += (f * 2.003) / sr;
+        if (p4 >= 1) p4 -= 1;
+        l = (sinp(p1 + mod) + 0.3 * sinp(p4) * Math.exp(-t / 0.1)) * e;
+        r = (sinp(p2 + mod) + 0.3 * sinp(p4 + 0.25) * Math.exp(-t / 0.1)) * e;
       } else if (kind === 'siren') {
         l = (p1 < 0.5 ? 0.6 : -0.6) + sawAt(p2, d2) * 0.3;
         r = (p2 < 0.5 ? 0.6 : -0.6) + sawAt(p1, d1) * 0.3;
+      } else if (kind === 'pulse') {
+        // band-limited pulse = saw(p) - saw(p + width), width swept slowly
+        const w = 0.5 + 0.32 * sinp(t * 0.9 + 0.25);
+        let q1 = p1 + w;
+        if (q1 >= 1) q1 -= 1;
+        let q2 = p2 + w;
+        if (q2 >= 1) q2 -= 1;
+        l = (sawAt(p1, d1) - sawAt(q1, d1)) * 0.45 + sawAt(p2, d2) * 0.15;
+        r = (sawAt(p2, d2) - sawAt(q2, d2)) * 0.45 + sawAt(p1, d1) * 0.15;
+      } else if (kind === 'boss') {
+        p4 += (f * 1.012) / sr;
+        if (p4 >= 1) p4 -= 1;
+        const a = sawAt(p1, d1);
+        const b = sawAt(p2, d2);
+        const c = sawAt(p4, (f * 1.012) / sr);
+        const sub = p3 < 0.5 ? 0.5 : -0.5;
+        l = a * 0.5 + c * 0.35 + b * 0.2 + sub;
+        r = b * 0.5 + c * 0.35 + a * 0.2 + sub;
       } else {
         const a = sawAt(p1, d1);
         const b = sawAt(p2, d2);
@@ -562,10 +611,67 @@ export function lead(k: Kit, kind: LeadKind, midi: number, sec: number, bright =
       }
       let amp = i < att ? i / att : 1;
       if (i >= ns) amp *= 1 - (i - ns) / rel;
-      L[i] = (kind === 'bell' ? l : fl.tick(l)) * amp * 0.6;
-      R[i] = (kind === 'bell' ? r : fr.tick(r)) * amp * 0.6;
+      if (kind === 'bell' || kind === 'glass') {
+        L[i] = l * amp * 0.6;
+        R[i] = r * amp * 0.6;
+      } else if (kind === 'boss') {
+        L[i] = ftanh(fl.tick(l) * 4.5) * amp * 0.55;
+        R[i] = ftanh(fr.tick(r) * 4.5) * amp * 0.55;
+      } else {
+        L[i] = fl.tick(l) * amp * 0.6;
+        R[i] = fr.tick(r) * amp * 0.6;
+      }
     }
     return [L, R];
+  });
+}
+
+/** Sum of a stereo buffer to mono (memoized per source buffer). */
+export function toMono(k: Kit, key: string, src: Stereo): Mono {
+  return k.memo(`mono:${key}`, () => {
+    const out = new Float32Array(src[0].length);
+    for (let i = 0; i < out.length; i++) out[i] = (src[0][i] + src[1][i]) * 0.5;
+    return out;
+  });
+}
+
+/** Sub sine note (pure low end for drops; mono). */
+export function sub(k: Kit, midi: number, sec: number): Mono {
+  const ns = k.n(sec);
+  return k.memo(`sub:${midi}:${ns}`, () => {
+    const sr = k.sr;
+    const rel = k.n(0.03);
+    const n = ns + rel;
+    const out = new Float32Array(n);
+    const hz = midiHz(midi);
+    const att = k.n(0.006);
+    let ph = 0;
+    for (let i = 0; i < n; i++) {
+      ph += hz / sr;
+      let a = i < att ? i / att : 1;
+      if (i >= ns) a *= 1 - (i - ns) / rel;
+      out[i] = ftanh(sinp(ph) * 1.3) * a;
+    }
+    return out;
+  });
+}
+
+/** Stutter: `count` retriggered copies of the first `sliceSec` of a buffer, decaying (glitch ear candy). */
+export function stutter(k: Kit, key: string, src: Mono, sliceSec: number, count: number): Mono {
+  const sl = k.n(sliceSec);
+  return k.memo(`stut:${key}:${sl}:${count}`, () => {
+    const out = new Float32Array(sl * count);
+    const f = Math.min(sl >> 2, k.n(0.002));
+    for (let c = 0; c < count; c++) {
+      const g = 1 - c * (0.5 / count);
+      for (let i = 0; i < sl && i < src.length; i++) {
+        let e = 1;
+        if (i < f) e = i / f;
+        else if (i > sl - f) e = (sl - i) / f;
+        out[c * sl + i] = src[i] * g * e;
+      }
+    }
+    return out;
   });
 }
 

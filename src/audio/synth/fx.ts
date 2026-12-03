@@ -239,3 +239,107 @@ export function limit(L: Float32Array, R: Float32Array, sr: number, ceiling: num
     }
   }
 }
+
+/**
+ * Master glue: a two-band (split at `lowHz`, perfect reconstruction: high =
+ * input - low) stereo-linked compressor with an "air" lift on the high band,
+ * M/S width on the high band only (per 1024-sample block, `width`) and a
+ * tightened (half-side) low band, in one pass with no scratch buffers.
+ * warmFrom >= 0 (loops) primes filters/envelopes on [warmFrom, n) first.
+ */
+export function glue(L: Float32Array, R: Float32Array, sr: number, width: Float32Array, air: number, makeup: number, warmFrom = -1, lowHz = 150): void {
+  const n = L.length;
+  const a = Math.exp((-2 * Math.PI * lowHz) / sr);
+  const ah = Math.exp((-2 * Math.PI * 6000) / sr);
+  const tLo = 0.17;
+  const tHi = 0.2;
+  const sLo = 1 - 1 / 3;
+  const sHi = 1 - 1 / 1.8;
+  const aLoA = Math.exp(-1 / (0.012 * sr));
+  const aLoR = Math.exp(-1 / (0.18 * sr));
+  const aHiA = Math.exp(-1 / (0.006 * sr));
+  const aHiR = Math.exp(-1 / (0.12 * sr));
+  let l1 = 0;
+  let l2 = 0;
+  let r1 = 0;
+  let r2 = 0;
+  let hl = 0;
+  let hr = 0;
+  let eLo = 0;
+  let eHi = 0;
+  let gLo = 1;
+  let gHi = 1;
+  const run = (from: number, to: number, write: boolean) => {
+    for (let i = from; i < to; i++) {
+      const x = L[i];
+      const y = R[i];
+      l1 = x + a * (l1 - x);
+      l2 = l1 + a * (l2 - l1);
+      r1 = y + a * (r1 - y);
+      r2 = r1 + a * (r2 - r1);
+      const hiL = x - l2;
+      const hiR = y - r2;
+      const pl = Math.max(Math.abs(l2), Math.abs(r2));
+      eLo = pl > eLo ? pl + (eLo - pl) * aLoA : pl + (eLo - pl) * aLoR;
+      const ph = Math.max(Math.abs(hiL), Math.abs(hiR));
+      eHi = ph > eHi ? ph + (eHi - ph) * aHiA : ph + (eHi - ph) * aHiR;
+      if ((i & 15) === 0) {
+        gLo = eLo > tLo ? Math.pow(tLo / eLo, sLo) : 1;
+        gHi = eHi > tHi ? Math.pow(tHi / eHi, sHi) : 1;
+      }
+      hl = hiL + ah * (hl - hiL);
+      hr = hiR + ah * (hr - hiR);
+      if (!write) continue;
+      const hL = (hiL + air * (hiL - hl)) * gHi;
+      const hR = (hiR + air * (hiR - hr)) * gHi;
+      const w = width[i >> 10];
+      const m = (hL + hR) * 0.5;
+      const sd = (hL - hR) * 0.5 * w;
+      const lm = (l2 + r2) * 0.5 * gLo;
+      const ls = (l2 - r2) * 0.25 * gLo;
+      L[i] = (m + sd + lm + ls) * makeup;
+      R[i] = (m - sd + lm - ls) * makeup;
+    }
+  };
+  if (warmFrom >= 0) run(warmFrom, n, false);
+  run(0, n, true);
+}
+
+/** Soft knee saturation above `knee` (approaches `top`), for the master before the limiter. */
+export function softKnee(L: Float32Array, R: Float32Array, knee: number, top: number): void {
+  const span = top - knee;
+  for (const ch of [L, R]) {
+    for (let i = 0; i < ch.length; i++) {
+      const x = ch[i];
+      const ax = x < 0 ? -x : x;
+      if (ax <= knee) continue;
+      const u = (ax - knee) / span;
+      const y = knee + span * (u / (1 + u));
+      ch[i] = x < 0 ? -y : y;
+    }
+  }
+}
+
+/**
+ * Music-bus safety clip used live by the engine (a WaveShaperNode, zero
+ * latency): linear up to BUS_KNEE, then a tanh shoulder that approaches 1.0.
+ * Only main + hype + overdrive at full level with the overdrive stereo
+ * widening ever reach the knee (measured: < 0.2% of samples).
+ */
+export const BUS_KNEE = 0.85;
+/** Input range the engine's shaper curve covers (it pre-scales by 1 / BUS_RANGE). */
+export const BUS_RANGE = 1.5;
+
+export function busSoftClip(x: number): number {
+  const a = x < 0 ? -x : x;
+  if (a <= BUS_KNEE) return x;
+  const y = BUS_KNEE + (1 - BUS_KNEE) * Math.tanh((a - BUS_KNEE) / (1 - BUS_KNEE));
+  return x < 0 ? -y : y;
+}
+
+/** WaveShaper curve for busSoftClip over [-BUS_RANGE, BUS_RANGE] (feed it input / BUS_RANGE). */
+export function busSoftClipCurve(points = 4097): Float32Array {
+  const c = new Float32Array(points);
+  for (let i = 0; i < points; i++) c[i] = busSoftClip(((i / (points - 1)) * 2 - 1) * BUS_RANGE);
+  return c;
+}
