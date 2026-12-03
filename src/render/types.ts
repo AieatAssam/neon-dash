@@ -91,6 +91,40 @@ export interface ViewState {
   realTime: number;
   dt: number;
   settings: { reducedFlash: boolean; shake: number; showCueMarkers: boolean };
+  /**
+   * Optional player cosmetics (populated by the app from src/app/cosmetics.ts).
+   * skin: 'core'|'prism'|'glitch'|'halo'|'fang'|'ghost'|'nova'|'vector';
+   * trail: 'ribbon'|'sparks'|'pixels'|'comet'|'rainbow'|'laser';
+   * hue: player tint in degrees 0..360 (negative = use the per-mode colours).
+   * Unknown ids fall back to 'core' / 'ribbon'.
+   */
+  cosmetics?: { skin: string; trail: string; hue: number };
+  /** Optional: true when the OS/user asks for reduced motion (renderers cut decorative motion). */
+  reducedMotion?: boolean;
+}
+
+/** Hardware-independent per-frame numbers a renderer may expose (perf scripts, debug HUD). */
+export interface RenderStats {
+  kind: string;
+  quality: Quality;
+  /** Draw calls issued in the last frame. */
+  drawCalls: number;
+  /** Instances (shapes + particles) drawn in the last frame. */
+  instances: number;
+  /** Live GPU/CPU particles. */
+  particles: number;
+  /** JS time spent inside render() for the last frame (ms) and its running average. */
+  jsMs: number;
+  jsMsAvg: number;
+  /** Internal resolution scale chosen by the governor (1 = full). */
+  resScale: number;
+  /** Bloom mip levels in use (0 = off). */
+  bloomLevels: number;
+  /** Particle budget currently allowed. */
+  particleBudget: number;
+  /** Estimated display refresh (Hz) and smoothed frame time (ms). */
+  refreshHz: number;
+  frameMs: number;
 }
 
 export interface Renderer {
@@ -103,4 +137,6 @@ export interface Renderer {
   /** alpha = sub-step interpolation factor in [0,1) (ViewState is already interpolated). */
   render(view: ViewState, alpha: number, events: readonly SimEvent[]): void;
   dispose(): void;
+  /** Optional: last-frame stats (draw calls, JS time, governor state). */
+  stats?(): RenderStats;
 }

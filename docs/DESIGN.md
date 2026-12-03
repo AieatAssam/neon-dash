@@ -405,6 +405,7 @@ interface Renderer {
   setQuality(q: 'low'|'med'|'high'|'ultra'): void;
   render(view: ViewState, alpha: number, events: readonly SimEvent[]): void;
   dispose(): void;
+  stats?(): RenderStats;               // optional: kind, quality, drawCalls, instances, particles, jsMs, resScale, bloomLevels, particleBudget, refreshHz
 }
 ```
 
@@ -414,17 +415,49 @@ interface Renderer {
 - `screen` and `practice`.
 - Time: `t`, `beat`, `beatPhase`, `bar`, `barPhase`, `speed`.
 - `player`: interpolated position, mode, gravity, flags.
-- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. The minimum view width is 20 tiles and the player sits 30% from the left.
+- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. Look-ahead is time based: at least 1.3 s of track is visible ahead of the player at any aspect. Landscape keeps a 12.5-tile view height and the player 30% from the left; portrait shows only the width the look-ahead needs (player about 19% from the left, floor 36% from the bottom, sky above, floor grid below).
 - `section`: kind, energy, progress, `beatsToNext`, `nextKind`. A smoothed `energy` is also provided.
 - Meta: `hype`, `hypeLevel`, `overdrive`, `overdriveLeft`, `combo`, `multiplier`, `score`, `progress`.
 - `sinceDeath` and `sinceComplete`.
 - `realTime` and `dt`.
 - `settings`: `reducedFlash`, `shake`, `showCueMarkers`.
+- Optional: `cosmetics?: { skin, trail, hue }` (skins `core prism glitch halo fang ghost nova vector`, trails `ribbon sparks pixels comet rainbow laser`; unknown ids fall back to `core`/`ribbon`; `hue` in degrees, negative = per-mode colours) and `reducedMotion?` (no zoom punch, blur or speed lines).
 
 Register a new renderer with `registerRenderer({ kind, minQuality, create })`.
 `createRenderer(canvas, quality, prefer?)` uses the newest registered renderer
 whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Renderers must respect
 `reducedFlash`, which means no full-screen flashes above 3 Hz.
+
+### Renderers (`src/render/gl`, `src/render/canvas2d`, `palette.ts`)
+
+- **WebGL2** (`kind 'webgl2'`, `minQuality 'med'`, registered by importing
+  `src/render/gl`; main.ts must import it before the Game is created). Instanced
+  SDF quads (one batch for the world, one for text), stateless GPU particles in a
+  ring buffer (motion is closed form in the vertex shader, zero per-frame
+  allocation), procedural weather field, fullscreen beat-reactive background
+  (sky, sun, skyline layers, laser fans, EQ bars, floor grid with kick wave), HDR
+  scene (RGBA16F when renderable), dual-Kawase bloom, ACES tonemap and a
+  composite pass (chroma, radial blur, speed lines, scanlines, vignette, grain).
+  About 13-17 draw calls per frame. Tier budgets: med 8k particles / 4 bloom
+  levels, high 24k / 5, ultra 160k / 6; `setQuality('low')` keeps the GL
+  renderer in a cheap mode (2 bloom levels, 4k particles, res cap 0.6 MP).
+  A runtime governor lowers resolution scale, bloom levels and particle budget
+  when frames run over the refresh budget and raises them after 5 s of headroom
+  (disable with `globalThis.__neonGovernor = false`). Context loss is handled;
+  if the context does not come back in 1.5 s it switches to Canvas 2D.
+- `detectQuality()` (exported by `src/render/gl`) probes WebGL2, the GPU
+  string and a short fill benchmark, caches the result per user agent, and
+  returns the suggested tier (software GL = low). `Game.resolveQuality()` should
+  use it for `auto`.
+- **Canvas 2D** (low tier and fallback): no `shadowBlur` in the frame loop,
+  cached sprites (sky strip, sun, skyline, spikes, glows), `lighter` blending,
+  typed-array particle pool (450 low / 1400 otherwise), procedural weather.
+- Themes: `themeFor(levelId)` in `palette.ts` gives per-level palettes for
+  each section kind plus weather, sun style and skyline density. Hazards are
+  dark cores with bright rims in both renderers; safe blocks are tinted panels.
+- `scripts/perf-render.mjs` measures frame time p50/p95/p99, draw calls and JS
+  ms per tier (with and without 6x CPU throttle) and takes the
+  `docs/media/render-*.png` screenshots.
 
 ## 10. App shell (`src/app`)
 

@@ -1,4 +1,14 @@
-/** Neon punk palettes per section kind, shared by renderers and UI. */
+/**
+ * Neon punk palettes: one theme per level (keyed by level id, then song id),
+ * each with a palette per song-section kind. Shared by both renderers.
+ *
+ * Colour language (readability rules, see docs/DESIGN.md section 9):
+ * - `hazard` is the only colour used for things that kill. Hazards always draw
+ *   as a dark matte core with a bright hazard rim; decoration never has a dark
+ *   core, so silhouettes alone separate danger from decor.
+ * - `accent` is safe geometry (floor, blocks, ceilings); `accent2` is beams
+ *   and decor; `shard` is reserved for collectibles.
+ */
 import type { SectionKind } from '../sim/song';
 
 export interface Palette {
@@ -13,14 +23,116 @@ export interface Palette {
   hazard: string;
 }
 
-export const PALETTES: Record<SectionKind, Palette> = {
-  intro: { skyTop: '#07021a', skyBottom: '#24083f', horizon: '#ff2bd6', accent: '#19f6ff', accent2: '#8a5cff', ground: '#0b0518', hazard: '#ff2b6b' },
-  verse: { skyTop: '#06061f', skyBottom: '#1a1350', horizon: '#8a5cff', accent: '#19f6ff', accent2: '#ff2bd6', ground: '#09061c', hazard: '#ff2b6b' },
-  build: { skyTop: '#040622', skyBottom: '#14235e', horizon: '#3d7bff', accent: '#4dc9ff', accent2: '#ff2bd6', ground: '#070a1f', hazard: '#ff3d5a' },
-  drop: { skyTop: '#120018', skyBottom: '#4a0036', horizon: '#ffe600', accent: '#ff2bd6', accent2: '#ffe600', ground: '#12030f', hazard: '#ff2b2b' },
-  break: { skyTop: '#000d14', skyBottom: '#003038', horizon: '#00ffc8', accent: '#00ffc8', accent2: '#19f6ff', ground: '#01090c', hazard: '#ff2b8a' },
-  outro: { skyTop: '#07021a', skyBottom: '#24083f', horizon: '#ff2bd6', accent: '#19f6ff', accent2: '#8a5cff', ground: '#0b0518', hazard: '#ff2b6b' },
+export type Weather = 'dust' | 'embers' | 'rain' | 'sparks' | 'data' | 'ash';
+export type SunStyle = 'stripes' | 'ring' | 'eclipse' | 'core';
+
+export interface Theme {
+  id: string;
+  name: string;
+  /** Palette per section kind. */
+  sections: Record<SectionKind, Palette>;
+  /** Collectible colour (kept away from the theme's accents). */
+  shard: string;
+  /** Ambient particles of this level. */
+  weather: Weather;
+  /** Big horizon light. */
+  sun: SunStyle;
+  /** 0..1 skyline density. */
+  skyline: number;
+  /** Laser fan count multiplier. */
+  lasers: number;
+}
+
+const HAZARD = '#ff2350';
+
+interface ThemeBase {
+  id: string;
+  name: string;
+  skyTop: string;
+  skyBottom: string;
+  horizon: string;
+  accent: string;
+  accent2: string;
+  ground: string;
+  hazard?: string;
+  shard?: string;
+  weather: Weather;
+  sun: SunStyle;
+  skyline?: number;
+  lasers?: number;
+}
+
+function mixHexHex(a: string, b: string, t: number): string {
+  const A = hexToRgb(a);
+  const B = hexToRgb(b);
+  const c = (i: number) => Math.max(0, Math.min(255, Math.round(A[i] + (B[i] - A[i]) * t)));
+  return '#' + ((1 << 24) | (c(0) << 16) | (c(1) << 8) | c(2)).toString(16).slice(1);
+}
+
+/** Derive the six section palettes from a level's base look. */
+function makeTheme(b: ThemeBase): Theme {
+  const hazard = b.hazard ?? HAZARD;
+  const base: Palette = { skyTop: b.skyTop, skyBottom: b.skyBottom, horizon: b.horizon, accent: b.accent, accent2: b.accent2, ground: b.ground, hazard };
+  const dim = (p: Palette, k: number): Palette => ({ ...p, skyTop: mixHexHex(p.skyTop, '#000000', k), skyBottom: mixHexHex(p.skyBottom, '#000000', k) });
+  const sections: Record<SectionKind, Palette> = {
+    intro: dim(base, 0.25),
+    verse: base,
+    build: { ...base, skyBottom: mixHexHex(b.skyBottom, b.accent, 0.18), horizon: mixHexHex(b.horizon, b.accent, 0.5) },
+    drop: {
+      ...base,
+      skyTop: mixHexHex(b.skyTop, b.accent2, 0.06),
+      skyBottom: mixHexHex(b.skyBottom, b.accent2, 0.28),
+      horizon: b.accent2,
+      accent2: b.horizon,
+    },
+    break: { ...base, skyTop: mixHexHex(b.skyTop, '#000a10', 0.5), skyBottom: mixHexHex(b.skyBottom, '#00323a', 0.45), horizon: mixHexHex(b.horizon, '#00ffc8', 0.45) },
+    outro: dim(base, 0.15),
+  };
+  return {
+    id: b.id, name: b.name, sections, shard: b.shard ?? '#b6ff00', weather: b.weather, sun: b.sun,
+    skyline: b.skyline ?? 0.7, lasers: b.lasers ?? 1,
+  };
+}
+
+/** Level themes keyed by level id (falls back to song id, then DEFAULT_THEME). */
+export const THEMES: Record<string, Theme> = {
+  'first-spark': makeTheme({
+    id: 'first-spark', name: 'Sunset Synth', skyTop: '#140320', skyBottom: '#6a0c4c', horizon: '#ff7a1a',
+    accent: '#ff3fd2', accent2: '#ffb21a', ground: '#12031a', weather: 'embers', sun: 'stripes', skyline: 0.55, lasers: 0.7,
+  }),
+  'chrome-heartbeat': makeTheme({
+    id: 'chrome-heartbeat', name: 'Chrome Pulse', skyTop: '#01050e', skyBottom: '#0b3346', horizon: '#9ff6ff',
+    accent: '#19f6ff', accent2: '#e8f4ff', ground: '#020a12', weather: 'data', sun: 'ring', skyline: 0.85, lasers: 1,
+  }),
+  'voltage-alley': makeTheme({
+    id: 'voltage-alley', name: 'Voltage', skyTop: '#0a0222', skyBottom: '#33106a', horizon: '#9b6bff',
+    accent: '#c58cff', accent2: '#ffe600', ground: '#0b0418', weather: 'sparks', sun: 'core', skyline: 0.8, lasers: 1.2,
+  }),
+  'acid-rain': makeTheme({
+    id: 'acid-rain', name: 'Acid Rain', skyTop: '#010904', skyBottom: '#0d3312', horizon: '#b6ff00',
+    accent: '#3dff8b', accent2: '#d9ff1a', ground: '#020c05', shard: '#ff7af5', weather: 'rain', sun: 'eclipse', skyline: 0.9, lasers: 1,
+  }),
+  overclock: makeTheme({
+    id: 'overclock', name: 'Overclock', skyTop: '#0e0000', skyBottom: '#4a0608', horizon: '#ff5a1a',
+    accent: '#ffd9c2', accent2: '#ff3a2a', ground: '#0e0203', hazard: '#ff2bd6', weather: 'ash', sun: 'stripes', skyline: 0.75, lasers: 1.5,
+  }),
+  'endless-grid': makeTheme({
+    id: 'endless-grid', name: 'Endless Grid', skyTop: '#06061f', skyBottom: '#1a1350', horizon: '#ff2bd6',
+    accent: '#19f6ff', accent2: '#8a5cff', ground: '#09061c', weather: 'dust', sun: 'ring', skyline: 0.7, lasers: 1.2,
+  }),
 };
+
+export const DEFAULT_THEME: Theme = makeTheme({
+  id: 'default', name: 'Neon', skyTop: '#07021a', skyBottom: '#24083f', horizon: '#ff2bd6',
+  accent: '#19f6ff', accent2: '#8a5cff', ground: '#0b0518', weather: 'dust', sun: 'stripes',
+});
+
+export function themeFor(levelId: string, songId?: string): Theme {
+  return THEMES[levelId] ?? (songId ? THEMES[songId] : undefined) ?? DEFAULT_THEME;
+}
+
+/** Default palettes per section kind (kept for callers that have no level). */
+export const PALETTES: Record<SectionKind, Palette> = DEFAULT_THEME.sections;
 
 export const COLORS = {
   player: '#e9fdff',
@@ -40,9 +152,46 @@ export const COLORS = {
   mode: { runner: '#7dff3a', jet: '#ff9a1a', flip: '#19f6ff', zig: '#ff2bd6', hop: '#ffe600' },
 } as const;
 
+/** Cosmetic ids rendered by both renderers (catalogue lives in src/app/cosmetics.ts). */
+export const SKINS = ['core', 'prism', 'glitch', 'halo', 'fang', 'ghost', 'nova', 'vector'] as const;
+export const TRAILS = ['ribbon', 'sparks', 'pixels', 'comet', 'rainbow', 'laser'] as const;
+export type SkinId = (typeof SKINS)[number];
+export type TrailId = (typeof TRAILS)[number];
+
+export function skinId(s: string | undefined): SkinId {
+  return (SKINS as readonly string[]).includes(s ?? '') ? (s as SkinId) : 'core';
+}
+
+export function trailId(s: string | undefined): TrailId {
+  return (TRAILS as readonly string[]).includes(s ?? '') ? (s as TrailId) : 'ribbon';
+}
+
 export function hexToRgb(hex: string): [number, number, number] {
+  if (hex.startsWith('rgb')) {
+    const m = hex.match(/[\d.]+/g);
+    return m ? [+m[0], +m[1], +m[2]] : [255, 255, 255];
+  }
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Write a colour as linear-ish 0..1 floats into out[o..o+2]. */
+export function hexToF(hex: string, out: Float32Array | number[], o = 0): void {
+  const [r, g, b] = hexToRgb(hex);
+  out[o] = r / 255;
+  out[o + 1] = g / 255;
+  out[o + 2] = b / 255;
+}
+
+/** HSL (h in degrees) to a '#rrggbb' string. */
+export function hslHex(h: number, s: number, l: number): string {
+  h = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  const f = (v: number) => Math.round((v + m) * 255);
+  return '#' + ((1 << 24) | (f(r) << 16) | (f(g) << 8) | f(b)).toString(16).slice(1);
 }
 
 export function mixHex(a: string, b: string, t: number): string {
