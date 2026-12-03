@@ -36,6 +36,14 @@ export class Results {
     btn('resRetryBtn', actions.retry);
     btn('resNextBtn', actions.next);
     btn('resMenuBtn', actions.menu);
+    $('resUnlocks').addEventListener('click', (e) => {
+      const more = (e.target as HTMLElement).closest('.unl-more');
+      if (!more) return;
+      e.stopPropagation();
+      if (this.swallowClick) { this.swallowClick = false; return; }
+      $('resUnlocks').classList.add('all');
+      more.remove();
+    });
     sec.addEventListener('pointerdown', (e) => {
       if (!this.revealing) return;
       e.stopPropagation();
@@ -113,6 +121,14 @@ export class Results {
       const a = achievementById(id);
       if (a) items.push(`<div class="unl unl-ach"><small>ACHIEVEMENT</small><b>${esc(a.name)}</b></div>`);
     }
+    // compact: at most 2 chips plus "+N MORE" (expands in place); the footer never moves
+    const SHOW = 2;
+    if (items.length > SHOW + 1) {
+      const extra = items.length - SHOW;
+      for (let k = SHOW; k < items.length; k++) items[k] = items[k].replace('class="unl ', 'class="unl extra ');
+      items.push(`<button type="button" class="unl unl-more" aria-expanded="false">+${extra} MORE</button>`);
+    }
+    $('resUnlocks').classList.remove('all');
     $('resUnlocks').innerHTML = items.join('');
     const hasNext = i >= 0 && i + 1 < ids.length;
     $('resNextBtn').hidden = !hasNext;
