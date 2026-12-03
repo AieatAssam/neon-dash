@@ -8,8 +8,8 @@
  *   when the sim reports them (SIM_STYLE); the HUD only shows them as a
  *   fallback for a sim without style events, so the screen never says the
  *   same thing twice.
- * - boss HP / phase bar under the progress bar (boss state read defensively
- *   from the view/run state or from boss events),
+ * - boss HP / phase bar under the progress bar, drawn from the sim state
+ *   (`RunState.boss`), so seek, practice restore, replays and ghosts agree,
  * - TWIN indicator, REPLAY state, challenge target bar,
  * - personal death heatmap marks on the progress bar.
  *
@@ -60,16 +60,11 @@ const KNOWN_OBJ = new Set(['block', 'spike', 'saw', 'pad', 'ring', 'portal', 'sh
 
 interface BossView { hp: number; maxHp: number; phase: number; phases: number; name: string }
 
-/** Read boss state from wherever the gameplay wave exposes it (view.boss, run.boss), else null. */
+/** The boss bar, from the sim's `RunState.boss` (null when no boss is on screen). */
 export function readBoss(v: ViewState): BossView | null {
-  const any = v as unknown as { boss?: unknown; run: { boss?: unknown } };
-  const b = (any.boss ?? any.run.boss) as Record<string, unknown> | null | undefined;
-  if (!b || typeof b !== 'object') return null;
-  const num = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? x : d);
-  const maxHp = num(b.maxHp ?? b.hpMax ?? b.max, 1);
-  const hp = num(b.hp ?? b.health, maxHp);
-  if (b.active === false && hp >= maxHp) return null;
-  return { hp: Math.max(0, hp), maxHp: Math.max(1, maxHp), phase: num(b.phase, 0), phases: num(b.phases ?? b.phaseCount, 0), name: typeof b.name === 'string' ? b.name : 'BOSS' };
+  const b = v.run.boss;
+  if (!b) return null;
+  return { hp: Math.max(0, b.total - b.hits), maxHp: Math.max(1, b.total), phase: b.phase, phases: b.phases, name: b.name };
 }
 
 export class HudExtras {
@@ -89,7 +84,6 @@ export class HudExtras {
   private hints: Array<{ id: string; x: number }> = [];
   private bossShown = false;
   private lastBoss = '';
-  private bossEvent: BossView | null = null;
   private targetScore = 0;
   private lastTarget = -1;
   private twin = false;
@@ -109,7 +103,6 @@ export class HudExtras {
     this.simStreak = SIM_STYLE;
     this.simFlawless = SIM_STYLE;
     this.bossShown = false;
-    this.bossEvent = null;
     this.lastBoss = '';
     this.el.boss.hidden = true;
     this.twin = false;
@@ -233,23 +226,18 @@ export class HudExtras {
     this.push({ kind: 'streak', text: name.toUpperCase(), sub: `${n} PERFECTS IN A ROW${plus ? `  ${plus}` : ''}`, ms: 1100, prio: 3 });
   }
 
+  /** Boss callouts only: the bar itself is drawn from the sim state (`RunState.boss`) in update(). */
   private bossEvt(type: string, x: Record<string, unknown>, quiet: boolean): void {
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-    const L = this.game.level;
-    const obj = L.objects.find((o) => o.kind === ('boss' as string) && (num(x.objId) === null || o.id === x.objId)) as unknown as { name?: string; phases?: unknown[]; strikes?: number } | undefined;
-    const b = this.bossEvent ?? { hp: 1, maxHp: 1, phase: 0, phases: Array.isArray(obj?.phases) ? obj!.phases.length : 0, name: obj?.name ?? 'BOSS' };
-    this.bossEvent = b;
+    const obj = this.game.level.objects.find((o) => o.kind === 'boss' && (num(x.objId) === null || o.id === x.objId));
+    const name = obj && obj.kind === 'boss' ? obj.name : '';
     if (type === 'boss') {
       const ph = num(x.phase) ?? 0;
-      if (ph < 0) { this.bossEvent = null; this.el.boss.hidden = true; this.bossShown = false; return; }
-      if (ph > b.phase && !quiet) this.push({ kind: 'boss', text: typeof x.name === 'string' && x.name ? x.name.toUpperCase() : `PHASE ${ph + 1}`, sub: `PHASE ${ph + 1}`, ms: 1300, prio: 4 });
-      b.phase = ph;
+      if (ph > 0 && !quiet) this.push({ kind: 'boss', text: typeof x.name === 'string' && x.name ? x.name.toUpperCase() : `PHASE ${ph + 1}`, sub: `PHASE ${ph + 1}`, ms: 1300, prio: 4 });
     } else if (type === 'bossHit') {
-      const of = num(x.of) ?? obj?.strikes ?? 1;
+      const of = num(x.of) ?? 1;
       const n = num(x.n) ?? 0;
-      b.maxHp = Math.max(1, of);
-      b.hp = Math.max(0, of - n);
-      if (quiet) { /* renderer banners the hit */ } else if (x.defeated === true) this.push({ kind: 'boss', text: 'BOSS DOWN', sub: (obj?.name ?? '').toUpperCase(), ms: 2200, prio: 5 });
+      if (quiet) { /* renderer banners the hit */ } else if (x.defeated === true) this.push({ kind: 'boss', text: 'BOSS DOWN', sub: name.toUpperCase(), ms: 2200, prio: 5 });
       else this.push({ kind: 'boss', text: 'HIT', sub: `${n} / ${of}`, ms: 700, prio: 2 });
       pop(this.el.boss, [{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], 180, 'linear');
     }
@@ -275,8 +263,10 @@ export class HudExtras {
       }
     }
     // boss bar
-    const boss = readBoss(v) ?? this.bossEvent;
-    if (boss) {
+    const boss = readBoss(v);
+    if (!boss) {
+      if (this.bossShown) { this.bossShown = false; this.lastBoss = ''; E.boss.hidden = true; }
+    } else {
       const key = `${boss.hp}|${boss.maxHp}|${boss.phase}|${boss.name}`;
       if (key !== this.lastBoss) {
         this.lastBoss = key;

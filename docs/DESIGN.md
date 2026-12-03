@@ -206,8 +206,16 @@ Every event has `step` and `t` (song time).
 | rail | objId, phase on/launch/off, x, y | grind sparks, launch |
 | twin | on, x, y | twin appears / merges |
 | boss | objId, phase (-1 = gone), name | boss phase change |
-| bossFire | objId, boltId, x, y, hitBeat | boss "call" note |
+| bossFire | objId, boltId, x, y, hitBeat, first | boss "call" note; `first` opens a call phrase (SFX `bossAttack`) |
+| bossCall | objId, beat | one beat before a call phrase (first bolt 4+ beats after the last): SFX `bossTelegraph` |
 | bossHit | objId, n, of, defeated, x, y | finishing blows |
+| beatFlip | beat, ab | beat blocks flip phase; only on integer beats with a block within 6 beats ahead of the player (quiet SFX `beatBlock` tick) |
+
+`RunState.boss` (`BossState`: id, name, phase, phaseName, phases, hits,
+total, alive; null before the boss arrives and after it leaves) is plain,
+snapshotted sim state. The HUD bar and the renderers' Conductor read it every
+frame, so seek, practice restores, replays and ghosts always agree with it;
+events only time the flashes and callouts.
 
 Style scoring (section 15) adds `RunResults.fullCombo?`, `allPerfect?` and
 `style?: { score, closeCalls, flawless, bestStreak, bestTier, flourishes, bossHits }`

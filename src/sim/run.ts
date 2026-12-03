@@ -116,6 +116,27 @@ export interface RunState {
   bossPhase: number;
   bossHits: number;
   boltNext: number;
+  /**
+   * The active boss as the HUD shows it (null before it appears and after it
+   * leaves). Plain data, snapshotted, so seek, practice restore, replays and
+   * ghosts all read the right bar.
+   */
+  boss: BossState | null;
+}
+
+/** HUD-facing boss state (`RunState.boss`). */
+export interface BossState {
+  id: number;
+  name: string;
+  /** Current phase index and its name; `phases` is the phase count. */
+  phase: number;
+  phaseName: string;
+  phases: number;
+  /** Finishing blows landed and needed. */
+  hits: number;
+  total: number;
+  /** False once the last blow has landed. */
+  alive: boolean;
 }
 
 export interface InputEdge { down: boolean; t: number }
@@ -131,6 +152,9 @@ export interface Snapshot {
   pending: InputEdge[];
   recordedLen: number;
 }
+
+/** Beat-block ticks start this many beats before a block reaches the player. */
+const BEAT_FLIP_AHEAD = 6;
 
 /** Grounded players stick to a surface that drops at most this far in one step (moving platforms). */
 const STICK = 0.12;
@@ -155,7 +179,7 @@ export function initialState(level: Level): RunState {
     style: { score: 0, closeCalls: 0, flawless: 0, streak: 0, tier: 0, bestStreak: 0, bestTier: 0, flourishes: 0, secClean: true, secJudged: 0 },
     near: new Float32Array(level.objects.length).fill(99),
     twin: null,
-    bossPhase: -1, bossHits: 0, boltNext: 0,
+    bossPhase: -1, bossHits: 0, boltNext: 0, boss: null,
   };
 }
 
@@ -163,6 +187,7 @@ export function cloneState(s: RunState): RunState {
   return {
     ...s, player: { ...s.player }, used: s.used.slice(), cueState: s.cueState.slice(), counts: { ...s.counts },
     style: { ...s.style }, near: s.near.slice(), twin: s.twin ? { ...s.twin } : null,
+    boss: s.boss ? { ...s.boss } : null,
   };
 }
 
@@ -186,6 +211,12 @@ export class Run {
   /** Bolts sorted by fire beat (bossFire events) and bosses (phase events). */
   private readonly bolts: BoltObj[];
   private readonly bosses: BossObj[];
+  /** Integer beats that flip beat blocks near the player (`beatFlip` ticks). */
+  private readonly flipBeats: Set<number>;
+  /** Integer beat -> boss id: one beat before the first bolt of a call phrase (`bossCall`). */
+  private readonly callBeats: Map<number, number>;
+  /** Bolt ids that open a call phrase (their `bossFire` carries `first`). */
+  private readonly firstBolts: Set<number>;
 
   constructor(level: Level, opts: RunOptions = {}) {
     this.level = level;
@@ -195,6 +226,22 @@ export class Run {
     this.pits = level.objects.filter((o) => o.kind === 'pit').map((o) => ({ x0: o.x, x1: o.x + (o as { w: number }).w }));
     this.sectionStartBars = new Set(level.song.sections.map((s) => s.startBar));
     this.bolts = level.objects.filter((o): o is BoltObj => o.kind === 'bolt').sort((a, b) => a.fireBeat - b.fireBeat || a.id - b.id);
+    this.flipBeats = new Set();
+    for (const o of level.objects) {
+      if (o.kind !== 'beatblock') continue;
+      // audible while the block is on its way in or under the player (about a screen ahead)
+      const lo = Math.max(Math.ceil(o.fromBeat), Math.ceil(o.beat - BEAT_FLIP_AHEAD));
+      const hi = Math.min(Math.ceil(o.toBeat) - 1, Math.floor(o.beat + 1));
+      for (let b = lo; b <= hi; b++) this.flipBeats.add(b);
+    }
+    this.callBeats = new Map();
+    this.firstBolts = new Set();
+    let prevFire = -Infinity;
+    for (const o of this.bolts) {
+      if (o.fireBeat - prevFire >= 2) this.firstBolts.add(o.id);
+      if (o.fireBeat - prevFire >= 4) this.callBeats.set(Math.ceil(o.fireBeat) - 1, o.boss);
+      prevFire = o.fireBeat;
+    }
     this.bosses = level.objects.filter((o): o is BossObj => o.kind === 'boss').sort((a, b) => a.fromBeat - b.fromBeat);
   }
 
@@ -419,6 +466,9 @@ export class Run {
       const bar = Math.floor(b / bpb);
       const inBar = b - bar * bpb;
       this.emit({ type: 'beat', step: s.step, t: s.t, beat: b, bar, inBar });
+      if (this.flipBeats.has(b)) this.emit({ type: 'beatFlip', step: s.step, t: s.t, beat: b, ab: b % 2 === 0 ? 'A' : 'B' });
+      const call = this.callBeats.get(b);
+      if (call !== undefined) this.emit({ type: 'bossCall', step: s.step, t: s.t, objId: call, beat: b });
       if (b > 0 && b <= L.endBeat) {
         s.score += BEAT_SURVIVAL_SCORE * s.multiplier;
       }
@@ -452,12 +502,18 @@ export class Run {
     if (phase !== s.bossPhase) {
       const b = boss ?? this.bosses.find((x) => beat >= x.toBeat && beat < x.toBeat + 4) ?? this.bosses[0];
       s.bossPhase = phase;
+      s.boss = phase >= 0 && boss
+        ? {
+          id: boss.id, name: boss.name, phase, phaseName: boss.phases[phase]?.name ?? boss.name, phases: boss.phases.length,
+          hits: s.bossHits, total: boss.strikes, alive: s.bossHits < boss.strikes,
+        }
+        : null;
       this.emit({ type: 'boss', step: s.step, t: s.t, objId: b.id, phase, name: phase >= 0 && boss ? boss.phases[phase]?.name ?? boss.name : '' });
     }
     while (s.boltNext < this.bolts.length && this.bolts[s.boltNext].fireBeat <= beat) {
       const o = this.bolts[s.boltNext++];
       const pos = boltPosAt(o, beat);
-      this.emit({ type: 'bossFire', step: s.step, t: s.t, objId: o.boss, boltId: o.id, x: pos.x, y: o.y, hitBeat: o.hitBeat });
+      this.emit({ type: 'bossFire', step: s.step, t: s.t, objId: o.boss, boltId: o.id, x: pos.x, y: o.y, hitBeat: o.hitBeat, first: this.firstBolts.has(o.id) });
     }
   }
 
@@ -755,6 +811,7 @@ export class Run {
       s.bossHits++;
       const boss = this.bosses.find((b) => o.beat >= b.fromBeat - 4 && o.beat <= b.toBeat + 4) ?? this.bosses[0];
       const of = boss ? boss.strikes : s.bossHits;
+      if (s.boss) s.boss = { ...s.boss, hits: s.bossHits, alive: s.bossHits < s.boss.total };
       this.emit({ type: 'bossHit', step: s.step, t: s.t, objId: boss ? boss.id : -1, n: s.bossHits, of, defeated: s.bossHits >= of, x: o.x, y: o.y });
     }
   }

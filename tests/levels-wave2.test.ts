@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getLevel, LEVELS } from '../src/levels/index';
-import { simulate } from '../src/sim/run';
+import { Run, simulate } from '../src/sim/run';
+import { timeAtBeat } from '../src/sim/timeline';
 import { cueInputs } from '../src/sim/solver';
 import type { SimEvent } from '../src/sim/events';
+import { sfxFor } from '../src/app/feedback';
 
 const of = <T extends SimEvent['type']>(ev: SimEvent[], type: T) => ev.filter((e) => e.type === type) as Extract<SimEvent, { type: T }>[];
 const kinds = (id: string) => new Set(getLevel(id).objects.map((o) => o.kind));
@@ -57,4 +59,46 @@ test('afterhours: secret, unlocked by 12 shards, long and generous', () => {
   const flourishes = level.cues.filter((c) => c.style).length;
   assert.ok(flourishes >= 25, `${flourishes} flourishes`);
   for (const off of [-100, 100]) assert.equal(simulate(level, cueInputs(level, { offsetMs: off })).run.state.status, 'complete', `${off} ms`);
+});
+
+test('final-frequency: run.boss is sim state (phase, blows, alive) and survives snapshot/restore', () => {
+  const level = getLevel('final-frequency');
+  const run = new Run(level, { record: false });
+  for (const e of cueInputs(level)) run.input(e.down, e.t);
+  const at = (beat: number) => timeAtBeat(level.timeline, beat);
+  const boss = () => run.state.boss;
+  run.advanceTo(at(120));
+  assert.equal(boss(), null, 'no boss before it arrives');
+  run.advanceTo(at(200));
+  assert.equal(boss()?.phase, 1);
+  assert.equal(boss()?.phaseName, 'FORTISSIMO');
+  const snap = run.snapshot();
+  run.advanceTo(at(244.5));
+  assert.equal(boss()?.hits, 5);
+  assert.equal(boss()?.alive, true);
+  run.restore(snap);
+  assert.equal(boss()?.hits, 0, 'restore rewinds the blows');
+  run.advanceTo(at(247.8));
+  assert.equal(boss()?.hits, 8);
+  assert.equal(boss()?.alive, false);
+  run.advanceTo(at(250));
+  assert.equal(boss(), null, 'gone after the fight');
+});
+
+test('final-frequency: a telegraph before each call phrase, the attack on its first bolt; beat blocks tick quietly', () => {
+  const level = getLevel('final-frequency');
+  const r = simulate(level, cueInputs(level));
+  const calls = of(r.events, 'bossCall');
+  assert.equal(calls.length, 5, 'four phase-1 phrases and the start of FORTISSIMO');
+  const firsts = of(r.events, 'bossFire').filter((e) => e.first);
+  assert.ok(firsts.length >= 14, `${firsts.length} phrase openers`);
+  const flips = of(r.events, 'beatFlip');
+  assert.ok(flips.length > 0 && flips.length < 120, `${flips.length} flips`);
+  // rate-limited: at most one per beat, and only on beats with a block close by
+  assert.equal(new Set(flips.map((e) => e.beat)).size, flips.length);
+  const sfx = (e: SimEvent) => sfxFor(e, { practice: false }).map((c) => c.name);
+  assert.deepEqual(sfx(calls[0]), ['bossTelegraph']);
+  assert.deepEqual(sfx(firsts[0]), ['bossAttack']);
+  assert.deepEqual(sfx(flips[0]), ['beatBlock']);
+  assert.ok(sfxFor(flips[0], { practice: false })[0].gain <= 0.15, 'a quiet tick');
 });

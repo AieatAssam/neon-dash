@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SfxName } from '../src/audio/types';
-import { SFX_NAMES } from '../src/audio/sfx';
+import { ALL_SFX_NAMES, EVENT_SFX_NAMES } from '../src/audio/sfx';
 import { hapticFor, layerTargets, sfxFor } from '../src/app/feedback';
 import { cueBot } from '../src/app/game';
 import { chartForId, dailyId, levelKind, resolveLevel, endlessId, remixId } from '../src/app/levels';
@@ -105,7 +105,17 @@ test('every gameplay SFX in the wiring table fires from sim events', () => {
   for (const n of gameplay) assert.ok(fired.has(n), `SFX ${n} never fires`);
   // the rest are fired by the shell/UI: respawn (retry after death), rank (results stamp), ui/uiBack (buttons), countdown (HUD), ok/miss (grades)
   const shell: SfxName[] = ['respawn', 'rank', 'ui', 'uiBack', 'countdown', 'ok', 'miss'];
-  for (const n of SFX_NAMES) assert.ok(gameplay.includes(n) || shell.includes(n), `SFX ${n} is not wired`);
+  // wave-2 events: every event SFX has a sim event that fires it
+  const wave2 = [
+    { type: 'closeCall' }, { type: 'flawless' }, { type: 'flourish', grade: 'perfect' }, { type: 'teleport', flip: false },
+    { type: 'rail', phase: 'on' }, { type: 'rail', phase: 'launch' }, { type: 'beatFlip', beat: 4, ab: 'A' }, { type: 'twin', on: true },
+    { type: 'bossCall', objId: 1, beat: 4 }, { type: 'bossFire', first: true }, { type: 'boss', phase: 1, name: 'X' },
+    { type: 'bossHit', n: 1, of: 8, defeated: false }, { type: 'bossHit', n: 8, of: 8, defeated: true },
+    ...[1, 2, 3, 4].map((tier) => ({ type: 'streak', tier })),
+  ].map((x) => ({ ...base, ...x }) as unknown as SimEvent);
+  for (const ev of wave2) for (const c of sfxFor(ev, { practice: false })) fired.add(c.name);
+  for (const n of EVENT_SFX_NAMES) assert.ok(fired.has(n), `event SFX ${n} never fires`);
+  for (const n of ALL_SFX_NAMES) assert.ok(gameplay.includes(n) || shell.includes(n) || EVENT_SFX_NAMES.includes(n), `SFX ${n} is not wired`);
   assert.deepEqual(sfxFor({ ...base, type: 'judge', grade: 'ok', offsetMs: 0, cueId: 1, auto: true, combo: 1, multiplier: 1 }, { practice: false }), []);
   assert.ok(haptics.has('perfect') && haptics.has('death'));
   assert.deepEqual(layerTargets(4, true), { hype: 1, overdrive: 1 });

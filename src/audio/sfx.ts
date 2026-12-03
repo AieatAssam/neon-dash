@@ -32,7 +32,8 @@ export const SFX_NAMES: SfxName[] = [
 /**
  * Wave 2 event SFX (close call, flawless section, perfect streaks, beat
  * flourish, teleport, rails, beat blocks, twin, boss). Kept apart from
- * SFX_NAMES until the app wires them; ALL_SFX_NAMES is what gets rendered.
+ * SFX_NAMES (the core set the shell fires itself); every one is fired by a
+ * sim event through src/app/feedback.ts. ALL_SFX_NAMES is what gets rendered.
  */
 export const EVENT_SFX_NAMES: SfxName[] = [
   'closeCall', 'flawless', 'streak10', 'streak25', 'streak50', 'streak100', 'flourish',

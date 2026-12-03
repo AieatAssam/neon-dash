@@ -97,8 +97,12 @@ export type SimEvent =
   | (Ev & { type: 'twin'; on: boolean; x: number; y: number })
   /** Boss phase change (phase -1 = boss leaves). */
   | (Ev & { type: 'boss'; objId: number; phase: number; name: string })
-  /** The boss fires a projectile (the "call" note) toward the player. */
-  | (Ev & { type: 'bossFire'; objId: number; boltId: number; x: number; y: number; hitBeat: number })
+  /** The boss fires a projectile (the "call" note) toward the player; `first` opens a call phrase. */
+  | (Ev & { type: 'bossFire'; objId: number; boltId: number; x: number; y: number; hitBeat: number; first: boolean })
+  /** One beat before a call phrase (its first bolt at least 4 beats after the last): the telegraph. */
+  | (Ev & { type: 'bossCall'; objId: number; beat: number })
+  /** Beat blocks flip phase on this integer beat (A lit on even beats); only while blocks are near. */
+  | (Ev & { type: 'beatFlip'; beat: number; ab: 'A' | 'B' })
   /** Finishing blow landed (n of `of`); `defeated` on the last one. */
   | (Ev & { type: 'bossHit'; objId: number; n: number; of: number; defeated: boolean; x: number; y: number })
   | (Ev & { type: 'complete'; results: RunResults });

@@ -69,6 +69,13 @@ export class BossTracker {
         if (e.defeated) this.deadAt = v.realTime;
       }
     }
+    // the sim state is the truth (seek, practice restore, replays): events only time the flashes
+    const h = v.run.bossHits ?? 0;
+    this.hits = h;
+    if (this.boss) {
+      if (h < this.boss.strikes) this.deadAt = null;
+      else if (this.deadAt === null) this.deadAt = v.realTime - 3; // reached by a seek: already gone
+    }
   }
 
   get active(): BossObj | null {

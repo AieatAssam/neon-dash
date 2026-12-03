@@ -40,7 +40,7 @@ export const HAPTICS = {
  */
 const WAVE2_SFX: Record<string, string> = {
   closeCall: 'closeCall', flawless: 'flawless', flourish: 'flourish', teleport: 'teleport',
-  twin: 'twin', boss: 'bossPhase', bossFire: 'bossTelegraph', bossHit: 'bossHit',
+  twin: 'twin', boss: 'bossPhase', bossCall: 'bossTelegraph', bossHit: 'bossHit',
 };
 
 export type HapticName = keyof typeof HAPTICS;
@@ -99,8 +99,12 @@ export function sfxFor(e: SimEvent, ctx: FeedbackContext): SfxCall[] {
         return [{ name: tiers[Math.max(0, Math.min(3, (x.tier ?? 1) - 1))] as SfxName, gain: 0.55 }];
       }
       if (t === 'twin' && x.on === false) return [];
+      // the attack lands with the first bolt of each call; the rest of the call is the music's lead
+      if (t === 'bossFire') return (e as unknown as { first?: boolean }).first ? [{ name: 'bossAttack' as SfxName, gain: 0.4 }] : [];
+      // a quiet tick on each beat-block phase flip (a rhythmic read, not an alarm)
+      if (t === 'beatFlip') return [{ name: 'beatBlock' as SfxName, gain: 0.12 }];
       const n = WAVE2_SFX[t];
-      return n ? [{ name: n as SfxName, gain: t === 'closeCall' || t === 'flourish' ? 0.4 : 0.55 }] : [];
+      return n ? [{ name: n as SfxName, gain: t === 'closeCall' || t === 'flourish' ? 0.4 : t === 'bossCall' ? 0.45 : 0.55 }] : [];
     }
   }
 }
