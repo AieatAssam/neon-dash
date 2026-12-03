@@ -31,6 +31,7 @@ import {
   PARTICLE_FS, PARTICLE_VS, Shape, SHAPE_FS, SHAPE_VS,
 } from './shaders';
 import { TextAtlas } from './text';
+import { BANNER_PRI, BannerQueue, bannerY } from '../banner';
 
 interface Tier {
   dprCap: number;
@@ -192,6 +193,8 @@ export class GLRenderer implements Renderer {
   private trailHead = 0;
   private trailAcc = 0;
   private popups: Popup[] = [];
+  /** One screen banner at a time (merged / queued, src/render/banner.ts). */
+  private banners = new BannerQueue<RGB>();
   private judged = new Map<number, number>();
   private judgedCol = new Map<number, RGB>();
   private emitters = new Emitters();
@@ -588,6 +591,7 @@ export class GLRenderer implements Renderer {
     this.ghostN = 0;
     this.judged.clear();
     for (const p of this.popups) p.active = false;
+    this.banners.clear();
     this.rot = 0;
     this.rotSnapT = 1;
     this.sx = this.sy = 1;
@@ -702,7 +706,7 @@ export class GLRenderer implements Renderer {
         this.palTo.set(palF(this.theme.sections[e.kind]));
         this.palT = 0;
         if (e.index > 0) {
-          this.popup(e.name, this.accent2F, 0.5, 0.2, 0.08, 1.0, true, true);
+          this.banners.push(e.name, Float32Array.from(this.accent2F), BANNER_PRI.section, 1.0, 0.08, e.t);
           this.speedLines = e.kind === 'drop' ? 1 : 0.4;
           if (e.kind === 'drop') {
             this.zoomPunch = reduced ? 0 : 0.08;
@@ -750,18 +754,18 @@ export class GLRenderer implements Renderer {
         break;
       }
       case 'combo':
-        this.popup(`${e.combo} COMBO`, K.perfect, 0.5, 0.2, 0.065, 0.85, true, true);
+        this.banners.push(`${e.combo} COMBO`, K.perfect, BANNER_PRI.combo, 0.85, 0.065, e.t);
         this.trauma = Math.min(1, this.trauma + 0.35);
         this.hitstop = 2;
         this.chroma = Math.max(this.chroma, reduced ? 0 : 4);
         this.zoomPunch = Math.max(this.zoomPunch, reduced ? 0 : 0.04);
         break;
       case 'multiplier':
-        if (e.multiplier > 1) this.popup(`x${e.multiplier}`, K.perfect, p.x + 1.4, p.y + 2.6, 0.95, 0.8, false, true);
+        if (e.multiplier > 1) this.popup(`x${e.multiplier}`, K.perfect, p.x - 1.6, p.y + (p.gravity === 1 ? 2.4 : -1.4), 0.95, 0.8, false, true);
         break;
       case 'overdrive':
         if (e.on) {
-          this.popup('OVERDRIVE', K.overdrive, 0.5, 0.22, 0.1, 1.1, true, true);
+          this.banners.push('OVERDRIVE', K.overdrive, BANNER_PRI.overdrive, 1.1, 0.09, e.t);
           this.addFlash(v, 0.5, K.overdrive, reduced);
           if (!reduced && this.lastStrongFlash === v.realTime) this.invert = 0.4;
           this.speedLines = 1;
@@ -786,13 +790,13 @@ export class GLRenderer implements Renderer {
         this.chroma = Math.max(this.chroma, reduced ? 0 : 2);
         break;
       case 'mode':
-        this.popup(MODE_LABEL[e.mode], K.mode[e.mode], 0.5, 0.2, 0.06, 0.8, true, true);
+        this.banners.push(MODE_LABEL[e.mode], K.mode[e.mode], BANNER_PRI.mode, 0.8, 0.06, e.t);
         this.addFlash(v, 0.18, K.mode[e.mode], reduced);
         this.rot = 0;
         this.rotSnapT = 1;
         break;
       case 'speed':
-        this.popup(`${e.mult.toFixed(1)}x SPEED`, K.white, 0.5, 0.2, 0.05, 0.8, true, true);
+        this.banners.push(`${e.mult.toFixed(1)}x SPEED`, K.white, BANNER_PRI.speed, 0.8, 0.05, e.t);
         this.speedLines = 1;
         break;
       case 'gravity':
@@ -1687,7 +1691,25 @@ export class GLRenderer implements Renderer {
       const I = p.screen ? 0.95 : 1.6;
       tb.push(x, y, hw, hh, 0, Shape.Glyph, c[0] * I, c[1] * I, c[2] * I, a * (p.screen ? 0.62 : 1), g.u0, g.v0, g.u1, g.v1, 0, 0);
     }
-    void v;
+    // the one screen banner: under the top HUD (or low when the player is up there), fitted to the width
+    const bn = this.banners.update(dt);
+    if (bn) {
+      const k = bn.age / bn.life;
+      const pop = k < 0.14 ? 0.5 + easeOutBack(k / 0.14) * 0.6 : 1.1 - Math.min(0.1, (k - 0.14) * 0.3);
+      const a = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+      const g = this.atlas.get(bn.text);
+      const minSide = Math.min(this.viewW, this.viewH * 1.6);
+      const tilePx = this.cssH / this.viewH;
+      let hh = Math.min((bn.size * minSide) / 2, 36 / tilePx);
+      // fitted between the HUD columns
+      hh = Math.min(hh, (this.viewW * (this.cssW < 600 ? 0.45 : 0.31)) / g.aspect) * pop;
+      const pv = v.player;
+      const fromTop = (this.camY + this.viewH / 2 - (pv.y + pv.size / 2)) / this.viewH;
+      const x = this.camX + (k - 0.5) * this.viewW * 0.02;
+      const y = this.camY + this.viewH / 2 - bannerY(fromTop, this.cssH, hh * 2 * tilePx) / tilePx;
+      const c = bn.color;
+      tb.push(x, y, hh * g.aspect, hh, 0, Shape.Glyph, c[0] * 0.95, c[1] * 0.95, c[2] * 0.95, a * 0.62, g.u0, g.v0, g.u1, g.v1, 0, 0);
+    }
   }
 }
 

@@ -12,6 +12,7 @@ import { xAtBeat } from '../../sim/timeline';
 import { COLORS, hslHex, mixHex, skinId, themeFor, trailId, type Palette, type SkinId, type Theme, type TrailId } from '../palette';
 import type { Quality, Renderer, RenderStats, ViewState } from '../types';
 import { Particles, PShape } from './particles';
+import { BANNER_PRI, BannerQueue, bannerY } from '../banner';
 import { glowSprite, makeCanvas, skylineSprite, spikeSprite, sunSprite } from './sprites';
 
 // particle colour table (index -> colour); slots 13.. are live theme/player colours
@@ -53,7 +54,9 @@ export class Canvas2DRenderer implements Renderer {
   private skylineKey = '';
   private vignette: HTMLCanvasElement | null = null;
   private popups: Popup[] = [];
-  private banner: { text: string; age: number; color: string } | null = null;
+  /** One screen banner at a time (merged / queued, src/render/banner.ts). */
+  private banners = new BannerQueue<string>();
+  private playerFromTop = 0.5;
   // feel state
   private trauma = 0;
   private flash = 0;
@@ -215,6 +218,7 @@ export class Canvas2DRenderer implements Renderer {
     const H = this.H;
     const wx = (x: number) => (x - cam.x) * s + W / 2 + shx;
     const wy = (y: number) => H / 2 - (y - cam.y) * s + shy;
+    this.playerFromTop = wy(v.player.y + v.player.size / 2) / H;
 
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
@@ -240,6 +244,7 @@ export class Canvas2DRenderer implements Renderer {
     this.trailN = 0;
     this.ghostN = 0;
     this.popups.length = 0;
+    this.banners.clear();
     this.judgedCues.clear();
     this.rot = 0;
     this.rotTarget = null;
@@ -297,7 +302,7 @@ export class Canvas2DRenderer implements Renderer {
           this.palTo = this.theme.sections[e.kind];
           this.palT = 0;
           if (e.index > 0) {
-            this.banner = { text: e.name, age: 0, color: this.palTo.accent2 };
+            this.banners.push(e.name, this.palTo.accent2, BANNER_PRI.section, 1.1, 1, e.t);
             this.speedLines = e.kind === 'drop' ? 1 : 0.5;
             if (e.kind === 'drop') {
               this.addFlash(v, 0.3, this.palTo.accent2);
@@ -354,7 +359,7 @@ export class Canvas2DRenderer implements Renderer {
           break;
         }
         case 'combo':
-          this.popups.push({ text: `${e.combo} COMBO`, color: COLORS.perfect, x: 0.5, y: 0.26, age: 0, life: 0.9, size: 0.06, world: false });
+          this.banners.push(`${e.combo} COMBO`, COLORS.perfect, BANNER_PRI.combo, 0.9, 0.8, e.t);
           this.trauma = Math.min(1, this.trauma + 0.35);
           this.hitstop = 2;
           P.spawn(p.x, p.y + 0.5, 0, 0, 0.5, 0.5, C_PERFECT, PShape.Ring, 0, 0, 12);
@@ -365,11 +370,11 @@ export class Canvas2DRenderer implements Renderer {
           }
           break;
         case 'multiplier':
-          if (e.multiplier > 1) this.popups.push({ text: `x${e.multiplier}`, color: COLORS.perfect, x: p.x + 1.2, y: p.y + 2.2, age: 0, life: 0.8, size: 0.9, world: true });
+          if (e.multiplier > 1) this.popups.push({ text: `x${e.multiplier}`, color: COLORS.perfect, x: p.x - 1.6, y: p.y + (p.gravity === 1 ? 2.2 : -1.2), age: 0, life: 0.8, size: 0.9, world: true });
           break;
         case 'overdrive':
           if (e.on) {
-            this.banner = { text: 'OVERDRIVE', age: 0, color: COLORS.overdrive };
+            this.banners.push('OVERDRIVE', COLORS.overdrive, BANNER_PRI.overdrive, 1.1, 1, e.t);
             this.addFlash(v, 0.4, COLORS.overdrive);
             this.speedLines = 1;
             P.spawn(p.x, p.y + 0.5, 0, 0, 0.7, 0.6, C_PERFECT, PShape.Ring, 0, 0, 18);
@@ -407,14 +412,14 @@ export class Canvas2DRenderer implements Renderer {
           for (let i = 0; i < 12; i++) P.spawn(e.x, R() * 6, 4 + R() * 6, (R() - 0.5) * 2, 0.45, 0.1, C_WHITE, PShape.Line, 0, 2);
           break;
         case 'mode':
-          this.popups.push({ text: MODE_LABEL[e.mode], color: COLORS.mode[e.mode], x: 0.5, y: 0.2, age: 0, life: 0.8, size: 0.06, world: false });
+          this.banners.push(MODE_LABEL[e.mode], COLORS.mode[e.mode], BANNER_PRI.mode, 0.8, 0.8, e.t);
           this.addFlash(v, 0.18, COLORS.mode[e.mode]);
           P.spawn(p.x, p.y + 0.5, 0, 0, 0.45, 0.5, C_PLAYER, PShape.Ring, 0, 0, 8);
           this.rotTarget = 0;
           this.rot = 0;
           break;
         case 'speed':
-          this.popups.push({ text: `${e.mult.toFixed(1)}x SPEED`, color: '#ffffff', x: 0.5, y: 0.26, age: 0, life: 0.8, size: 0.045, world: false });
+          this.banners.push(`${e.mult.toFixed(1)}x SPEED`, '#ffffff', BANNER_PRI.speed, 0.8, 0.7, e.t);
           this.speedLines = 1;
           break;
         case 'gravity':
@@ -1517,23 +1522,30 @@ export class Canvas2DRenderer implements Renderer {
       g.fillStyle = p.color;
       g.fillText(p.text, x, y);
     }
-    // section / overdrive banner
-    if (this.banner) {
-      const b = this.banner;
-      b.age += dt;
-      const life = 1.1;
-      if (b.age > life) this.banner = null;
-      else {
-        const k = b.age / life;
-        const size = Math.min(this.W * 0.12, this.H * 0.16);
-        const x = this.W * (0.5 + (k - 0.5) * 0.12);
+    // the one screen banner: under the top HUD (low when the player is up there), fitted to the width
+    const b = this.banners.update(dt);
+    if (b) {
+      const k = b.age / b.life;
+      const a = k < 0.15 ? k / 0.15 : k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+      let size = Math.min(this.W * 0.075, this.H * 0.1, 72) * b.size;
+      g.font = `italic 900 ${Math.round(size)}px system-ui, sans-serif`;
+      // fitted between the HUD columns
+      const maxW = this.W * (this.W < 600 ? 0.9 : 0.62);
+      const w = g.measureText(b.text).width;
+      if (w > maxW) {
+        size *= maxW / w;
         g.font = `italic 900 ${Math.round(size)}px system-ui, sans-serif`;
-        g.globalCompositeOperation = 'lighter';
-        g.globalAlpha = Math.sin(Math.PI * k) * 0.5;
-        g.fillStyle = b.color;
-        g.fillText(b.text, x, this.H * 0.3);
-        g.globalCompositeOperation = 'source-over';
       }
+      const x = this.W * (0.5 + (k - 0.5) * 0.04);
+      const y = bannerY(this.playerFromTop, this.H, size);
+      g.globalAlpha = a * 0.45;
+      g.fillStyle = '#000000';
+      g.fillText(b.text, x + size * 0.05, y + size * 0.05);
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = a * 0.85;
+      g.fillStyle = b.color;
+      g.fillText(b.text, x, y);
+      g.globalCompositeOperation = 'source-over';
     }
     g.globalAlpha = 1;
   }

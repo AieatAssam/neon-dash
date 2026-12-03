@@ -236,7 +236,7 @@ button { cursor: pointer; }
 @keyframes ignite { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .judges { position: absolute; inset: 0; overflow: hidden; }
 .jg { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform; }
-.jg-in { display: flex; flex-direction: column; align-items: center; transform: translate(-50%, 0); opacity: 0; white-space: nowrap; }
+.jg-in { display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -100%); opacity: 0; white-space: nowrap; }
 .jg b { font-weight: 900; font-size: 26px; letter-spacing: .04em; font-style: italic; text-shadow: 0 0 12px currentColor, 0 2px 4px rgba(0, 0, 0, .9); }
 .jg small { font-family: var(--f-body); font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--ink); opacity: .85; text-shadow: 0 1px 3px #000; }
 .jg[data-g="perfect"] b { color: var(--cyan); font-size: 30px; }
@@ -250,6 +250,11 @@ button { cursor: pointer; }
 .coach small { margin-top: 3px; font-family: var(--f-body); font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--ink); text-shadow: 0 1px 3px #000; }
 .coach small:empty { display: none; }
 .coach.verb b { font-size: 20px; border-color: var(--cyan); text-shadow: none; }
+@media (max-width: 480px) {
+  .jg b { font-size: 21px; }
+  .jg[data-g="perfect"] b { font-size: 24px; }
+  .jg[data-g="ok"] b, .jg[data-g="miss"] b, .jg[data-g="off"] b { font-size: 18px; }
+}
 .count { position: absolute; left: 50%; top: 42%; translate: -50% -50%; font-weight: 900; font-size: clamp(72px, 18vw, 140px); color: var(--ink); text-shadow: -4px 0 var(--pink), 4px 0 var(--cyan); }
 
 /* ------------------------------------------------------------------ death flash (inline, no modal) */
@@ -520,7 +525,7 @@ input[type="range"]:disabled { opacity: .35; }
 .rf .hud.od .hype-track::after { display: none; }
 
 /* ------------------------------------------------------------------ generated modes (app integration) */
-.badge.gen-tag { color: var(--acid); box-shadow: inset 0 0 0 1px var(--acid); }
+.badge.gen-tag { color: var(--acid); background: rgba(7, 2, 15, .88); box-shadow: inset 0 0 0 1.5px var(--acid); text-shadow: 0 0 6px rgba(182, 255, 46, .5); }
 .remix-chip { position: absolute; left: 18px; bottom: 74px; z-index: 2; padding: 3px 10px; font-family: var(--f-display); font-stretch: condensed; font-weight: 900; font-size: 13px; letter-spacing: .14em; color: #0f1a00; background: var(--acid); clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); cursor: pointer; opacity: 0; pointer-events: none; }
 .card.sel .remix-chip { opacity: 1; pointer-events: auto; }
 .endless-over { display: grid; place-items: center; overflow-y: auto; background: rgba(7, 2, 15, .82); }

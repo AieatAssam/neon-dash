@@ -161,10 +161,10 @@ export class Hud {
         rm
           ? [{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }]
           : [
-            { transform: 'translate(-50%, 0) scale(1.45)', opacity: 0 },
-            { transform: 'translate(-50%, -6px) scale(1)', opacity: 1, offset: 0.12 },
-            { transform: 'translate(-50%, -18px) scale(1)', opacity: 1, offset: 0.65 },
-            { transform: 'translate(-50%, -30px) scale(.92)', opacity: 0 },
+            { transform: 'translate(-50%, -100%) scale(1.45)', opacity: 0 },
+            { transform: 'translate(-50%, calc(-100% - 6px)) scale(1)', opacity: 1, offset: 0.12 },
+            { transform: 'translate(-50%, calc(-100% - 18px)) scale(1)', opacity: 1, offset: 0.65 },
+            { transform: 'translate(-50%, calc(-100% - 30px)) scale(.92)', opacity: 0 },
           ],
         { duration: grade === 'perfect' ? 560 : 640, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' },
       );
@@ -211,9 +211,12 @@ export class Hud {
     const W = this.W;
     const H = this.H;
     const s = H / v.camera.viewH;
-    this.px = Math.max(80, Math.min(W - 80, (v.player.x - v.camera.x) * s + W / 2));
-    this.py = H / 2 - (v.player.y + v.player.size * (v.player.gravity === 1 ? 1.9 : -0.9) - v.camera.y) * s;
-    this.py = Math.max(80, Math.min(H - 60, this.py));
+    // behind and above the player: never on top of it, never over the hazards ahead
+    const pxs = (v.player.x - v.camera.x) * s + W / 2;
+    this.px = Math.max(78, Math.min(W - 80, pxs - Math.max(46, 1.4 * s)));
+    // the popup's bottom edge sits here (a little above the player; below it when gravity is flipped)
+    this.py = H / 2 - (v.player.y + (v.player.gravity === 1 ? v.player.size + 0.45 : -0.45) - v.camera.y) * s + (v.player.gravity === 1 ? 0 : 40);
+    this.py = Math.max(110, Math.min(H - 90, this.py));
 
     if (v.score !== L.score) { E.score.textContent = fmt(v.score); L.score = v.score; }
     if (v.combo !== L.combo) {
