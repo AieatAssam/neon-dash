@@ -444,6 +444,7 @@ export class GLRenderer implements Renderer {
     this.updateCosmetics(v);
     const reduced = v.settings.reducedFlash || !!v.reducedMotion;
     this.host.reducedMotion = reduced;
+    this.host.burstK = 0.55 + 0.45 * Math.max(0, Math.min(1, v.settings.fxIntensity ?? 0.8));
 
     // fx clock (frozen during hit-stop so the burst hangs for a beat)
     const frozen = this.hitstop > 0;
@@ -518,7 +519,7 @@ export class GLRenderer implements Renderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.drawField(v);
     // clear zone ahead of the player for particles
-    this.drawParticles(this.back, v, 0.35, 0.5);
+    this.drawParticles(this.back, v, 0.3, 0.5, true);
     this.buildWorld(v, dt, frozen);
     this.useShape();
     this.inst += this.batch.flush();
@@ -656,6 +657,8 @@ export class GLRenderer implements Renderer {
     }
     // one judgement popup at a time: replace the previous one
     if (!screen && !big) for (const p of this.popups) if (p.active && !p.screen && !p.big) p.active = false;
+    // one screen banner at a time (section / combo / overdrive / mode): the newest wins, no stacking
+    if (screen) for (const p of this.popups) if (p.active && p.screen) p.active = false;
     slot.active = true;
     slot.text = text;
     slot.col = col;
@@ -699,7 +702,7 @@ export class GLRenderer implements Renderer {
         this.palTo.set(palF(this.theme.sections[e.kind]));
         this.palT = 0;
         if (e.index > 0) {
-          this.popup(e.name, this.accent2F, 0.5, 0.3, 0.1, 1.1, true, true);
+          this.popup(e.name, this.accent2F, 0.5, 0.2, 0.08, 1.0, true, true);
           this.speedLines = e.kind === 'drop' ? 1 : 0.4;
           if (e.kind === 'drop') {
             this.zoomPunch = reduced ? 0 : 0.08;
@@ -747,7 +750,7 @@ export class GLRenderer implements Renderer {
         break;
       }
       case 'combo':
-        this.popup(`${e.combo} COMBO`, K.perfect, 0.5, 0.26, 0.085, 0.95, true, true);
+        this.popup(`${e.combo} COMBO`, K.perfect, 0.5, 0.2, 0.065, 0.85, true, true);
         this.trauma = Math.min(1, this.trauma + 0.35);
         this.hitstop = 2;
         this.chroma = Math.max(this.chroma, reduced ? 0 : 4);
@@ -758,7 +761,7 @@ export class GLRenderer implements Renderer {
         break;
       case 'overdrive':
         if (e.on) {
-          this.popup('OVERDRIVE', K.overdrive, 0.5, 0.4, 0.15, 1.3, true, true);
+          this.popup('OVERDRIVE', K.overdrive, 0.5, 0.22, 0.1, 1.1, true, true);
           this.addFlash(v, 0.5, K.overdrive, reduced);
           if (!reduced && this.lastStrongFlash === v.realTime) this.invert = 0.4;
           this.speedLines = 1;
@@ -783,13 +786,13 @@ export class GLRenderer implements Renderer {
         this.chroma = Math.max(this.chroma, reduced ? 0 : 2);
         break;
       case 'mode':
-        this.popup(MODE_LABEL[e.mode], K.mode[e.mode], 0.5, 0.2, 0.07, 0.8, true, true);
+        this.popup(MODE_LABEL[e.mode], K.mode[e.mode], 0.5, 0.2, 0.06, 0.8, true, true);
         this.addFlash(v, 0.18, K.mode[e.mode], reduced);
         this.rot = 0;
         this.rotSnapT = 1;
         break;
       case 'speed':
-        this.popup(`${e.mult.toFixed(1)}x SPEED`, K.white, 0.5, 0.27, 0.05, 0.8, true, true);
+        this.popup(`${e.mult.toFixed(1)}x SPEED`, K.white, 0.5, 0.2, 0.05, 0.8, true, true);
         this.speedLines = 1;
         break;
       case 'gravity':
@@ -915,7 +918,7 @@ export class GLRenderer implements Renderer {
     this.inst += count;
   }
 
-  private drawParticles(ps: GpuParticles, v: ViewState, clearK: number, gain: number): void {
+  private drawParticles(ps: GpuParticles, v: ViewState, clearK: number, gain: number, wholeBand = false): void {
     const gl = this.gl;
     const u = this.pPart.u;
     gl.useProgram(this.pPart.prog);
@@ -924,6 +927,12 @@ export class GLRenderer implements Renderer {
     gl.uniform1f(u.u_time, this.fxNow);
     gl.uniform1f(u.u_minBirth, -1e9);
     const z = this.clearZone(v);
+    // back layer: the whole gameplay band (behind and ahead of the player) is kept dim, so
+    // celebration bursts read as a glow behind the lane instead of a curtain over it
+    if (wholeBand) {
+      z[0] = this.camX - this.viewW;
+      z[1] = Math.min(-1, v.player.y - 1.5);
+    }
     gl.uniform4f(u.u_clear, z[0], z[1], z[2], z[3]);
     gl.uniform1f(u.u_clearK, v.screen === 'play' ? clearK : 1);
     gl.uniform1f(u.u_gain, gain);
@@ -1445,7 +1454,9 @@ export class GLRenderer implements Renderer {
     // --- glow behind body
     const od = v.overdrive;
     const gs = half * (od ? 2.8 : 2.2) * (1 + 0.08 * this.beatEnv);
-    b.push(cx, cy, gs, gs, 0, Shape.Glow, pc[0] * (od ? 0.5 : 0.35), pc[1] * (od ? 0.5 : 0.35), pc[2] * (od ? 0.5 : 0.35), 1, 0, 0, 0, 0);
+    // a modest halo: enough to find the player at a glance, never a blob that hides its shape
+    const gk = od ? 0.3 : 0.24;
+    b.push(cx, cy, gs, gs, 0, Shape.Glow, pc[0] * gk, pc[1] * gk, pc[2] * gk, 1, 0, 0, 0, 0);
     // respawn fade-in
     const spawnA = this.spawnT;
     this.drawBody(p.mode, sk, cx, cy, this.rot, this.sx, this.sy, half, pc, spawnA, false, v);
@@ -1653,8 +1664,9 @@ export class GLRenderer implements Renderer {
       }
       const hw = hh * g.aspect;
       const c = p.col;
-      const I = p.screen ? 1.2 : 1.6;
-      tb.push(x, y, hw, hh, 0, Shape.Glyph, c[0] * I, c[1] * I, c[2] * I, a * (p.screen ? 0.85 : 1), g.u0, g.v0, g.u1, g.v1, 0, 0);
+      // screen banners stay below the bloom threshold and translucent: spectacle, never a curtain
+      const I = p.screen ? 0.95 : 1.6;
+      tb.push(x, y, hw, hh, 0, Shape.Glyph, c[0] * I, c[1] * I, c[2] * I, a * (p.screen ? 0.62 : 1), g.u0, g.v0, g.u1, g.v1, 0, 0);
     }
     void v;
   }

@@ -60,6 +60,11 @@ export interface FxHost {
   hazard: RGB;
   shard: RGB;
   reducedMotion: boolean;
+  /**
+   * Brightness scale for the big celebration bursts (section, combo, overdrive):
+   * follows Settings 'Effects intensity' so they never wash out the gameplay band.
+   */
+  burstK?: number;
 }
 
 /** Emit n particles in a radial burst. */
@@ -117,7 +122,8 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
     case 'section': {
       if (e.index === 0) break;
       const drop = e.kind === 'drop';
-      const cnt = n(h, drop ? 160 : 50);
+      const bk = h.burstK ?? 1;
+      const cnt = n(h, drop ? 110 : 40);
       const w = v.camera.viewW;
       const hh = v.camera.viewH;
       for (let i = 0; i < cnt; i++) {
@@ -128,11 +134,12 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
         const a = Math.PI / 2 - side * (0.3 + rnd() * 0.6);
         const sp = 8 + rnd() * 14;
         const c = i % 3 === 0 ? h.accent : i % 3 === 1 ? h.accent2 : K.white;
-        B.emit(h.now, x, y, Math.cos(a) * sp, Math.sin(a) * sp, 1.4 + rnd(), 0.13, 0.08, c[0] * 1.8, c[1] * 1.8, c[2] * 1.8, 1, i % 2 ? PS.Square : PS.Tri, 1.2, 6, 14);
+        B.emit(h.now, x, y, Math.cos(a) * sp, Math.sin(a) * sp, 1.4 + rnd(), 0.13, 0.08, c[0] * 1.2 * bk, c[1] * 1.2 * bk, c[2] * 1.2 * bk, 1, i % 2 ? PS.Square : PS.Tri, 1.2, 6, 14);
       }
       if (drop) {
-        ring(h, F, cx, cy, 0.4, 14, 0.7, h.accent2, 2.2);
-        ring(h, B, cx, cy, 0.4, 22, 1.0, h.accent, 1.5, 0.08);
+        // shockwaves travel behind the gameplay (back layer), dim enough not to hide hazards
+        ring(h, B, cx, cy, 0.4, 14, 0.6, h.accent2, 1.2 * bk);
+        ring(h, B, cx, cy, 0.4, 22, 0.9, h.accent, 0.7 * bk, 0.08);
       }
       break;
     }
@@ -163,11 +170,12 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
     case 'judge': {
       if (e.grade === 'perfect') {
         // PERFECT: double shockwave, gold star burst, white sparkles, a lingering halo
-        ring(h, F, cx, cy, 0.5, 3.2, 0.38, K.perfect, 3);
-        ring(h, F, cx, cy, 0.3, 2.0, 0.3, K.white, 2.5, 0.05);
-        burst(h, F, n(h, 28), cx, cy, 8, 16, 0.42, 0.11, 0.02, K.perfect, 2.6, PS.Streak, 5, 0);
-        burst(h, F, n(h, 14), cx, cy, 2, 6, 0.7, 0.16, 0.0, K.white, 2.2, PS.Sparkle, 3, -2, 0, TAU, 6);
-        burst(h, B, n(h, 30), cx, cy, 1, 4, 0.9, 0.12, 0.0, K.perfect, 1.2, PS.Dot, 1.5, -1.5);
+        const bk = h.burstK ?? 1;
+        ring(h, F, cx, cy, 0.5, 3.2, 0.32, K.perfect, 2.2 * bk);
+        ring(h, F, cx, cy, 0.3, 2.0, 0.26, K.white, 1.6 * bk, 0.05);
+        burst(h, F, n(h, 20), cx, cy, 8, 16, 0.36, 0.1, 0.02, K.perfect, 1.9 * bk, PS.Streak, 5, 0);
+        burst(h, F, n(h, 10), cx, cy, 2, 6, 0.6, 0.14, 0.0, K.white, 1.6 * bk, PS.Sparkle, 3, -2, 0, TAU, 6);
+        burst(h, B, n(h, 24), cx, cy, 1, 4, 0.9, 0.12, 0.0, K.perfect, 1.0 * bk, PS.Dot, 1.5, -1.5);
       } else if (e.grade === 'great') {
         ring(h, F, cx, cy, 0.4, 2.2, 0.3, K.great, 2.2);
         burst(h, F, n(h, 12), cx, cy, 5, 11, 0.32, 0.09, 0.02, K.great, 2, PS.Streak, 5, 0);
@@ -182,14 +190,15 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
     }
     case 'combo': {
       const big = e.combo >= 50;
-      ring(h, F, cx, cy, 0.5, big ? 7 : 5, 0.55, K.perfect, 3);
-      ring(h, F, cx, cy, 0.5, big ? 10 : 7, 0.7, K.pink, 2.4, 0.07);
-      const cnt = n(h, big ? 90 : 50);
+      const bk = h.burstK ?? 1;
+      ring(h, B, cx, cy, 0.5, big ? 7 : 5, 0.5, K.perfect, 1.8 * bk);
+      ring(h, B, cx, cy, 0.5, big ? 10 : 7, 0.65, K.pink, 1.4 * bk, 0.07);
+      const cnt = n(h, big ? 70 : 40);
       for (let i = 0; i < cnt; i++) {
         const a = (i / cnt) * TAU * 3;
         const sp = 6 + (i / cnt) * 14;
         const c = i % 2 ? K.perfect : K.pink;
-        F.emit(h.now, cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, 0.6 + rnd() * 0.2, 0.12, 0.02, c[0] * 2.4, c[1] * 2.4, c[2] * 2.4, 1, PS.Streak, 3.5, 0, 0, (i / cnt) * 0.12);
+        B.emit(h.now, cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, 0.6 + rnd() * 0.2, 0.12, 0.02, c[0] * 1.5 * bk, c[1] * 1.5 * bk, c[2] * 1.5 * bk, 1, PS.Streak, 3.5, 0, 0, (i / cnt) * 0.12);
       }
       break;
     }
@@ -201,14 +210,16 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
       break;
     case 'overdrive': {
       if (e.on) {
-        ring(h, F, cx, cy, 0.5, 18, 0.8, K.overdrive, 3);
-        ring(h, B, cx, cy, 0.5, 30, 1.2, K.white, 2, 0.1);
-        const cnt = n(h, 260);
+        // the big moment, but behind the gameplay: back layer, HDR kept modest so bloom stays a halo
+        const bk = h.burstK ?? 1;
+        ring(h, B, cx, cy, 0.5, 18, 0.7, K.overdrive, 1.8 * bk);
+        ring(h, B, cx, cy, 0.5, 30, 1.0, K.white, 0.6 * bk, 0.1);
+        const cnt = n(h, 100);
         for (let i = 0; i < cnt; i++) {
           const a = rnd() * TAU;
           const sp = 4 + rnd() * 26;
           const c = i % 3 === 0 ? K.white : i % 3 === 1 ? K.overdrive : K.orange;
-          (i & 1 ? F : B).emit(h.now, cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, 0.6 + rnd() * 0.8, 0.14, 0.02, c[0] * 2.5, c[1] * 2.5, c[2] * 2.5, 1, PS.Streak, 2.5, 0);
+          B.emit(h.now, cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, 0.5 + rnd() * 0.6, 0.12, 0.02, c[0] * 1.1 * bk, c[1] * 1.1 * bk, c[2] * 1.1 * bk, 1, PS.Streak, 2.5, 0);
         }
       } else {
         ring(h, F, cx, cy, 3, 0.5, 0.5, K.great, 1.5);

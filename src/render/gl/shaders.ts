@@ -754,10 +754,14 @@ void main() {
   if (u_blur > 0.01) {
     vec3 acc = c;
     float wsum = 1.0;
+    float aspect = u_res.x / u_res.y;
     for (int i = 1; i < 6; i++) {
       float t = float(i) / 6.0;
-      float w = 1.0 - t;
-      acc += sceneAt(uv - d * t * 0.06 * u_blur * smoothstep(0.1, 0.6, r)) * w;
+      vec2 su = uv - d * t * 0.045 * u_blur * smoothstep(0.1, 0.6, r);
+      // never smear the player / its halo outward into a light cone: samples near the focus do not count
+      float rs = length((su - u_focus) * vec2(aspect, 1.0));
+      float w = (1.0 - t) * smoothstep(0.1, 0.22, rs);
+      acc += sceneAt(su) * w;
       wsum += w;
     }
     c = acc / wsum;
