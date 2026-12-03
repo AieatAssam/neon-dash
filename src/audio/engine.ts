@@ -365,7 +365,7 @@ export class AudioEngine {
    * seamless) on the preview bus, fading in over 0.35 s; replaces a running
    * preview (crossfade) and ducks the menu ambience. Accepts a chart or a song
    * id. Resolves when it starts (false: no audio, unknown id, or superseded).
-   * Render cost: ~0.1-0.3 s in the worker on a desktop core.
+   * Render cost: ~1 s for the first (worker start included) in headless Chromium.
    */
   async previewSong(chartOrId: SongChart | string): Promise<boolean> {
     const chart = typeof chartOrId === 'string' ? SONGS[chartOrId] : chartOrId;
