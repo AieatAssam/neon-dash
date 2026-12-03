@@ -852,7 +852,8 @@ export class GLRenderer implements Renderer {
         this.trauma = Math.min(1, this.trauma + (e.defeated ? 0.7 : 0.25));
         this.zoomPunch = Math.max(this.zoomPunch, reduced ? 0 : e.defeated ? 0.08 : 0.03);
         this.addFlash(v, e.defeated ? 0.5 : 0.15, K.white, reduced);
-        if (e.defeated) this.hitstop = Math.max(this.hitstop, 6);
+        // hit-stop on every finishing blow (2 frames), a longer freeze on the last one
+        this.hitstop = Math.max(this.hitstop, e.defeated ? 6 : 2);
         break;
       case 'closeCall':
         this.banners.push('CLOSE CALL', K.great, BANNER_PRI.style, 0.6, 0.05, e.t);
@@ -1764,10 +1765,10 @@ export class GLRenderer implements Renderer {
     }
     // finishing blows left: pips under the coat
     for (let k = 0; k < bp.strikes; k++) {
-      const px = x + (k - (bp.strikes - 1) / 2) * r * 0.32;
+      const px = x + (k - (bp.strikes - 1) / 2) * r * 0.26;
       const on = k < bp.left;
       const c = on ? K.bossRage : K.white;
-      b.push(px, y + r * 1.35, r * 0.08, r * 0.08, Math.PI / 4, Shape.Box, c[0] * 2, c[1] * 2, c[2] * 2, a * (on ? 1 : 0.25), 0, 0.1, 0, 0, 1);
+      b.push(px, y - r * 2.78, r * 0.08, r * 0.08, Math.PI / 4, Shape.Box, c[0] * 2, c[1] * 2, c[2] * 2, a * (on ? 1 : 0.25), 0, 0.1, 0, 0, 1);
     }
   }
 

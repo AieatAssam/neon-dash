@@ -558,6 +558,7 @@ export class Canvas2DRenderer implements Renderer {
           P.spawn(e.x, e.y, 0, 0, 0.5, 0.6, C_PERFECT, PShape.Ring, 0, 0, e.defeated ? 30 : 12);
           this.trauma = Math.min(1, this.trauma + (e.defeated ? 0.7 : 0.25));
           this.addFlash(v, e.defeated ? 0.5 : 0.15, '#ffffff');
+          this.hitstop = Math.max(this.hitstop, e.defeated ? 6 : 2);
           break;
         }
         case 'flawless': {
@@ -1849,10 +1850,10 @@ export class Canvas2DRenderer implements Renderer {
     // finishing blows left: pips under the coat
     if (b.strikes > 0) {
       for (let k = 0; k < b.strikes; k++) {
-        const px = x + (k - (b.strikes - 1) / 2) * r * 0.32;
+        const px = x + (k - (b.strikes - 1) / 2) * r * 0.26;
         g.globalAlpha = (k < b.left ? 0.9 : 0.2) * a;
         g.fillStyle = k < b.left ? COLORS.bossRage : '#ffffff';
-        g.fillRect(px - r * 0.08, y - r * 1.35, r * 0.16, r * 0.16);
+        g.fillRect(px - r * 0.08, y + r * 2.7, r * 0.16, r * 0.16);
       }
     }
     g.globalCompositeOperation = 'source-over';

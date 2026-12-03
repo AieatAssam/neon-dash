@@ -254,12 +254,16 @@ export class HudExtras {
     // new-mechanic hints: about two beats before the first one arrives
     if (this.hints.length && v.screen === 'play' && v.run.status === 'running') {
       const ahead = 4 * 2.2 * v.speed;
+      // hints already behind the player (a seek, a checkpoint restore) are dropped, not fired late in a burst;
+      // they stay unseen so the next real first contact still gets them
+      while (this.hints.length && this.hints[0].x < v.player.x - 2) this.hints.shift();
       const h = this.hints[0];
-      if (v.player.x >= h.x - ahead) {
+      if (h && v.player.x >= h.x - ahead) {
         this.hints.shift();
         markHintSeen(h.id);
         const m = MECH_HINTS[h.id];
-        if (m) this.push({ kind: 'hint', text: m.text, sub: m.sub, ms: 2600, prio: 6 });
+        // during the boss a hint is a short flash: the fight needs the screen
+        if (m) this.push({ kind: 'hint', text: m.text, sub: m.sub, ms: v.run.boss ? 1700 : 2600, prio: 6 });
       }
     }
     // boss bar
@@ -274,7 +278,7 @@ export class HudExtras {
           this.bossShown = true;
           E.boss.hidden = false;
           E.bossName.textContent = boss.name.toUpperCase();
-          if (!isHintSeen('boss') && !this.replay) { markHintSeen('boss'); this.push({ kind: 'hint', text: MECH_HINTS.boss.text, sub: MECH_HINTS.boss.sub, ms: 2600, prio: 6 }); }
+          if (!isHintSeen('boss') && !this.replay) { markHintSeen('boss'); this.push({ kind: 'hint', text: MECH_HINTS.boss.text, sub: MECH_HINTS.boss.sub, ms: 2000, prio: 6 }); }
         }
         E.bossFill.style.transform = `scaleX(${Math.max(0, Math.min(1, boss.hp / boss.maxHp)).toFixed(3)})`;
         E.bossPhase.textContent = boss.phases ? `${Math.min(boss.phases, boss.phase + 1)}/${boss.phases}` : boss.phase ? `P${boss.phase + 1}` : '';

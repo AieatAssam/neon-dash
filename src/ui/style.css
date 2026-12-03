@@ -598,6 +598,14 @@ input[type="range"]:disabled { opacity: .35; }
 .boss-phase { font-weight: 800; font-size: 12px; letter-spacing: .1em; color: var(--dim); min-width: 2.5ch; }
 .hud:has(.boss:not([hidden])) .hud-left { top: calc(max(10px, var(--sat)) + 60px); }
 .hud:has(.boss:not([hidden])) .hud-right { top: calc(max(10px, var(--sat)) + 62px); }
+/* the Conductor hovers in the top-right corner: while its bar is up, the callout slot moves to the left
+   column under the combo so hints and splits never cover the boss (.hud has contain: layout, so fixed = hud box) */
+.hud:has(.boss:not([hidden])) .callout { position: fixed; left: var(--gut); right: auto; top: calc(max(10px, var(--sat)) + 146px); align-items: flex-start; text-align: left; max-width: min(48vw, 300px); }
+.hud:has(.boss:not([hidden])) .callout:not([data-k="hint"]) { box-shadow: inset 3px 0 0 var(--ck, var(--cyan)); }
+/* short landscape: the boss's head reaches the right column, so ATTEMPT and the shard pips step aside for the fight */
+@media (orientation: landscape) and (max-height: 540px) {
+  .hud:has(.boss:not([hidden])) .hud-right > .attempt, .hud:has(.boss:not([hidden])) .hud-right > .pips { visibility: hidden; }
+}
 /* death heatmap: faint red where this level killed you most */
 .prog-heat { position: absolute; left: 0; right: 0; top: 8px; height: 6px; pointer-events: none; }
 .prog-heat i { position: absolute; top: -2px; height: 10px; background: var(--hot); mix-blend-mode: screen; }
