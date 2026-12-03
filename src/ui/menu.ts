@@ -8,11 +8,16 @@ import { dailyToday, getProfile, isLevelUnlocked, levelProgress, UNLOCK_PROGRESS
 import { levelForXp } from '../app/cosmetics';
 import { levelIds, levelInfo } from './levelinfo';
 import { modeLauncher, onModesChanged, remixLauncher, type GenMode } from './modes';
-import { $, esc, fmt, pct, reducedMotion, setUiPref, uiPref } from './util';
+import { $, esc, fmt, pct, pop, reducedMotion, setUiPref, uiPref } from './util';
 
 type Card = { kind: 'level'; id: string } | { kind: GenMode };
 
 const STAR = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 .6l1.3 2.9 3.1.3-2.4 2.1.7 3.1L5 7.4 2.3 9l.7-3.1L.6 3.8l3.1-.3z"/></svg>';
+
+/** Difficulty words for the 1-5 stars on a card. */
+const DIFF_LABEL = ['EASY', 'NORMAL', 'HARD', 'HARDER', 'INSANE'] as const;
+const LOCKED_LABEL = 'LOCKED · PRACTICE';
+const LOCK_SVG = '<svg class="play-lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="5" y="11" width="14" height="10" rx="1"/></svg>';
 
 export class Menu {
   private game!: Game;
@@ -68,8 +73,16 @@ export class Menu {
         return;
       }
       const i = Number(btn.dataset.i);
-      if (i === this.index) onPlay();
-      else this.go(i);
+      if (i !== this.index) { this.go(i); return; }
+      // a locked level never starts from a card tap: point at the button, which says PRACTICE
+      const c = this.cards[i];
+      if (c?.kind === 'level' && this.mode === 'normal' && !isLevelUnlocked(levelIds(), c.id, game.progress)) {
+        game.playSfx({ name: 'ui', gain: 0.4 });
+        pop($('playBtn'), [{ transform: 'scale(1.08)', filter: 'brightness(1.6)' }, { transform: 'scale(1)', filter: 'none' }], 320);
+        $<HTMLButtonElement>('playBtn').focus({ preventScroll: true });
+        return;
+      }
+      onPlay();
     });
     window.addEventListener('resize', () => this.place(0));
     onModesChanged(() => this.render());
@@ -139,9 +152,9 @@ export class Menu {
       ? `<span class="card-map" aria-hidden="true">${info.sections.map((s) => `<i class="sm-${s.kind}" style="flex-grow:${(s.to - s.from).toFixed(4)};--e:${(0.25 + 0.75 * s.energy).toFixed(2)}"></i>`).join('')}${best > 0.005 ? `<b style="left:${(best * 100).toFixed(1)}%"></b>` : ''}</span>`
       : '';
     return `<button class="card${unlocked ? '' : ' locked'}${p.clears ? ' cleared' : ''}" data-i="${i}" role="option" style="--acc:${esc(info.accent)}"
-      aria-label="${esc(info.name)}, ${info.stars} of 5 stars, ${info.bpm} BPM${unlocked ? '' : ', locked'}">
+      aria-label="${esc(info.name)}, difficulty ${DIFF_LABEL[Math.max(1, Math.min(5, info.stars)) - 1].toLowerCase()}, ${info.bpm} BPM${unlocked ? '' : ', locked'}">
       <span class="card-num">${String(info.index + 1).padStart(2, '0')}</span>
-      <span class="card-top"><span class="stars" aria-hidden="true">${stars}</span><span class="bpm"><b>${info.bpm}</b> BPM</span></span>
+      <span class="card-top"><span class="stars-wrap"><span class="stars" aria-hidden="true">${stars}</span><span class="diff">${DIFF_LABEL[Math.max(1, Math.min(5, info.stars)) - 1]}</span></span><span class="bpm"><b>${info.bpm}</b> BPM</span>${unlocked ? '' : '<span class="lock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="5" y="11" width="14" height="10" rx="1"/></svg></span>'}</span>
       <span class="card-name">${esc(info.name)}</span>
       ${map}
       <span class="card-tag">${unlocked ? esc(info.tagline) : `Reach ${Math.round(UNLOCK_PROGRESS * 100)}% on ${esc(prevName)} to unlock. Practice is open.`}</span>
@@ -153,7 +166,6 @@ export class Menu {
       </span>
       ${rank}
       ${p.clears > 0 && remixLauncher() ? `<span class="remix-chip" data-remix="${esc(c.id)}" title="Play a generated remix of this level">REMIX</span>` : ''}
-      ${unlocked ? '' : '<span class="lock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="5" y="11" width="14" height="10" rx="1"/></svg></span>'}
     </button>`;
   }
 
@@ -211,12 +223,14 @@ export class Menu {
     let label = this.mode === 'practice' ? 'PRACTICE' : 'PLAY';
     let disabled = false;
     if (c.kind === 'level') {
-      if (this.mode === 'normal' && !isLevelUnlocked(levelIds(), c.id, this.game.progress)) label = 'LOCKED · PRACTICE IT';
+      if (this.mode === 'normal' && !isLevelUnlocked(levelIds(), c.id, this.game.progress)) label = LOCKED_LABEL;
     } else if (!modeLauncher(c.kind)) {
       label = 'COMING SOON';
       disabled = true;
     }
-    $('playLabel').textContent = label;
+    // a locked level's button says what it does: it starts PRACTICE (with a lock glyph, one line)
+    $('playLabel').innerHTML = label === LOCKED_LABEL ? `${LOCK_SVG}<span>PRACTICE</span>` : esc(label);
+    play.setAttribute('aria-label', label === LOCKED_LABEL ? 'Locked level: start practice' : label);
     play.disabled = disabled;
     play.classList.toggle('alt', label !== 'PLAY');
   }
