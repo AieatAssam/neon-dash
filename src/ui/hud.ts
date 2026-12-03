@@ -246,7 +246,7 @@ export class Hud {
     const below = feet + 0.45 * s + POP_H + 26;
     // keep clear of the top HUD (the score column when over it) and the bottom meter
     const ins = this.insets;
-    const topY = (ins ? (this.px - 60 < ins.leftRight ? ins.leftBottom : ins.top) : 104) + 6;
+    const topY = (ins ? (this.px - 90 < ins.leftRight ? ins.leftBottom : ins.top) : 104) + 6;
     const botY = (ins ? H - ins.bottom : H - 84) - 6;
     const aboveOk = above - POP_H >= topY;
     const belowOk = below <= botY;

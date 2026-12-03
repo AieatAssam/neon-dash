@@ -113,6 +113,12 @@ export class Camera {
     const a = k * (target - this.y) - c * this.vy;
     this.vy += a * h;
     this.y += this.vy * h;
+    // hard limit: the spring may lag a fast launch (rings, pads, jet), but the player never rises under the top HUD
+    const minY = py + 1 + topF * viewH + 0.1 - viewH / 2;
+    if (this.y < minY) {
+      this.y = minY;
+      if (this.vy < 0) this.vy = 0;
+    }
     return { x: px + viewW * (0.5 - pf), y: this.y, viewW, viewH, zoom: this.zoom };
   }
 }
