@@ -53,6 +53,9 @@ export class Hud {
     beatCore: $('beatCore'), count: $('count'), judges: $('judges'), coach: $('coach'), coachIn: $('coachIn'), coachText: $('coachText'), coachSub: $('coachSub'),
   };
   private coachText = '';
+  /** Low tier: the HUD carries the 'low' class (no glow/blur layers) and its meters refresh at <=30 Hz. */
+  private low = false;
+  private slowAcc = 1;
 
   private W = innerWidth;
   private H = innerHeight;
@@ -94,6 +97,7 @@ export class Hud {
     this.practice = o.practice;
     this.domJudgements = !g.rendererDrawsJudgements;
     this.endless = !!o.endless;
+    this.slowAcc = 1;
     this.stage = 0;
     this.lastM = -1;
     this.setTag(o.tag ?? '');
@@ -220,7 +224,6 @@ export class Hud {
   }
 
   update(v: ViewState, game: Game): void {
-    const L = this.last;
     const E = this.el;
     if (v.screen === 'play') addPlayTime(v.dt);
     // player anchor for judgement popups (same mapping as the renderers)
@@ -234,6 +237,19 @@ export class Hud {
     this.py = H / 2 - (v.player.y + (v.player.gravity === 1 ? v.player.size + 0.45 : -0.45) - v.camera.y) * s + (v.player.gravity === 1 ? 0 : 40);
     this.py = Math.max(110, Math.min(H - 90, this.py));
 
+    // low tier: score/combo/meters at <=30 Hz (judgement popups, the beat ring and the coach stay per frame)
+    const low = game.currentQuality === 'low';
+    if (low !== this.low) { this.low = low; E.hud.classList.toggle('low', low); }
+    this.slowAcc += v.dt;
+    const slow = !low || this.slowAcc >= 1 / 30 || v.screen !== 'play';
+    if (slow) { this.slowAcc = 0; this.updateMeters(v, game); }
+    this.updateCoach(v, game, s);
+    this.updateBeat(v, game);
+  }
+
+  private updateMeters(v: ViewState, game: Game): void {
+    const L = this.last;
+    const E = this.el;
     if (v.score !== L.score) { E.score.textContent = fmt(v.score); L.score = v.score; }
     if (v.combo !== L.combo) {
       E.comboNum.textContent = String(v.combo);
@@ -303,7 +319,11 @@ export class Hud {
       });
       L.shards = shards;
     }
-    this.updateCoach(v, game, s);
+  }
+
+  private updateBeat(v: ViewState, game: Game): void {
+    const L = this.last;
+    const E = this.el;
     // beat indicator: an approach ring that closes onto the core on every beat
     const phase = v.beatPhase;
     const bi = Math.floor(v.beat);

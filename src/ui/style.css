@@ -251,6 +251,13 @@ button { cursor: pointer; }
   .hype-label { font-size: 10px; }
 }
 @keyframes ignite { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+/* low tier: no blurred glows, no looping shimmer, no eased meter transitions; text keeps a hard 1px shadow for contrast */
+.hud.low .score, .hud.low .combo, .hud.low .attempt, .hud.low .prog-pct, .hud.low .jg b, .hud.low .coach b { text-shadow: 0 1px 0 #000, 0 0 2px #000; }
+.hud.low.od .hype-track, .hud.low.od .mult, .hud.low .prog-best, .hud.low .prog-best.passed { box-shadow: none; }
+.hud.low .prog-head::before, .hud.low .prog-head.best::before { box-shadow: 0 0 0 2px var(--void); }
+.hud.low.od .hype-track::after { animation: none; opacity: .35; }
+.hud.low .hype-fill { transition: none; }
+.hud.low .jg { will-change: auto; }
 .judges { position: absolute; inset: 0; overflow: hidden; }
 .jg { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform; }
 .jg-in { display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -100%); opacity: 0; white-space: nowrap; }
