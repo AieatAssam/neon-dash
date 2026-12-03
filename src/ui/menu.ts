@@ -7,7 +7,7 @@ import type { Game, PlayMode } from '../app/game';
 import { dailyToday, getProfile, isLevelUnlocked, levelProgress, UNLOCK_PROGRESS } from '../app/progress';
 import { levelForXp } from '../app/cosmetics';
 import { levelIds, levelInfo } from './levelinfo';
-import { modeLauncher, onModesChanged, remixLauncher, type GenMode } from './modes';
+import { menuEntries, modeLauncher, onModesChanged, remixLauncher, type GenMode } from './modes';
 import { $, esc, fmt, pct, pop, reducedMotion, setUiPref, uiPref } from './util';
 
 type Card = { kind: 'level'; id: string } | { kind: GenMode };
@@ -85,7 +85,25 @@ export class Menu {
       onPlay();
     });
     window.addEventListener('resize', () => this.place(0));
-    onModesChanged(() => this.render());
+    onModesChanged(() => { this.render(); this.renderEntries(); });
+    this.renderEntries();
+  }
+
+  /** Buttons registered with registerMenuEntry() (e.g. EDITOR), placed at the editor-entry slot. */
+  private renderEntries(): void {
+    const slot = document.getElementById('menuEntrySlot');
+    if (!slot) return;
+    const nav = slot.parentElement!;
+    nav.querySelectorAll('.nav-btn[data-entry]').forEach((el) => el.remove());
+    for (const e of menuEntries()) {
+      const b = document.createElement('button');
+      b.className = 'nav-btn';
+      b.dataset.entry = e.id;
+      b.id = `entry-${e.id}`;
+      b.innerHTML = `${e.icon ?? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z M14 7l3 3"/></svg>'}${esc(e.label)}`;
+      b.addEventListener('click', (ev) => { ev.stopPropagation(); this.game.playSfx({ name: 'ui', gain: 0.5 }); e.onClick(this.game); });
+      nav.insertBefore(b, slot);
+    }
   }
 
   get selectedCard(): Card {

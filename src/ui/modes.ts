@@ -50,3 +50,29 @@ export function registerRemixLauncher(f: RemixLauncher): void {
 export function remixLauncher(): RemixLauncher | null {
   return remix;
 }
+
+/**
+ * Extra menu entries (e.g. the level EDITOR). Each becomes a nav button next to
+ * LOCKER / STATS / SETTINGS, inserted at the `<!-- editor-entry -->` slot
+ * (`#menuEntrySlot`) in index.html. Register from anywhere, before or after boot:
+ *
+ *   registerMenuEntry({ id: 'editor', label: 'EDITOR', onClick: (game) => openEditor(game) });
+ *
+ * `icon` is optional inline SVG markup (24x24 viewBox, stroked like the others).
+ */
+export interface MenuEntry {
+  id: string;
+  label: string;
+  icon?: string;
+  onClick(game: Game): void;
+}
+const entries = new Map<string, MenuEntry>();
+
+export function registerMenuEntry(e: MenuEntry): void {
+  entries.set(e.id, e);
+  for (const f of listeners) f();
+}
+
+export function menuEntries(): MenuEntry[] {
+  return [...entries.values()];
+}
