@@ -447,7 +447,8 @@ test.describe('HUD details', () => {
       localStorage.clear();
     });
     await page.evaluate((q) => (window as any).__neon.game.updateSettings({ quality: q }), quality);
-    expect(await page.evaluate(() => (window as any).__neon.game.rendererKind)).toBe(quality === 'low' ? 'canvas2d' : 'webgl2');
+    const hasGl2 = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
+    expect(await page.evaluate(() => (window as any).__neon.game.rendererKind)).toBe(quality === 'low' || !hasGl2 ? 'canvas2d' : 'webgl2');
     const ids: string[] = await page.evaluate(() => (window as any).__neon.levels());
     await page.evaluate((id) => (window as any).__neon.start(id, 'normal'), ids[0]);
     const drawn = await page.evaluate(() => (window as any).__neon.game.rendererDrawsJudgements);
@@ -474,6 +475,9 @@ test.describe('HUD details', () => {
     const errors: string[] = [];
     await page.setViewportSize({ width: 844, height: 390 });
     await boot(page, errors, () => localStorage.clear());
+    // without WebGL2 (a GPU-less CI browser) every tier falls back to Canvas 2D
+    const hasGl2 = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
+    const glKind = hasGl2 ? 'webgl2' : 'canvas2d';
     const kinds: Record<string, [string, string]> = {};
     for (const q of ['low', 'med', 'high', 'ultra', 'low']) {
       kinds[q] = await page.evaluate((qq) => {
@@ -482,7 +486,7 @@ test.describe('HUD details', () => {
         return [g.currentQuality, g.rendererKind];
       }, q);
       expect(kinds[q][0], q).toBe(q);
-      expect(kinds[q][1], q).toBe(q === 'low' ? 'canvas2d' : 'webgl2');
+      expect(kinds[q][1], q).toBe(q === 'low' ? 'canvas2d' : glKind);
     }
     // auto: the GL module's probe (cached per user agent) decides
     const auto = await page.evaluate(() => {
@@ -492,13 +496,13 @@ test.describe('HUD details', () => {
     });
     expect(auto.detected).not.toBeNull();
     expect(auto.q).toBe(auto.detected);
-    expect(auto.kind).toBe(auto.q === 'low' ? 'canvas2d' : 'webgl2');
+    expect(auto.kind).toBe(auto.q === 'low' ? 'canvas2d' : glKind);
     // a run renders on the chosen tier without errors
     await page.evaluate(() => (window as any).__neon.game.updateSettings({ quality: 'high' }));
     const ids: string[] = await page.evaluate(() => (window as any).__neon.levels());
     await page.evaluate((id) => (window as any).__neon.start(id, 'normal'), ids[0]);
     await page.waitForFunction(() => (window as any).__neon.state().simTime > 1);
-    expect(await page.evaluate(() => (window as any).__neon.game.rendererKind)).toBe('webgl2');
+    expect(await page.evaluate(() => (window as any).__neon.game.rendererKind)).toBe(glKind);
     expect(errors).toEqual([]);
   });
 

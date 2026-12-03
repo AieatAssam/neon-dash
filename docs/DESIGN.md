@@ -433,7 +433,7 @@ interface Renderer {
 - Meta: `hype`, `hypeLevel`, `overdrive`, `overdriveLeft`, `combo`, `multiplier`, `score`, `progress`.
 - `sinceDeath` and `sinceComplete`.
 - `realTime` and `dt`.
-- `settings`: `reducedFlash`, `shake`, `showCueMarkers`.
+- `settings`: `reducedFlash`, `shake`, `showCueMarkers`, optional `fxIntensity` (0 to 1, default 0.8: one scale for post FX and celebration bursts).
 - Optional: `cosmetics?: { skin, trail, hue }` (skins `core prism glitch halo fang ghost nova vector`, trails `ribbon sparks pixels comet rainbow laser`; unknown ids fall back to `core`/`ribbon`; `hue` in degrees, negative = per-mode colours) and `reducedMotion?` (no zoom punch, blur or speed lines).
 
 Optional renderer capability: `drawsJudgements?: true` (read by the app as
@@ -482,6 +482,17 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
 - Themes: `themeFor(levelId)` in `palette.ts` gives per-level palettes for
   each section kind plus weather, sun style and skyline density. Hazards are
   dark cores with bright rims in both renderers; safe blocks are tinted panels.
+- Readability rules (both tiers): the player and every hazard in the next
+  1.5 s must read against the background at any moment. The gameplay band
+  (floor to 4 tiles above the player) gets 55% bloom and 25% x fxIntensity
+  post FX, the background behind it is dimmed; celebration bursts (drop,
+  combo, OVERDRIVE, PERFECT) live on the back particle layer, which is dimmed
+  across the whole band; one screen banner at a time, above the lane and below
+  the bloom threshold; the radial blur ignores samples near the player (no
+  light cone smeared out of its halo); the player gets a dark backing disc and
+  a white rim drawn after the front particles. `fxIntensity` scales flashes,
+  zoom punch, chroma, radial blur, speed lines, strobes and burst brightness.
+  The camera keeps the player 2.8 tiles under the top edge (HUD strip).
 - `scripts/perf-render.mjs` measures frame time p50/p95/p99, draw calls and JS
   ms per tier (with and without 6x CPU throttle) and takes the
   `docs/media/render-*.png` screenshots.
@@ -534,7 +545,7 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
   GitHub Pages subpath.
 - Persistence uses `storage.ts` (localStorage, guarded), `settings.ts`
   (`Settings` v2: volume (music), sfxVolume, muted, audioOffsetMs,
-  reducedFlash, reducedMotion, shake, quality, haptics, showCueMarkers;
+  reducedFlash, reducedMotion, shake, quality, haptics, showCueMarkers, fxIntensity;
   validated + migrated by merge) and `progress.ts` (versioned save, below).
 - Harness: `window.__neon` (version 2):
 
@@ -648,9 +659,10 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   | μ −20 ms, σ 50 ms | 11% |
 
   Jet deaths are partly an artifact of the open-loop model.
-- **Rendering.** There is no WebGL tier yet (agent B). In portrait the
-  playfield is small: the minimum view width of 20 tiles is kept, so the
-  world is letterboxed vertically.
+- **Rendering.** Headless tests and screenshots run WebGL on SwiftShader, so
+  GL frame times there are CPU numbers; real GPUs have only been reasoned
+  about. In 844x390 landscape a 10-tile corridor fills the view, so its floor
+  sits close to the bottom HUD (hype meter).
 - **Content.** There are five levels (section 7) and no menus beyond the basics (level
   list, settings, results). The visuals have been checked only through
   Playwright screenshots.
