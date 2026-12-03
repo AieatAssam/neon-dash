@@ -569,7 +569,8 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
   GitHub Pages subpath.
 - Persistence uses `storage.ts` (localStorage, guarded), `settings.ts`
   (`Settings` v2: volume (music), sfxVolume, muted, audioOffsetMs,
-  reducedFlash, reducedMotion, shake, quality, haptics, showCueMarkers, fxIntensity;
+  reducedFlash, reducedMotion, shake, quality, haptics, showCueMarkers, fxIntensity,
+  timingGuide 'auto' | 'on' | 'off' (auto = level 1 and practice);
   validated + migrated by merge) and `progress.ts` (versioned save, below).
 - Harness: `window.__neon` (version 2):
 
@@ -606,9 +607,31 @@ back. Gamepad: d-pad/stick navigate, A activates, B backs out.
   9). Generated modes show a badge (`#genTag`: daily modifier, REMIX, or
   endless `STAGE n`, popping when the stage rises); in endless the progress
   bar fills per stage and the text is the distance in metres (tiles).
-- Achievements toasted mid-run are also listed on that attempt's results /
-  endless game-over screen. In short landscape the toasts sit top-right so
-  they never cover the centred death flash.
+- Achievement toasts are queued during play, loading and the death flash and
+  shown on the menu, pause or endless game-over screen; the results screen
+  lists that attempt's achievements itself (at most 2 chips plus "+N MORE")
+  and drops their toasts. The first attempt never shows a toast.
+- Onboarding (`src/app/tutorial.ts`, `src/app/guide.ts`, HUD `#coach`): verbs
+  jump/ring/hop/flip/jet/zig are stored as learned (`neon-dash:tutorial`) on
+  the first hit judgement of a cue of that verb. Until the jump is learned the
+  coach shows the press word (TAP / SPACE / CLICK / PRESS A, from the last
+  input device) from the count-in, with strong rings; afterwards each
+  unlearned verb gets one prompt above its first cue's ring. The timing guide
+  (`settings.timingGuide`) draws at most `GUIDE_MAX` = 3 rings, 3 beats ahead,
+  positioned on the cue bot's reference path (`cuePath`, cached per level).
+- Results: the action row (Retry / Next / Menu) is a pinned footer; the
+  stats scroll above it, so the buttons are on screen at 360x640, 390x844
+  and 844x390 without scrolling.
+- Judgement popups are anchored behind and above the player (below it with
+  flipped gravity, or when the top HUD leaves no room) and ride with the
+  player while they fade, so they never cover it.
+- Low tier: the HUD gets the `low` class (hard 1 px text shadows, no glow
+  box-shadows, no OVERDRIVE shimmer or meter transitions, fewer promoted
+  layers) and score/combo/meters refresh at <= 30 Hz; judgement popups, the
+  beat ring, the coach and the count-in stay per frame.
+- Menu: cards show a difficulty word beside the stars (EASY to INSANE). A
+  locked level's button reads [lock] PRACTICE; tapping the selected locked
+  card pops and focuses that button instead of starting anything.
 - Cleared campaign cards show a REMIX chip (selected card only) that starts
   `remix-<id>-<random seed>`. `recordRun` keeps at most 60 daily and 30 remix
   level entries; endless runs never create a level entry (only

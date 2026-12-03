@@ -222,6 +222,8 @@ export class Canvas2DRenderer implements Renderer {
     const wx = (x: number) => (x - cam.x) * s + W / 2 + shx;
     const wy = (y: number) => H / 2 - (y - cam.y) * s + shy;
     this.playerFromTop = wy(v.player.y + v.player.size / 2) / H;
+    // banners belong to the run: none behind the results or the menu
+    if (v.screen === 'complete' || v.screen === 'menu') this.banners.clear();
     const corAhead = corridorAtX(v.level, v.player.x + 4);
     this.ceilFromTop = corAhead ? wy(corAhead.ceilY) : null;
 

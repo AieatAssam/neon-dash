@@ -534,6 +534,8 @@ export class GLRenderer implements Renderer {
       this.inst += this.batch.flush();
       this.calls++;
     }
+    // banners belong to the run: none behind the results or the menu
+    if (v.screen === 'complete' || v.screen === 'menu') this.banners.clear();
     this.buildText(v, dt);
     if (this.textBatch.n) {
       this.atlas.sync();

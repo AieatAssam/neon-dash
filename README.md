@@ -11,7 +11,11 @@ loaded (it is an installable PWA).
 | | |
 | --- | --- |
 | ![The first drop on desktop](docs/media/render-drop-desktop.png) | ![OVERDRIVE on desktop](docs/media/render-overdrive-desktop.png) |
-| ![The drop on a phone in landscape](docs/media/render-drop-landscape.png) | ![The level select](docs/media/ui-menu-1280x800.png) |
+| ![The level select on desktop](docs/media/ui-menu-1440x900.png) | ![Results on desktop](docs/media/ui-results-1440x900.png) |
+
+| | | | |
+| --- | --- | --- | --- |
+| ![The level select on a phone](docs/media/ui-menu-390x844.png) | ![The first drop on a phone](docs/media/render-drop-portrait.png) | ![OVERDRIVE on a phone](docs/media/render-overdrive-portrait.png) | ![Results on a phone](docs/media/ui-results-390x844.png) |
 
 ## How to play
 
@@ -97,8 +101,17 @@ offset by hand in Settings as well.
 ### Settings and quality tiers
 
 Music and SFX volume, audio offset, haptics, reduced flashing, reduced motion
-(also turns screen shake off), beat markers on the floor, effects intensity and
-quality.
+(also turns screen shake off), beat markers on the floor, effects intensity,
+quality and the **timing guide**: rings that close onto the next 2-3 inputs
+on their beat. It defaults to "Level 1 + practice" and can be set to always or
+off.
+
+The first run teaches itself: a pulsing TAP / SPACE prompt and strong timing
+rings sit on the first obstacles until your first successful jump. After that
+each new input (ring, mid-air hop, flip, jet hold/release, zig) gets one small
+prompt on its first cue, and is remembered once you have done it.
+Achievement toasts wait for the menu, the pause screen or the results; none
+appear while you play.
 
 | Quality | Renderer |
 | --- | --- |

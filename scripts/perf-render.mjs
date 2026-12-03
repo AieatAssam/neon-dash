@@ -53,23 +53,28 @@ async function ensureServer() {
   return { kill: () => server.close() };
 }
 
-async function newPage(browser, { width, height, quality, mobile = false, governor = false }) {
+async function newPage(browser, { width, height, quality, mobile = false, governor = false, clean = false }) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.addInitScript(([q, gov]) => {
+  await page.addInitScript(([q, gov, clean]) => {
     try {
       const k = 'neon-dash:settings';
       const s = JSON.parse(localStorage.getItem(k) || '{}');
       s.quality = q;
       s.reducedFlash = false;
       s.shake = 1;
+      // screenshots: a returning player (no first-run prompt, no timing rings)
+      if (clean) {
+        s.timingGuide = 'off';
+        localStorage.setItem('neon-dash:tutorial', JSON.stringify({ v: 1, learned: { jump: 1, ring: 1, flip: 1, hop: 1, jet: 1, zig: 1 } }));
+      }
       localStorage.setItem(k, JSON.stringify(s));
     } catch { /* ignore */ }
     if (!gov) window.__neonGovernor = false;
-  }, [quality, governor]);
+  }, [quality, governor, clean]);
   await page.route('**/src/app/main.ts*', async (route) => {
     const r = await route.fetch();
     let body = await r.text();
@@ -177,7 +182,7 @@ async function shots(browser) {
   const files = [];
   for (const vp of views) {
     if (only && !only.includes(vp.name)) continue;
-    const { ctx, page, errors } = await newPage(browser, { ...vp, quality });
+    const { ctx, page, errors } = await newPage(browser, { ...vp, quality, clean: true });
     const snap = async (moment, hideUi = false) => {
       if (hideUi) await page.addStyleTag({ content: '.screen.results{display:none!important}' });
       const f = path.join(outDir, `render-${moment}-${vp.name}.png`);
