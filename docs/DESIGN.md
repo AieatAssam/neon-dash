@@ -552,3 +552,64 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
 - **Content.** There are five levels (section 7) and no menus beyond the basics (level
   list, settings, results). The visuals have been checked only through
   Playwright screenshots.
+
+## 13. Procedural modes (`src/gen`)
+
+Generated levels are ordinary `Level`s built with the DSL. The same inputs
+give the same level on every device. Files: `patterns/` (phrase library),
+`rhythm.ts` (musical templates), `model.ts` + `fit.ts` (physics models and
+envelope fitting), `assemble.ts` (planner/assembler), `verify.ts`, `proof.ts`,
+`endless.ts`, `index.ts` (the API).
+
+- **Phrases** are 2/4/8-beat units, rhythm first. A motif (8th-note cells
+  such as `x..x..x.` tresillo or `..x...x.` backbeat, plus syncopated,
+  call/response and fill variants) is fitted with geometry for one mode and
+  palette. Each phrase has an id, mode, difficulty 1-10, tags, an entry
+  contract (`needs`: gravity, size, speed, ceiling, tempo slack), its exit
+  gravity and four variants. Runner phrases are built from proven jump atoms
+  with a numeric clearance check. Hop/Flip/Jet/Zig geometry is fitted around
+  the envelope of every timing variant of the whole block: each press ±T and
+  ±T/2, each Zig release ±T/2, and the secret line. Hazards go only where
+  every variant stays clear, so geometry is fair by construction.
+- **Assembly** works in 4-bar blocks. Each block has one mode, size, speed
+  and ceiling, and starts and ends at rest on the floor, so blocks are
+  independent.
+  - Mode/size portals sit only on block lines (4/8-bar segments).
+  - Speed changes at section starts (drops are faster).
+  - Difficulty follows a curve over energy and progress.
+  - Novelty: no phrase repeats within 16 bars unless as a marked A-A' or
+    varied form.
+  - Three shards sit on optional secret lines.
+  - Checkpoints go at section starts.
+  - Repair is local: the phrase at a failing beat is banned and only its
+    block is refilled. The last resort is a rest block.
+- **Fairness.** `scripts/gen-proof.ts` proves every phrase in every context it
+  may be used in, with the full window check (±90 ms easy/normal, ±70 ms
+  hard). The contexts are speed 0.9-1.4, both sizes, 118/136/156 BPM, 4
+  variants, normal and hard tiers. At runtime each level gets one cue-bot
+  pass and a secret-line pass, which cover the junctions.
+  `tests/gen.test.ts` runs the 300-seed sweep and window checks.
+- **API.**
+  - `dailyLevel('YYYY-MM-DD')`: id `daily-<date>`, 60-75 s, normal tier,
+    song by date. Modifiers cycle so a week never repeats one.
+  - `remixLevel(levelId, seed)`.
+  - `new EndlessStream(seed)`, `endlessSegment(seed, i, state)`,
+    `migrateRun`, `audioChartFor`.
+  - `generate(opts)`.
+  - Results are `LevelEntry`-compatible (`build()` returns the level), plus
+    `modifierLabel` and `info`.
+- **Endless.** Chunks are 16 bars of the looping `endless-grid` song. Chunk
+  i is a pure function of (seed, i, exit state of chunk i-1). Chunk 0 holds
+  the shards. Later chunks ramp up the curve and the speed and rotate the
+  modes. App integration, with no sim change:
+  1. Resolve `endless-<seed>` to `stream = new EndlessStream(seed)` and use
+     `stream.level`.
+  2. Pass `audioChartFor(level)` to `audio.isPrepared/prepare/play` instead
+     of `level.song`. That is the 32-bar chart, which the engine loops while
+     song time keeps counting.
+  3. Each frame before `run.advanceTo`: if
+     `stream.ensure(run.state.beat)` returns true, set
+     `level = stream.level` and `run = migrateRun(run, level)`, then hand the
+     new level/run to the renderer and bot. This takes about 30 ms at 50
+     chunks, once per 29 s.
+  4. Practice checkpoints do not survive a migration (normal mode only).
