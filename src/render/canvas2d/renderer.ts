@@ -7,7 +7,8 @@
  * colour strings, no judgement text (the DOM HUD shows it).
  */
 import type { SimEvent } from '../../sim/events';
-import { corridorAtX, pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
+import { beatBlockStateAt, boltPosAt, corridorAtX, crusherStateAt, pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
+import { BossTracker, type BossPose } from '../boss';
 import { xAtBeat } from '../../sim/timeline';
 import { COLORS, hslHex, mixHex, skinId, themeFor, trailId, type Palette, type SkinId, type Theme, type TrailId } from '../palette';
 import type { Quality, Renderer, RenderStats, ViewState } from '../types';
@@ -83,6 +84,8 @@ export class Canvas2DRenderer implements Renderer {
   /** Beat-flourish spin: extra rotation that eases from a full turn to 0. */
   private spin = 0;
   private spinT = 1;
+  private boss = new BossTracker();
+  private alpha = 1;
   private trail = new Float32Array(2 * TRAIL);
   private trailN = 0;
   private trailHead = 0;
@@ -166,8 +169,9 @@ export class Canvas2DRenderer implements Renderer {
 
   // ------------------------------------------------------------------ frame
 
-  render(v: ViewState, _alpha: number, events: readonly SimEvent[]): void {
+  render(v: ViewState, alpha: number, events: readonly SimEvent[]): void {
     const t0 = performance.now();
+    this.alpha = alpha;
     const g = this.g;
     const dt = Math.min(0.05, v.dt);
     if (v.level.id !== this.themeLevel) {
@@ -192,6 +196,7 @@ export class Canvas2DRenderer implements Renderer {
 
     // one knob for post FX (Settings 'Effects intensity'): flashes, zoom punch, speed lines
     this.fxK = Math.max(0, Math.min(1, v.settings.fxIntensity ?? 0.8));
+    this.boss.events(v, events);
     this.handleEvents(v, events);
 
     // envelopes (beat attack is instant, release by time constant)
@@ -236,6 +241,8 @@ export class Canvas2DRenderer implements Renderer {
     g.globalCompositeOperation = 'source-over';
     this.drawBackground(v, cam.x, wy(0), s);
     this.drawGround(v, wx, wy, s, cam);
+    const bp = this.boss.pose(v);
+    if (bp) this.drawBoss(v, bp, wx, wy, s);
     this.drawObjects(v, wx, wy, s, cam);
     this.drawGuide(v, wx, wy, s);
     this.drawPlayer(v, wx, wy, s, dt, frozen);
@@ -465,6 +472,60 @@ export class Canvas2DRenderer implements Renderer {
           const cy = p.y + p.size / 2;
           for (let i = 0; i < 10; i++) P.spawn(p.x, cy + (R() - 0.5) * 0.6, -6 - R() * 7, (R() - 0.5) * 7, 0.28, 0.08, i % 3 ? C_TEAL : C_WHITE, PShape.Line, 0, 3);
           this.trauma = Math.min(1, this.trauma + 0.06);
+          break;
+        }
+        case 'teleport': {
+          for (const [yy, n] of [[e.fromY + 0.5, 10], [e.toY + 0.5, 14]] as const) {
+            for (let i = 0; i < n; i++) {
+              const a = (i / n) * Math.PI * 2;
+              P.spawn(e.x, yy, Math.cos(a) * 5, Math.sin(a) * 5, 0.35, 0.12, i % 2 ? 9 : C_WHITE, PShape.Square, 0, 3);
+            }
+          }
+          P.spawn(e.x, e.toY + 0.5, 0, 0, 0.35, 0.5, 9, PShape.Ring, 0, 0, 10);
+          if (e.flip) this.banners.push('FLIP', COLORS.teleport, BANNER_PRI.mode, 0.7, 0.6, e.t);
+          break;
+        }
+        case 'rail': {
+          if (e.phase === 'launch') {
+            P.spawn(e.x, e.y, 0, 0, 0.35, 0.4, C_ORANGE, PShape.Ring, 0, 0, 9);
+            for (let i = 0; i < 14; i++) P.spawn(e.x, e.y, -2 - R() * 6, (R() - 0.3) * 9, 0.4, 0.1, i % 2 ? C_ORANGE : C_WHITE, PShape.Line, 8, 2);
+            this.trauma = Math.min(1, this.trauma + 0.12);
+          } else if (e.phase === 'on') {
+            for (let i = 0; i < 8; i++) P.spawn(e.x, e.y, -3 - R() * 5, R() * 4, 0.3, 0.08, C_ORANGE, PShape.Square, 14, 2);
+          }
+          break;
+        }
+        case 'twin': {
+          for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * Math.PI * 2;
+            P.spawn(e.x, e.y + 0.5, Math.cos(a) * 6, Math.sin(a) * 6, 0.4, 0.12, i % 2 ? C_PINK : C_WHITE, PShape.Square, 0, 3);
+          }
+          this.banners.push(e.on ? 'TWIN' : 'SOLO', COLORS.twin, BANNER_PRI.mode, 0.8, 0.6, e.t);
+          break;
+        }
+        case 'boss': {
+          const b = this.boss.active;
+          if (e.phase >= 0) this.banners.push(e.name, COLORS.boss, BANNER_PRI.boss, 1.2, 0.9, e.t);
+          if (b && e.phase > 0) {
+            this.addFlash(v, 0.2, COLORS.bossRage);
+            this.trauma = Math.min(1, this.trauma + 0.3);
+          }
+          break;
+        }
+        case 'bossFire': {
+          for (let i = 0; i < 6; i++) P.spawn(e.x, e.y, -4 - R() * 4, (R() - 0.5) * 4, 0.3, 0.1, C_HAZARD, PShape.Square, 0, 3);
+          break;
+        }
+        case 'bossHit': {
+          this.banners.push(e.defeated ? 'CODA' : `HIT ${e.n}/${e.of}`, e.defeated ? COLORS.perfect : COLORS.bossRage, BANNER_PRI.boss, e.defeated ? 1.6 : 0.6, 0.6, e.t);
+          for (let i = 0; i < (e.defeated ? 60 : 20); i++) {
+            const a = R() * Math.PI * 2;
+            const sp = 4 + R() * (e.defeated ? 14 : 8);
+            P.spawn(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp, 0.6, 0.14, i % 3 ? C_ORANGE : C_PERFECT, PShape.Square, 4, 1.5);
+          }
+          P.spawn(e.x, e.y, 0, 0, 0.5, 0.6, C_PERFECT, PShape.Ring, 0, 0, e.defeated ? 30 : 12);
+          this.trauma = Math.min(1, this.trauma + (e.defeated ? 0.7 : 0.25));
+          this.addFlash(v, e.defeated ? 0.5 : 0.15, '#ffffff');
           break;
         }
         case 'flawless': {
@@ -1055,6 +1116,19 @@ export class Canvas2DRenderer implements Renderer {
         g.beginPath();
         g.arc(x, y, r * 0.55, 0, Math.PI * 2);
         g.stroke();
+        if (o.strike && !isUsed) {
+          // finishing blow: a star of blades around the ring
+          g.strokeStyle = COLORS.bossRage;
+          g.lineWidth = Math.max(1.5, s * 0.07);
+          g.beginPath();
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2 + v.realTime * 2;
+            g.moveTo(x + Math.cos(a) * r * 1.15, y + Math.sin(a) * r * 1.15);
+            g.lineTo(x + Math.cos(a) * r * 1.55, y + Math.sin(a) * r * 1.55);
+          }
+          g.stroke();
+          g.strokeStyle = col;
+        }
         if (o.ring === 'dash') {
           g.beginPath();
           g.moveTo(x - r * 0.3, y - r * 0.3);
@@ -1124,6 +1198,203 @@ export class Canvas2DRenderer implements Renderer {
           g.fillStyle = pal.hazard;
           g.fillRect(x, y, w, h);
         }
+        break;
+      }
+      case 'beatblock': {
+        const st = beatBlockStateAt(o, beat);
+        const x = wx(o.x);
+        const y = wy(o.y + o.h);
+        const w = o.w * s;
+        const h = o.h * s;
+        const col = o.role === 'hazard' ? pal.hazard : o.ab === 'A' ? COLORS.beatA : COLORS.beatB;
+        g.globalCompositeOperation = 'source-over';
+        if (st.on) {
+          g.globalAlpha = 1;
+          g.fillStyle = o.role === 'hazard' ? '#0a0006' : pal.ground;
+          g.fillRect(x, y, w, h);
+          g.globalAlpha = o.role === 'hazard' ? 0.25 : 0.3;
+          g.fillStyle = col;
+          g.fillRect(x, y, w, h);
+          g.globalCompositeOperation = 'lighter';
+          g.globalAlpha = 1;
+          g.strokeStyle = col;
+          g.lineWidth = Math.max(2, s * 0.1);
+          g.strokeRect(x, y, w, h);
+        } else {
+          // off: a dashed ghost outline that pre-flashes on the 8ths of the beat before it turns on
+          g.globalCompositeOperation = 'lighter';
+          const flick = st.warn > 0 ? (Math.floor(st.warn * 4) % 2 === 0 ? 0.5 : 1) * st.warn : 0;
+          g.globalAlpha = 0.22 + 0.6 * flick;
+          g.strokeStyle = col;
+          g.lineWidth = Math.max(1, s * 0.05);
+          g.setLineDash([Math.max(2, s * 0.18), Math.max(2, s * 0.12)]);
+          g.strokeRect(x, y, w, h);
+          g.setLineDash([]);
+          if (st.warn > 0) {
+            g.globalAlpha = 0.18 * st.warn;
+            g.fillStyle = col;
+            g.fillRect(x, y + h * (1 - st.warn), w, h * st.warn);
+          }
+        }
+        // phase marks: one notch (A) or two (B) so colour is never the only cue
+        g.globalAlpha = st.on ? 0.95 : 0.4;
+        g.fillStyle = col;
+        const n = o.ab === 'A' ? 1 : 2;
+        for (let k = 0; k < n; k++) g.fillRect(x + w / 2 - s * 0.06 + (k - (n - 1) / 2) * s * 0.22, y + h / 2 - s * 0.06, s * 0.12, s * 0.12);
+        break;
+      }
+      case 'teleport': {
+        const x = wx(o.x);
+        const yIn = wy(o.y);
+        const yOut = wy(o.toY + 0.5);
+        const col = COLORS.teleport;
+        const isUsed = used[o.id] === 1;
+        g.globalCompositeOperation = 'lighter';
+        // the link: a dotted beam from the entry to the exit with travelling sparks
+        g.globalAlpha = isUsed ? 0.2 : 0.55;
+        g.strokeStyle = col;
+        g.lineWidth = Math.max(1.5, s * 0.07);
+        g.setLineDash([Math.max(2, s * 0.12), Math.max(2, s * 0.12)]);
+        g.lineDashOffset = -v.realTime * s * 2;
+        g.beginPath();
+        g.moveTo(x, yIn);
+        g.lineTo(x, yOut);
+        g.stroke();
+        g.setLineDash([]);
+        g.lineDashOffset = 0;
+        for (const [yy, rr, a] of [[yIn, 0.75, 1], [yOut, 0.6, 0.85]] as const) {
+          this.drawGlow(col, x, yy, s * 1.6, (isUsed ? 0.2 : 0.6) * a);
+          g.globalAlpha = (isUsed ? 0.3 : 1) * a;
+          g.lineWidth = Math.max(2, s * 0.11);
+          g.beginPath();
+          g.ellipse(x, yy, s * rr * 0.55, s * rr * 1.1, 0, 0, Math.PI * 2);
+          g.stroke();
+        }
+        // arrow toward the exit
+        const dir = o.toY > o.y ? -1 : 1;
+        g.globalAlpha = isUsed ? 0.25 : 0.9;
+        g.beginPath();
+        for (let k = 0; k < 2; k++) {
+          const ay = yIn + dir * s * (0.35 + k * 0.3 + ((v.realTime * 1.2) % 0.3));
+          g.moveTo(x - s * 0.22, ay - dir * s * 0.14);
+          g.lineTo(x, ay);
+          g.lineTo(x + s * 0.22, ay - dir * s * 0.14);
+        }
+        g.stroke();
+        if (o.flip) {
+          g.font = `900 ${Math.round(s * 0.45)}px system-ui, sans-serif`;
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillStyle = col;
+          g.fillText('FLIP', x, yOut + (o.toY > o.y ? -1 : 1) * s * 1);
+        }
+        break;
+      }
+      case 'rail': {
+        const x0 = wx(o.x);
+        const x1 = wx(o.x + o.w);
+        const y = wy(o.y);
+        const col = COLORS.rail;
+        const grinding = v.run.player.rail === o.id;
+        g.globalCompositeOperation = 'source-over';
+        g.globalAlpha = 0.9;
+        g.fillStyle = '#140c00';
+        g.fillRect(x0, y, x1 - x0, s * 0.18);
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = grinding ? 1 : 0.85;
+        g.strokeStyle = col;
+        g.lineWidth = Math.max(2, s * (grinding ? 0.16 : 0.11));
+        g.beginPath();
+        g.moveTo(x0, y);
+        g.lineTo(x1, y);
+        g.stroke();
+        // flowing chevrons along the rail and posts every 2 tiles
+        g.lineWidth = Math.max(1, s * 0.05);
+        g.globalAlpha = 0.6;
+        const step = s * 1.2;
+        const off = (v.realTime * s * 4) % step;
+        g.beginPath();
+        for (let xx = x0 + off; xx < x1 - s * 0.2; xx += step) {
+          g.moveTo(xx - s * 0.12, y - s * 0.16);
+          g.lineTo(xx + s * 0.04, y - s * 0.05);
+          g.lineTo(xx - s * 0.12, y + s * 0.06);
+        }
+        g.stroke();
+        g.globalAlpha = 0.35;
+        for (let xx = x0; xx <= x1; xx += s * 2) g.fillRect(xx - 1, y, 2, s * 0.6);
+        this.drawGlow(col, x0, y, s * 0.6, 0.6);
+        this.drawGlow(col, x1, y, s * 0.6, 0.6);
+        break;
+      }
+      case 'crusher': {
+        const st = crusherStateAt(o, beat);
+        const shake = st.warn > 0 && !st.lethal ? Math.sin(v.realTime * 70) * s * 0.06 * st.warn : 0;
+        const x = wx(o.x) + shake;
+        const y0 = wy(o.top);
+        const y1 = wy(st.y);
+        const w = o.w * s;
+        g.globalCompositeOperation = 'source-over';
+        g.globalAlpha = 1;
+        g.fillStyle = '#0a0006';
+        g.fillRect(x, y0, w, y1 - y0);
+        g.globalCompositeOperation = 'lighter';
+        g.strokeStyle = pal.hazard;
+        g.lineWidth = Math.max(2, s * 0.09);
+        g.strokeRect(x, y0, w, y1 - y0);
+        // teeth on the slamming face
+        g.beginPath();
+        const teeth = Math.max(2, Math.round(o.w * 2));
+        for (let k = 0; k <= teeth; k++) {
+          const xx = x + (k / teeth) * w;
+          if (k === 0) g.moveTo(xx, y1);
+          else { g.lineTo(xx - w / teeth / 2, y1 + s * 0.3); g.lineTo(xx, y1); }
+        }
+        g.stroke();
+        if (st.warn > 0 && !st.lethal) {
+          // the landing zone lights up: where it will slam
+          g.globalAlpha = 0.12 + 0.3 * st.warn * (0.6 + 0.4 * Math.sin(v.realTime * 40));
+          g.fillStyle = pal.hazard;
+          g.fillRect(x, y1, w, wy(o.bottom) - y1);
+        }
+        break;
+      }
+      case 'bolt': {
+        const pos = boltPosAt(o, beat);
+        // the landing reticle on the lane: visible from the fire beat, closes on the hit beat
+        const dtb = o.hitBeat - beat;
+        if (pos.live && dtb > -0.3) {
+          const hx = wx(o.x);
+          const hy = wy(o.y);
+          const k = Math.max(0, Math.min(1, dtb / (o.hitBeat - o.fireBeat)));
+          g.globalCompositeOperation = 'lighter';
+          g.globalAlpha = 0.35 + 0.4 * (1 - k);
+          g.strokeStyle = pal.hazard;
+          g.lineWidth = Math.max(1, s * 0.05);
+          g.beginPath();
+          g.arc(hx, hy, s * (0.5 + k * 1.6), 0, Math.PI * 2);
+          g.stroke();
+        }
+        if (!pos.live) break;
+        const x = wx(pos.x);
+        const y = wy(pos.y);
+        const r = o.r * s;
+        this.drawGlow(pal.hazard, x, y, r * 2.6, 0.7);
+        g.globalCompositeOperation = 'source-over';
+        g.globalAlpha = 1;
+        g.fillStyle = '#0a0006';
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fill();
+        g.globalCompositeOperation = 'lighter';
+        g.strokeStyle = pal.hazard;
+        g.lineWidth = Math.max(2, s * 0.1);
+        g.stroke();
+        // comet tail back toward the boss
+        g.globalAlpha = 0.5;
+        g.beginPath();
+        g.moveTo(x + r, y);
+        g.lineTo(x + r * 4, y);
+        g.stroke();
         break;
       }
       case 'checkpoint': {
@@ -1229,6 +1500,7 @@ export class Canvas2DRenderer implements Renderer {
     }
     this.drawTrail(v, wx, wy, s, core);
     this.drawGhost(v, wx, wy, s);
+    this.drawTwin(v, wx, wy, s);
     if (!p.alive) return;
     // squash/stretch: damped spring with a little overshoot
     if (!frozen) {
@@ -1390,6 +1662,127 @@ export class Canvas2DRenderer implements Renderer {
 
   /** Best-run ghost: a faint dashed outline behind the live player, no particles, no glow. */
   private ghostFade = 0;
+  /** The twin: a magenta mirror runner (upside down on the opposite surface) tethered to the player. */
+  private drawTwin(v: ViewState, wx: (x: number) => number, wy: (y: number) => number, s: number): void {
+    const tw = v.run.twin;
+    if (!tw) return;
+    const g = this.g;
+    const p = v.player;
+    const size = p.size;
+    const ty = tw.prevY + (tw.y - tw.prevY) * Math.max(0, Math.min(1, this.alpha));
+    const x = wx(p.x);
+    const y = wy(ty + size / 2);
+    const half = (size * s) / 2;
+    const col = COLORS.twin;
+    // tether: a faint dotted line between the two bodies
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = 0.3;
+    g.strokeStyle = col;
+    g.lineWidth = Math.max(1, s * 0.04);
+    g.setLineDash([Math.max(2, s * 0.1), Math.max(3, s * 0.2)]);
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(wx(p.x), wy(p.y + size / 2));
+    g.stroke();
+    g.setLineDash([]);
+    if (!p.alive) return;
+    this.drawGlow(col, x, y, half * 3, 0.5);
+    g.globalCompositeOperation = 'source-over';
+    g.save();
+    g.translate(x, y);
+    g.rotate(-this.rot);
+    g.scale(this.sx, -this.sy);
+    g.globalAlpha = 1;
+    g.lineJoin = 'round';
+    g.lineWidth = Math.max(2, s * 0.09);
+    g.fillStyle = '#1f0518';
+    g.strokeStyle = col;
+    this.bodyPath('runner', half);
+    g.fill();
+    g.stroke();
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = 0.8;
+    g.fillStyle = col;
+    g.fillRect(-half * 0.3, -half * 0.3, half * 0.6, half * 0.6);
+    g.restore();
+  }
+
+  /** The Conductor: drawn behind the lane, on the right of the screen. */
+  private drawBoss(_v: ViewState, b: BossPose, wx: (x: number) => number, wy: (y: number) => number, s: number): void {
+    const g = this.g;
+    const x = wx(b.x);
+    const y = wy(b.y);
+    const r = b.r * s;
+    const col = b.hurt > 0.5 ? '#ffffff' : mixHex(COLORS.boss, COLORS.bossRage, b.rage);
+    const a = b.alpha * (b.dead !== null ? Math.max(0, 1 - b.dead / 2.5) : 1);
+    if (a <= 0.01) return;
+    g.globalCompositeOperation = 'lighter';
+    this.drawGlow(col, x, y, r * (2.4 + 0.3 * b.beat), 0.35 * a);
+    // body: a long coat (trapezoid) below the head ring
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 0.9 * a;
+    g.fillStyle = '#07030c';
+    g.beginPath();
+    g.moveTo(x - r * 0.45, y + r * 0.9);
+    g.lineTo(x + r * 0.45, y + r * 0.9);
+    g.lineTo(x + r * 1.0, y + r * 2.9);
+    g.lineTo(x - r * 1.0, y + r * 2.9);
+    g.closePath();
+    g.fill();
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = 0.7 * a;
+    g.strokeStyle = col;
+    g.lineWidth = Math.max(2, s * 0.08);
+    g.stroke();
+    // head: double ring with a single eye looking at the player
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = a;
+    g.fillStyle = '#07030c';
+    g.beginPath();
+    g.arc(x, y, r * 0.8, 0, Math.PI * 2);
+    g.fill();
+    g.globalCompositeOperation = 'lighter';
+    g.strokeStyle = col;
+    g.lineWidth = Math.max(2, s * 0.12);
+    g.stroke();
+    g.globalAlpha = 0.45 * a;
+    g.lineWidth = Math.max(1, s * 0.05);
+    g.beginPath();
+    g.arc(x, y, r * (0.95 + 0.08 * b.beat), 0, Math.PI * 2);
+    g.stroke();
+    g.globalAlpha = a;
+    g.fillStyle = col;
+    g.beginPath();
+    g.arc(x + b.eyeX * r * 0.3, y - b.eyeY * r * 0.3, r * (0.16 + 0.06 * b.fire), 0, Math.PI * 2);
+    g.fill();
+    // batons
+    const shoulderY = y + r * 1.05;
+    for (const [ang, firing] of [[b.armA, b.fire], [b.armB, 0]] as const) {
+      const L = r * 1.9;
+      const tx = x - Math.cos(ang) * L;
+      const ty = shoulderY + Math.sin(ang) * L;
+      g.globalAlpha = (0.7 + 0.3 * firing) * a;
+      g.strokeStyle = col;
+      g.lineWidth = Math.max(2, s * 0.1);
+      g.beginPath();
+      g.moveTo(x, shoulderY);
+      g.lineTo(tx, ty);
+      g.stroke();
+      this.drawGlow(firing > 0 ? COLORS.bossRage : col, tx, ty, r * (0.35 + firing * 0.6), (0.5 + firing * 0.5) * a);
+    }
+    // finishing blows left: pips under the coat
+    if (b.strikes > 0) {
+      for (let k = 0; k < b.strikes; k++) {
+        const px = x + (k - (b.strikes - 1) / 2) * r * 0.32;
+        g.globalAlpha = (k < b.left ? 0.9 : 0.2) * a;
+        g.fillStyle = k < b.left ? COLORS.bossRage : '#ffffff';
+        g.fillRect(px - r * 0.08, y + r * 3.1, r * 0.16, r * 0.16);
+      }
+    }
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+  }
+
   private drawGhost(v: ViewState, wx: (x: number) => number, wy: (y: number) => number, s: number): void {
     const gh = v.ghost;
     if (!gh || v.screen === 'menu') { this.ghostFade = 0; return; }

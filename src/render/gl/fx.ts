@@ -37,6 +37,13 @@ export const K = {
   orange: rgbOf('#ff8a1a'),
   flame: rgbOf('#ff5a14'),
   smoke: rgbOf('#5a4a78'),
+  twin: rgbOf(COLORS.twin),
+  rail: rgbOf(COLORS.rail),
+  teleport: rgbOf(COLORS.teleport),
+  beatA: rgbOf(COLORS.beatA),
+  beatB: rgbOf(COLORS.beatB),
+  boss: rgbOf(COLORS.boss),
+  bossRage: rgbOf(COLORS.bossRage),
   mode: {
     runner: rgbOf(COLORS.mode.runner), jet: rgbOf(COLORS.mode.jet), flip: rgbOf(COLORS.mode.flip),
     zig: rgbOf(COLORS.mode.zig), hop: rgbOf(COLORS.mode.hop),
@@ -353,6 +360,59 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
     case 'streakLost':
       burst(h, F, n(h, 12), cx, cy, 1, 4, 0.5, 0.08, 0.02, K.ok, 1.3, PS.Pixel, 2, 8, 0, TAU, 6);
       break;
+    case 'teleport': {
+      const bk = h.burstK ?? 1;
+      const c = K.teleport;
+      burst(h, F, n(h, 16), e.x, e.fromY + 0.5, 2, 7, 0.35, 0.1, 0.02, c, 2 * bk, PS.Square, 4);
+      burst(h, F, n(h, 24), e.x, e.toY + 0.5, 3, 9, 0.4, 0.12, 0.02, c, 2.2 * bk, PS.Sparkle, 4);
+      ring(h, F, e.x, e.toY + 0.5, 0.2, 1.6, 0.3, c, 2 * bk);
+      // a streak of light along the link
+      const steps = n(h, 12);
+      for (let i = 0; i < steps; i++) {
+        const y = e.fromY + 0.5 + ((e.toY - e.fromY) * i) / steps;
+        B.emit(h.now, e.x, y, 0, 0, 0.3, 0.12, 0.02, c[0] * 2, c[1] * 2, c[2] * 2, 1, PS.Dot, 0, 0, 0, (i / steps) * 0.08);
+      }
+      break;
+    }
+    case 'rail': {
+      const bk = h.burstK ?? 1;
+      const c = K.rail;
+      if (e.phase === 'launch') {
+        ring(h, F, e.x, e.y, 0.3, 2.2, 0.3, c, 2.2 * bk);
+        burst(h, F, n(h, 30), e.x, e.y, 4, 12, 0.45, 0.1, 0.02, c, 2.2 * bk, PS.Streak, 3, 10, Math.PI * 0.55, Math.PI * 1.2);
+      } else if (e.phase === 'on') {
+        burst(h, F, n(h, 14), e.x, e.y, 2, 6, 0.3, 0.08, 0.02, c, 2 * bk, PS.Square, 3, 12, Math.PI * 0.6, Math.PI * 1.0);
+      }
+      break;
+    }
+    case 'twin': {
+      const bk = h.burstK ?? 1;
+      burst(h, F, n(h, 28), e.x, e.y + 0.5, 3, 9, 0.45, 0.12, 0.02, K.twin, 2 * bk, PS.Sparkle, 4);
+      ring(h, F, e.x, e.y + 0.5, 0.3, 2.6, 0.35, K.twin, 2 * bk);
+      ring(h, F, cx, cy, 0.3, 2.0, 0.3, K.twin, 1.6 * bk, 0.05);
+      break;
+    }
+    case 'bossFire': {
+      const bk = h.burstK ?? 1;
+      burst(h, F, n(h, 10), e.x, e.y, 2, 6, 0.3, 0.1, 0.02, K.bossRage, 2 * bk, PS.Square, 4);
+      break;
+    }
+    case 'bossHit': {
+      const bk = h.burstK ?? 1;
+      burst(h, F, n(h, e.defeated ? 120 : 40), e.x, e.y, 4, e.defeated ? 22 : 12, e.defeated ? 1.1 : 0.6, 0.16, 0.03, e.defeated ? K.perfect : K.bossRage, 2.4 * bk, PS.Sparkle, 2, 4);
+      ring(h, F, e.x, e.y, 0.3, e.defeated ? 7 : 3, e.defeated ? 0.7 : 0.35, K.perfect, 2.5 * bk);
+      if (e.defeated) {
+        // the encore: rings and confetti across the screen
+        const w = v.camera.viewW;
+        for (let r = 0; r < 6; r++) {
+          const fx = v.camera.x + (rnd() - 0.2) * w * 0.6;
+          const fy = v.camera.y + (rnd() - 0.2) * v.camera.viewH * 0.6;
+          ring(h, B, fx, fy, 0.2, 3, 0.6, r % 2 ? K.boss : K.white, 2 * bk, 0.15 + r * 0.12);
+          burst(h, B, n(h, 30), fx, fy, 3, 10, 1.2, 0.12, 0.04, r % 2 ? K.boss : K.pink, 1.8 * bk, PS.Square, 1.5, 6, 0, TAU, 8, 0.15 + r * 0.12);
+        }
+      }
+      break;
+    }
     case 'flourish': {
       if (e.grade !== 'perfect' && e.grade !== 'great') break;
       // the trick: a star of sparkles flung off the spinning body

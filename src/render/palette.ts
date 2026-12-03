@@ -150,6 +150,14 @@ export const COLORS = {
   miss: '#ff2b6b',
   off: '#7a6a90',
   mode: { runner: '#7dff3a', jet: '#ff9a1a', flip: '#19f6ff', zig: '#ff2bd6', hop: '#ffe600' },
+  /** Wave 2: twin runner, boost rails, teleport gates, beat-block phases (A/B), boss. */
+  twin: '#ff4fd8',
+  rail: '#ffd23a',
+  teleport: '#c9a8ff',
+  beatA: '#19f6ff',
+  beatB: '#ff7af5',
+  boss: '#ffcf4a',
+  bossRage: '#ff2b4a',
 } as const;
 
 /** Cosmetic ids rendered by both renderers (catalogue lives in src/app/cosmetics.ts). */

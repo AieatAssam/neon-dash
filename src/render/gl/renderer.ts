@@ -17,7 +17,8 @@
  * restore, then falls back to the Canvas 2D renderer on a fresh canvas.
  */
 import type { SimEvent } from '../../sim/events';
-import { corridorAtX, pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
+import { beatBlockStateAt, boltPosAt, corridorAtX, crusherStateAt, pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
+import { BossTracker, type BossPose } from '../boss';
 import { xAtBeat } from '../../sim/timeline';
 import { Canvas2DRenderer } from '../canvas2d/renderer';
 import { COLORS, hexToF, hslHex, skinId, themeFor, trailId, type Palette, type SkinId, type Theme, type TrailId } from '../palette';
@@ -185,6 +186,8 @@ export class GLRenderer implements Renderer {
   /** Beat-flourish spin: extra rotation easing from a full turn to 0. */
   private spin = 0;
   private spinT = 1;
+  private boss = new BossTracker();
+  private alpha = 1;
   private spawnT = 0;
   private eq = new Float32Array(24);
   private eqTarget = new Float32Array(24);
@@ -444,6 +447,7 @@ export class GLRenderer implements Renderer {
     }
     const tStart = performance.now();
     const gl = this.gl;
+    this.alpha = alpha;
     const dt = Math.min(0.05, Math.max(0, v.dt));
     this.calls = 0;
     this.inst = 0;
@@ -471,6 +475,7 @@ export class GLRenderer implements Renderer {
       this.hazardF[i] = this.pal[18 + i];
     }
 
+    this.boss.events(v, events);
     for (const e of events) this.onEvent(v, e, reduced);
     this.emitters.update(this.host, v, dt, this.trailKind, this.theme.weather === 'rain');
 
@@ -820,6 +825,34 @@ export class GLRenderer implements Renderer {
         break;
       case 'complete':
         this.zoomPunch = reduced ? 0 : 0.05;
+        break;
+      case 'teleport':
+        this.chroma = Math.max(this.chroma, reduced ? 0 : 2);
+        if (e.flip) this.banners.push('FLIP', K.teleport, BANNER_PRI.mode, 0.7, 0.06, e.t);
+        break;
+      case 'rail':
+        if (e.phase === 'launch') {
+          this.zoomPunch = Math.max(this.zoomPunch, reduced ? 0 : 0.03);
+          this.trauma = Math.min(1, this.trauma + 0.12);
+        }
+        break;
+      case 'twin':
+        this.banners.push(e.on ? 'TWIN' : 'SOLO', K.twin, BANNER_PRI.mode, 0.8, 0.065, e.t);
+        this.chroma = Math.max(this.chroma, reduced ? 0 : 3);
+        break;
+      case 'boss':
+        if (e.phase >= 0) this.banners.push(e.name, K.boss, BANNER_PRI.boss, 1.2, 0.075, e.t);
+        if (e.phase > 0) {
+          this.addFlash(v, 0.2, K.bossRage, reduced);
+          this.trauma = Math.min(1, this.trauma + 0.3);
+        }
+        break;
+      case 'bossHit':
+        this.banners.push(e.defeated ? 'CODA' : `HIT ${e.n}/${e.of}`, e.defeated ? K.perfect : K.bossRage, BANNER_PRI.boss, e.defeated ? 1.6 : 0.6, e.defeated ? 0.09 : 0.06, e.t);
+        this.trauma = Math.min(1, this.trauma + (e.defeated ? 0.7 : 0.25));
+        this.zoomPunch = Math.max(this.zoomPunch, reduced ? 0 : e.defeated ? 0.08 : 0.03);
+        this.addFlash(v, e.defeated ? 0.5 : 0.15, K.white, reduced);
+        if (e.defeated) this.hitstop = Math.max(this.hitstop, 6);
         break;
       case 'closeCall':
         this.popup('CLOSE!', K.great, p.x + 0.7, p.y + (p.gravity === 1 ? 2 : -1), 0.5, 0.55, false, true);
@@ -1202,6 +1235,9 @@ export class GLRenderer implements Renderer {
         else this.judged.set(id, age + dt);
       }
     }
+    // ---- the Conductor (behind the lane objects)
+    const bp = this.boss.pose(v);
+    if (bp) this.drawBoss(v, bp);
     // ---- level objects
     const beat = v.beat;
     const used = v.run.used;
@@ -1295,6 +1331,7 @@ export class GLRenderer implements Renderer {
         const a = isUsed ? 0.25 : 1;
         b.push(o.x, o.y, r, r, 0, Shape.Ring, c[0] * 2, c[1] * 2, c[2] * 2, a, 0.1, 0.3, 0, 0.13);
         b.push(o.x, o.y, r * 0.55, r * 0.55, 0, Shape.Ring, c[0] * 1.5, c[1] * 1.5, c[2] * 1.5, a, 0.05, 0.1, 0, 0.05);
+        if (o.strike && !isUsed) b.push(o.x, o.y, r * 1.45, r * 1.45, t * 2, Shape.Star, K.bossRage[0] * 2, K.bossRage[1] * 2, K.bossRage[2] * 2, 0.8, 0.04, 0.2, 0, 0.3);
         if (o.ring === 'dash') b.push(o.x, o.y, 0.22, 0.14, -Math.PI / 2, Shape.Chevron, c[0] * 2, c[1] * 2, c[2] * 2, a, 0, 0.1, 0, 0.04, 1);
         else if (o.ring === 'flip') b.push(o.x, o.y, 0.18, 0.18, 0, Shape.Cross, c[0] * 2, c[1] * 2, c[2] * 2, a, 0, 0.1, 0, 0, 1);
         else if (o.ring === 'drop') b.push(o.x, o.y, 0.2, 0.12, Math.PI, Shape.Chevron, c[0] * 2, c[1] * 2, c[2] * 2, a, 0, 0.1, 0, 0.04, 1);
@@ -1339,6 +1376,97 @@ export class GLRenderer implements Renderer {
           const fl = 0.35 + 0.65 * st.warn * (0.6 + 0.4 * Math.sin(t * 40));
           b.push(cx, cy, o.w / 2, o.h / 2, 0, Shape.Box, hr, hg, hb, fl, 0.04, 0.05, 0.12 * st.warn, 0.02);
         }
+        break;
+      }
+      case 'beatblock': {
+        const st = beatBlockStateAt(o, beat);
+        const c = o.role === 'hazard' ? [hr / 1.6, hg / 1.6, hb / 1.6] : o.ab === 'A' ? K.beatA : K.beatB;
+        const cx = o.x + o.w / 2;
+        const cy = o.y + o.h / 2;
+        if (st.on) {
+          const I = 1.4 + 0.4 * be;
+          if (o.role === 'hazard') b.push(cx, cy, o.w / 2, o.h / 2, 0, Shape.Box, c[0] * 1.8, c[1] * 1.8, c[2] * 1.8, 1, 0.08, 0.25, 0.97, 0.02);
+          else {
+            b.push(cx, cy, o.w / 2, o.h / 2, 0, Shape.Box, c[0] * I, c[1] * I, c[2] * I, 1, 0.07, 0.12, 0.85, 0.04, 0.12);
+            b.push(cx, o.y + o.h - 0.03, o.w / 2 - 0.04, 0.06, 0, Shape.Beam, c[0] * I, c[1] * I, c[2] * I, 0.7, 0, 0.04, 0, 0.5);
+          }
+        } else {
+          const flick = st.warn > 0 ? (Math.floor(st.warn * 4) % 2 === 0 ? 0.5 : 1) * st.warn : 0;
+          b.push(cx, cy, o.w / 2, o.h / 2, 0, Shape.Box, c[0], c[1], c[2], 0.25 + 0.65 * flick, 0.03, 0.04 + 0.1 * flick, 0, 0.04);
+          if (st.warn > 0) b.push(cx, o.y + (o.h * st.warn) / 2, o.w / 2, (o.h * st.warn) / 2, 0, Shape.Box, c[0], c[1], c[2], 0.25 * st.warn, 0, 0, 0, 0, 0.3);
+        }
+        // phase notches (one = A, two = B): never colour alone
+        const n = o.ab === 'A' ? 1 : 2;
+        for (let k = 0; k < n; k++) b.push(cx + (k - (n - 1) / 2) * 0.22, cy, 0.06, 0.06, Math.PI / 4, Shape.Box, c[0] * 2, c[1] * 2, c[2] * 2, st.on ? 1 : 0.4, 0, 0.05, 0, 0, 1);
+        break;
+      }
+      case 'teleport': {
+        const c = K.teleport;
+        const isUsed = used[o.id] === 1;
+        const k = isUsed ? 0.3 : 1;
+        const yIn = o.y;
+        const yOut = o.toY + 0.5;
+        const n = Math.max(2, Math.floor(Math.abs(yOut - yIn) / 0.35));
+        for (let i = 0; i <= n; i++) {
+          const f = (i / n + t * 0.8) % 1;
+          b.push(o.x, yIn + (yOut - yIn) * f, 0.05, 0.05, 0, Shape.Circle, c[0] * 1.8, c[1] * 1.8, c[2] * 1.8, 0.6 * k, 0, 0.05, 0, 0, 1);
+        }
+        b.push(o.x, yIn, 0.42, 0.85, 0, Shape.Ring, c[0] * 2, c[1] * 2, c[2] * 2, k, 0.1, 0.3, 0, 0.12);
+        b.push(o.x, yOut, 0.34, 0.68, 0, Shape.Ring, c[0] * 1.7, c[1] * 1.7, c[2] * 1.7, 0.85 * k, 0.08, 0.25, 0, 0.1);
+        const dir = o.toY > o.y ? 1 : -1;
+        for (let i = 0; i < 2; i++) {
+          const ph = (t * 1.2 + i / 2) % 1;
+          b.push(o.x, yIn + dir * (0.3 + ph * 0.6), 0.2, 0.12, dir === 1 ? 0 : Math.PI, Shape.Chevron, c[0] * 2, c[1] * 2, c[2] * 2, (1 - ph) * k, 0, 0.1, 0, 0.03, 1);
+        }
+        if (o.flip) b.push(o.x, yOut, 0.18, 0.18, 0, Shape.Cross, c[0] * 2.2, c[1] * 2.2, c[2] * 2.2, k, 0, 0.1, 0, 0, 1);
+        break;
+      }
+      case 'rail': {
+        const c = K.rail;
+        const grinding = v.run.player.rail === o.id;
+        const I = grinding ? 2.6 : 1.8;
+        b.push(o.x + o.w / 2, o.y - 0.08, o.w / 2, 0.08, 0, Shape.Box, c[0] * 0.5, c[1] * 0.5, c[2] * 0.5, 0.9, 0.02, 0, 0.95, 0);
+        b.push(o.x + o.w / 2, o.y, o.w / 2, grinding ? 0.09 : 0.06, 0, Shape.Beam, c[0] * I, c[1] * I, c[2] * I, 1, 0, 0.12, 0, 1);
+        const step = 1.2;
+        const off = (t * 4) % step;
+        for (let xx = o.x + off; xx < o.x + o.w - 0.2; xx += step) b.push(xx, o.y + 0.15, 0.12, 0.1, -Math.PI / 2, Shape.Chevron, c[0] * 1.6, c[1] * 1.6, c[2] * 1.6, 0.6, 0, 0.06, 0, 0.03, 1);
+        for (let xx = o.x; xx <= o.x + o.w + 1e-6; xx += 2) b.push(xx, o.y - 0.35, 0.025, 0.3, 0, Shape.Box, c[0], c[1], c[2], 0.4, 0, 0, 0, 0, 1);
+        b.push(o.x, o.y, 0.12, 0.12, 0, Shape.Circle, c[0] * 2.5, c[1] * 2.5, c[2] * 2.5, 1, 0, 0.25, 0, 0, 1);
+        b.push(o.x + o.w, o.y, 0.12, 0.12, 0, Shape.Circle, c[0] * 2.5, c[1] * 2.5, c[2] * 2.5, 1, 0, 0.25, 0, 0, 1);
+        if (grinding && Math.random() < 0.8) {
+          const px = v.player.x;
+          this.front.emit(this.fxNow, px, o.y, -3 - Math.random() * 6, Math.random() * 4, 0.25, 0.05, 0.01, c[0] * 2.5, c[1] * 2.5, c[2] * 2.5, 1, 1, 3, 14);
+        }
+        break;
+      }
+      case 'crusher': {
+        const st = crusherStateAt(o, beat);
+        const shake = st.warn > 0 && !st.lethal ? Math.sin(t * 70) * 0.06 * st.warn : 0;
+        const x = o.x + o.w / 2 + shake;
+        const hh = (o.top - st.y) / 2;
+        b.push(x, st.y + hh, o.w / 2, hh, 0, Shape.Box, hr, hg, hb, 1, 0.07, 0.2, 0.97, 0.02);
+        const teeth = Math.max(2, Math.round(o.w * 2));
+        for (let k = 0; k < teeth; k++) b.push(o.x + shake + ((k + 0.5) / teeth) * o.w, st.y - 0.15, (o.w / teeth) * 0.45, 0.15, Math.PI, Shape.Tri, hr, hg, hb, 1, 0.05, 0.15, 0.97, 0);
+        if (st.warn > 0 && !st.lethal) {
+          const fl = 0.15 + 0.35 * st.warn * (0.6 + 0.4 * Math.sin(t * 40));
+          const zh = (st.y - o.bottom) / 2;
+          b.push(x, o.bottom + zh, o.w / 2, zh, 0, Shape.Box, hr, hg, hb, fl, 0.03, 0.04, 0.1 * st.warn, 0.02);
+        }
+        break;
+      }
+      case 'bolt': {
+        const pos = boltPosAt(o, beat);
+        const dtb = o.hitBeat - beat;
+        if (pos.live && dtb > -0.3) {
+          const k = Math.max(0, Math.min(1, dtb / (o.hitBeat - o.fireBeat)));
+          const rr = 0.5 + k * 1.6;
+          b.push(o.x, o.y, rr, rr, 0, Shape.Ring, hr, hg, hb, 0.35 + 0.45 * (1 - k), 0.03, 0.06, 0, 0.04);
+          b.push(o.x, -0.42, 0.16, 0.16, 0, Shape.Cross, hr, hg, hb, 0.5 + 0.5 * (1 - k), 0, 0.08, 0, 0, 1);
+        }
+        if (!pos.live) break;
+        b.push(pos.x + o.r * 2, pos.y, o.r * 2.5, o.r * 0.35, 0, Shape.Beam, hr, hg, hb, 0.6, 0, 0.1, 0, 0.8);
+        b.push(pos.x, pos.y, o.r, o.r, t * 6, Shape.Star, hr * 1.2, hg * 1.2, hb * 1.2, 1, 0.08, 0.35, 0.9, 0);
+        b.push(pos.x, pos.y, o.r * 0.95, o.r * 0.95, 0, Shape.Circle, hr, hg, hb, 1, 0.1, 0.3, 0.97, 0);
         break;
       }
       case 'checkpoint': {
@@ -1502,6 +1630,7 @@ export class GLRenderer implements Renderer {
     // --- trail ribbons (batch)
     this.drawTrail(v, cx, cy);
     this.drawGhost(v, dt);
+    this.drawTwin(v);
     if (!p.alive) return;
     // --- afterimages
     const ghostsWanted = sk === 'ghost' ? 7 : v.overdrive || p.dashing ? 6 : !p.grounded ? 4 : 2;
@@ -1570,6 +1699,65 @@ export class GLRenderer implements Renderer {
     const half = (gh.mini ? 0.6 : 1) / 2;
     const a = 0.3 * this.ghostFade;
     this.drawBody(gh.mode, 'core', gh.x, gh.y + half, gh.rot, 1, 1, half, GHOST_COL, a, true, v);
+  }
+
+  /** The twin: a magenta mirror runner on the opposite surface, tethered to the player. */
+  private drawTwin(v: ViewState): void {
+    const tw = v.run.twin;
+    if (!tw) return;
+    const b = this.batch;
+    const p = v.player;
+    const half = p.size / 2;
+    const ty = tw.prevY + (tw.y - tw.prevY) * Math.max(0, Math.min(1, this.alpha)) + half;
+    const py = p.y + half;
+    const c = K.twin;
+    // dotted tether
+    const n = Math.max(2, Math.floor(Math.abs(ty - py) / 0.5));
+    for (let k = 1; k < n; k++) {
+      const yy = py + ((ty - py) * k) / n;
+      b.push(p.x, yy, 0.05, 0.05, 0, Shape.Circle, c[0] * 1.2, c[1] * 1.2, c[2] * 1.2, 0.35, 0, 0.03, 0, 0, 1);
+    }
+    if (!p.alive) return;
+    this.drawBody('runner', 'core', p.x, ty, -this.rot, this.sx, this.sy, half, c, 1, false, v);
+  }
+
+  /** The Conductor: right side of the screen, behind the lane. */
+  private drawBoss(v: ViewState, bp: BossPose): void {
+    const b = this.batch;
+    const a = bp.alpha * (bp.dead !== null ? Math.max(0, 1 - bp.dead / 2.5) : 1);
+    if (a <= 0.01) return;
+    const r = bp.r;
+    const mix = (i: number) => K.boss[i] + (K.bossRage[i] - K.boss[i]) * bp.rage;
+    const hurt = bp.hurt > 0.5;
+    const cr = hurt ? 2.5 : mix(0) * 1.6, cg = hurt ? 2.5 : mix(1) * 1.6, cb = hurt ? 2.5 : mix(2) * 1.6;
+    const x = bp.x;
+    const y = bp.y;
+    // aura
+    b.push(x, y, r * 2.2, r * 2.2, 0, Shape.Glow, cr * 0.25, cg * 0.25, cb * 0.25, a * (0.6 + 0.4 * bp.beat), 0, 0, 0, 0);
+    // coat: a long dark panel with a rim
+    b.push(x, y - r * 1.9, r * 0.8, r, 0, Shape.Box, cr * 0.7, cg * 0.7, cb * 0.7, a * 0.9, 0.05, 0.08, 0.96, 0.1);
+    // head rings + eye
+    b.push(x, y, r * 0.8, r * 0.8, 0, Shape.Circle, cr, cg, cb, a, 0.12, 0.3, 0.96, 0);
+    b.push(x, y, r * (0.98 + 0.08 * bp.beat), r * (0.98 + 0.08 * bp.beat), v.realTime * 0.5, Shape.Ring, cr, cg, cb, a * 0.6, 0.04, 0.1, 0, 0.04);
+    b.push(x + bp.eyeX * r * 0.3, y + bp.eyeY * r * 0.3, r * (0.16 + 0.06 * bp.fire), r * (0.16 + 0.06 * bp.fire), 0, Shape.Circle, cr * 1.5, cg * 1.5, cb * 1.5, a, 0, 0.3, 0, 0, 1);
+    // batons
+    const sy = y - r * 1.05;
+    for (const [ang, firing] of [[bp.armA, bp.fire], [bp.armB, 0]] as const) {
+      const L = r * 1.9;
+      const tx = x - Math.cos(ang) * L;
+      const ty = sy - Math.sin(ang) * L;
+      b.push((x + tx) / 2, (sy + ty) / 2, L / 2, 0.06, Math.atan2(ty - sy, tx - x), Shape.Beam, cr, cg, cb, a * (0.7 + 0.3 * firing), 0, 0.1, 0, 0.5);
+      const fr = firing > 0 ? K.bossRage : K.boss;
+      const tr = r * (0.2 + firing * 0.35);
+      b.push(tx, ty, tr, tr, v.realTime * 3, Shape.Star, fr[0] * 2.5, fr[1] * 2.5, fr[2] * 2.5, a, 0, 0.3, 0, 0, 1);
+    }
+    // finishing blows left: pips under the coat
+    for (let k = 0; k < bp.strikes; k++) {
+      const px = x + (k - (bp.strikes - 1) / 2) * r * 0.32;
+      const on = k < bp.left;
+      const c = on ? K.bossRage : K.white;
+      b.push(px, y - r * 3.1, r * 0.08, r * 0.08, Math.PI / 4, Shape.Box, c[0] * 2, c[1] * 2, c[2] * 2, a * (on ? 1 : 0.25), 0, 0.1, 0, 0, 1);
+    }
   }
 
   private spinNow(): number {

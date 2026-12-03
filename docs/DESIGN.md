@@ -853,3 +853,33 @@ cheap equivalents (a few lines/rings) and the same banners. Banners use
 player as a faint neutral outline of the mode body (Canvas: dashed stroke,
 alpha 0.34; GL: outline-only body, alpha 0.3), with no particles, glow or
 trail, and fade it out over 0.4 s once `alive` is false.
+
+## 16. Wave-2 mechanics and object kinds (`src/sim/level.ts`, `run.ts`, `dsl.ts`)
+
+All of these are ordinary deterministic level objects (plain data, JSON
+serialisable, additive to `LevelObject`); state that changes during a run
+lives in `RunState` and is snapshotted. Everything is locked to the beat grid
+and telegraphed at least one beat ahead.
+
+| kind | fields | behaviour |
+| --- | --- | --- |
+| `beatblock` | `x, y, w, h, ab: 'A'\|'B', role: 'platform'\|'hazard', fromBeat, toBeat` | A is on during even beats (`floor(beat)` even), B on odd beats, inside `[fromBeat, toBeat)`. `beatBlockStateAt(o, beat)` gives `{on, warn}`; `warn` ramps 0..1 over the off beat before it turns on (renderers flash on 8ths). Platforms catch only while on (never bonk or crush; switching off under you drops you). Hazards kill only while on. Phase marks: one notch = A, two = B. |
+| `teleport` | `x, y, toY, flip?` | Crossing its x moves the player to `toY` (vy 0), optionally flips gravity. The twin is mirrored (`ceil - size - toY`). Drawn as entry and exit ellipses joined by a dotted link with an arrow. Validator: `toY` inside the corridor, half-beat grid. |
+| `rail` | `x, y, w` | A grind rail (top surface at `y`). Only a *holding* runner lands on it; a tap falls through. While grinding (`player.rail = id`) there is no auto-jump; releasing launches (`PHYS.rail.launch` 13.8 tiles/s, `rail` launch + `jump` events). Riding off the end drops without a jump. Authored with `rail(toBeat, {y})` + `grind(beats)` (= `hold(beats,'jump')`: press onto the rail, release on the beat to launch). |
+| `crusher` | `x, w, top, bottom, periodBeats, phaseBeats, downBeats, warnBeats, fromBeat, toBeat` | Slams from `top` to `bottom` every `periodBeats` starting at `phaseBeats` (fall 1/8 beat), stays down `downBeats`, rises over half a beat; shakes and lights its landing zone for `warnBeats` (≥1) before. `crusherStateAt(o, beat)` -> `{y, lethal, warn}`. |
+| `boss` | `name, x, fromBeat, toBeat, phases: [{beat, name}], strikes` | The boss controller: emits `boss` (phase index, -1 when gone) on its phase beats. Renderers draw the Conductor (`src/render/boss.ts`, `BossTracker`) on the right of the screen, behind the lane. It is never itself a hitbox. |
+| `bolt` | `x (= hit x), y, r, hitBeat, fireBeat, vel, boss` | A projectile: fired on `fireBeat` (the *call*, `bossFire` event), it flies left at `vel` tiles/s and reaches its lane position exactly on `hitBeat` (the *answer*). `boltPosAt(o, beat)` -> `{x, y, live}`. A reticle on the lane closes on the hit beat. `bolt({lead, y})` at the hit beat. |
+| `ring` + `strike: true` | | A finishing-blow ring: using it (an ordinary ring cue) emits `bossHit {n, of, defeated}`. `strike(kind, {y})` adds the ring and its cue. |
+| `pulse` + `src: 'boss'` | | A pulse beam drawn as fired by the boss (otherwise a normal pulse). |
+| portal `{type: 'twin', on}` | | Twin mode: a second runner (`RunState.twin`) mirrored on the opposite surface of the corridor (gravity opposite, same inputs, its own jump buffer). Either body dying kills the run (`death.twin = true` when the twin died). Needs a corridor; on bar lines like mode portals. |
+
+Deaths: `DeathCause` adds `beatblock`, `crusher`, `bolt`. Events: `teleport`,
+`rail` (`on`/`launch`/`off`), `twin`, `boss`, `bossFire`, `bossHit` (see the
+event table). The solver understands holds on rails (it prefers holding between
+a paired press/release in any mode); `src/bots/plan.ts` treats a `jump` press
+with a paired release as a hold edge, so all bots grind and launch.
+
+Boss structure (the finale): call-and-response locked to the song. On the call
+beats the Conductor's baton snaps toward the lane and fires (`bossFire`); the
+bolts land on the answer beats, where an on-beat jump (or flip) dodges. Phases
+change on song sections, and the finisher is a row of on-beat `strike` rings.
