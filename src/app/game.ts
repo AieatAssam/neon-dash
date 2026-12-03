@@ -739,6 +739,11 @@ export class Game {
     }, 6000);
   }
 
+  /** The chart id a level id plays (tests, debug); null when it is not resolvable cheaply. */
+  chartIdFor(id: string): string | null {
+    return chartForId(id)?.id ?? null;
+  }
+
   /** Charts prepared and ready to play instantly (tests, debug). */
   readyCharts(): string[] {
     return [...this.ready].filter((id) => this.audio.isPrepared(id));

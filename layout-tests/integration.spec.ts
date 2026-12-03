@@ -160,6 +160,44 @@ test.describe('generated modes', () => {
   });
 });
 
+test.describe('background song preparation', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('the selected menu card and the next campaign level are rendered in the background', async ({ page }) => {
+    test.setTimeout(90000);
+    const errors: string[] = [];
+    await boot(page, errors, () => localStorage.clear());
+    await unlockAudio(page);
+    const ids: string[] = await page.evaluate(() => (window as any).__neon.levels());
+    // menu: selecting a card prepares its song while the player is still choosing
+    await page.keyboard.press('ArrowRight');
+    const chart2: string = await page.evaluate((id) => {
+      const g = (window as any).__neon.game;
+      return g.chartIdFor(id);
+    }, ids[1]);
+    await page.waitForFunction((c) => (window as any).__neon.state().ready.includes(c), chart2, { timeout: 30000 });
+    // in a run of level 2, level 3's song gets ready in the background (prepared after 6 s of play)
+    const chart3: string = await page.evaluate((id) => (window as any).__neon.game.chartIdFor(id), ids[2]);
+    await page.evaluate(() => (window as any).__neon.menu());
+    await page.evaluate((id) => (window as any).__neon.start(id, 'practice'), ids[1]);
+    expect(await page.evaluate(() => (window as any).__neon.state().ready)).not.toContain(chart3);
+    await page.waitForFunction((c) => (window as any).__neon.state().ready.includes(c), chart3, { timeout: 40000 });
+    // starting the prepared level shows no loading screen
+    await page.evaluate(() => (window as any).__neon.menu());
+    const seen: string[] = [];
+    await page.exposeFunction('__screenSeen', (s: string) => { seen.push(s); });
+    await page.evaluate((id) => {
+      const g = (window as any).__neon.game;
+      const ui = g.ui;
+      const orig = ui.showLoading.bind(ui);
+      ui.showLoading = (n: string) => { (window as any).__screenSeen('loading'); orig(n); };
+      return (window as any).__neon.start(id, 'normal');
+    }, ids[2]);
+    expect(seen).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe('feedback wiring', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
