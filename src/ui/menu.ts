@@ -63,7 +63,7 @@ export class Menu {
       const chip = (e.target as HTMLElement).closest<HTMLElement>('.remix-chip');
       const rl = remixLauncher();
       if (chip && rl && Number(btn.dataset.i) === this.index) {
-        game.audio.playSfx('ui', { gain: 0.5 * game.settings.sfxVolume });
+        game.playSfx({ name: 'ui', gain: 0.5 });
         void rl(game, chip.dataset.remix!, this.mode);
         return;
       }
@@ -174,7 +174,7 @@ export class Menu {
     const n = this.cards.length;
     if (!n) return;
     const j = Math.max(0, Math.min(n - 1, i));
-    if (j !== this.index) this.game.audio.playSfx('ui', { gain: 0.4 * this.game.settings.sfxVolume, pitch: j > this.index ? 2 : -2 });
+    if (j !== this.index) this.game.playSfx({ name: 'ui', gain: 0.4, pitch: j > this.index ? 2 : -2 });
     this.select(j, true);
   }
 

@@ -56,11 +56,11 @@ export class Locker {
     if (!it) return;
     this.focusId = id;
     if (!this.unlocked(id)) {
-      this.game.audio.playSfx('off', { gain: 0.3 * this.game.settings.sfxVolume });
+      this.game.playSfx({ name: 'off', gain: 0.3 });
       this.info();
       return;
     }
-    this.game.audio.playSfx('ui', { gain: 0.5 * this.game.settings.sfxVolume, pitch: 5 });
+    this.game.playSfx({ name: 'ui', gain: 0.5, pitch: 5 });
     this.equip(it.kind === 'skin' ? { skin: id } : { trail: id });
   }
 

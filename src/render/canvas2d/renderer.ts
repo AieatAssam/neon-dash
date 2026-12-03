@@ -63,6 +63,8 @@ export class Canvas2DRenderer implements Renderer {
   private beatEnv = 0;
   private barEnv = 0;
   private speedLines = 0;
+  /** Post-FX scale from ViewState.settings.fxIntensity. */
+  private fxK = 0.8;
   private lineFlash = 0;
   private sx = 1;
   private sy = 1;
@@ -177,6 +179,8 @@ export class Canvas2DRenderer implements Renderer {
       this.spikeKey = hz;
     }
 
+    // one knob for post FX (Settings 'Effects intensity'): flashes, zoom punch, speed lines
+    this.fxK = Math.max(0, Math.min(1, v.settings.fxIntensity ?? 0.8));
     this.handleEvents(v, events);
 
     // envelopes (beat attack is instant, release by time constant)
@@ -204,7 +208,7 @@ export class Canvas2DRenderer implements Renderer {
     const maxOff = 0.035 * this.H;
     const shx = shakeAmt * maxOff * noise1(this.noiseT * 31);
     const shy = shakeAmt * maxOff * noise1(this.noiseT * 29 + 17);
-    const zoom = 1 + this.zoomPunch + 0.012 * this.beatEnv * (v.settings.reducedFlash ? 0.3 : 1);
+    const zoom = 1 + (this.zoomPunch + 0.012 * this.beatEnv * (v.settings.reducedFlash ? 0.3 : 1)) * this.fxK;
     const cam = v.camera;
     const s = scale * zoom;
     const W = this.W;
@@ -479,6 +483,7 @@ export class Canvas2DRenderer implements Renderer {
 
   private addFlash(v: ViewState, a: number, color: string): void {
     if (v.settings.reducedFlash) a *= 0.25;
+    a *= this.fxK;
     // photosensitivity: at most ~3 strong flashes per second
     if (v.realTime - this.lastFlashT < 0.34 && a > 0.2) a = 0.15;
     if (a > 0.2) this.lastFlashT = v.realTime;
@@ -621,7 +626,7 @@ export class Canvas2DRenderer implements Renderer {
       g.globalCompositeOperation = 'lighter';
       g.strokeStyle = '#ffffff';
       g.lineWidth = Math.max(1, H * 0.003);
-      g.globalAlpha = this.speedLines * 0.25;
+      g.globalAlpha = this.speedLines * 0.25 * this.fxK;
       g.beginPath();
       for (let i = 0; i < 12; i++) {
         const y = (i * 0.618 * H * 3.1) % H;

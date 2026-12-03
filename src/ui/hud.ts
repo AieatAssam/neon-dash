@@ -277,7 +277,8 @@ export class Hud {
       E.count.dataset.n = String(count);
       if (count >= 0) {
         pop(E.count, [{ transform: 'scale(1.8)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], 200);
-        game.audio.playSfx('countdown', { pitch: count === 0 ? 7 : 0, gain: 0.5 * game.settings.sfxVolume });
+        // through Game.playSfx: sfxVolume and mute apply
+        game.playSfx({ name: 'countdown', pitch: count === 0 ? 7 : 0, gain: 0.5 });
       }
       L.count = count;
     }
