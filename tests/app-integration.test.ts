@@ -9,7 +9,7 @@ import type { SfxName } from '../src/audio/types';
 import { ALL_SFX_NAMES, EVENT_SFX_NAMES } from '../src/audio/sfx';
 import { hapticFor, layerTargets, sfxFor } from '../src/app/feedback';
 import { cueBot } from '../src/app/game';
-import { chartForId, dailyId, levelKind, resolveLevel, endlessId, remixId } from '../src/app/levels';
+import { chartForId, dailyId, levelKind, loadGenerator, needsGenerator, resolveLevel, endlessId, remixId } from '../src/app/levels';
 import { dayKey, getSave, recordRun, resetSaveCache, KEEP_DAILY_LEVELS } from '../src/app/progress';
 import { audioChartFor, CHUNK_BEATS, migrateRun } from '../src/gen/index';
 import { LEVELS } from '../src/levels/index';
@@ -18,7 +18,11 @@ import { Run, simulate } from '../src/sim/run';
 import { cueInputs } from '../src/sim/solver';
 import { timeAtBeat } from '../src/sim/timeline';
 
-test('level ids resolve for every kind', () => {
+test('level ids resolve for every kind', async () => {
+  // the generator is a lazy chunk: generated kinds resolve once it is loaded
+  assert.equal(needsGenerator('first-spark'), false);
+  assert.equal(needsGenerator('endless-1'), true);
+  await loadGenerator();
   assert.equal(levelKind('first-spark'), 'campaign');
   assert.equal(levelKind('daily-2026-12-03'), 'daily');
   assert.equal(levelKind(endlessId(42)), 'endless');
@@ -39,7 +43,8 @@ test('level ids resolve for every kind', () => {
   assert.throws(() => resolveLevel('no-such-level'));
 });
 
-test('endless: per-frame ensure -> migrateRun -> bot.levelChanged plays on with no miss and no duplicate input', () => {
+test('endless: per-frame ensure -> migrateRun -> bot.levelChanged plays on with no miss and no duplicate input', async () => {
+  await loadGenerator();
   const res = resolveLevel(endlessId(9001));
   const stream = res.stream!;
   let level = stream.level;

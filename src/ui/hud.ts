@@ -8,7 +8,7 @@ import { addPlayTime, levelProgress } from '../app/progress';
 import type { Grade, SimEvent } from '../sim/events';
 import type { Level } from '../sim/level';
 import { xAtBeat } from '../sim/timeline';
-import { CHUNK_BEATS } from '../gen/index';
+import { CHUNK_BEATS } from '../gen/light';
 import type { ViewState } from '../render/types';
 import type { HudInsets } from '../render/camera';
 import { $, fmt, pop, reducedMotion } from './util';

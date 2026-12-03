@@ -7,7 +7,8 @@
  *   node scripts/perf-render.mjs all [dir]
  *
  * Env: BASE_URL (default http://localhost:5181; a Vite dev server is started on
- * 5181 if nothing answers), LEVEL (default: first level), SECONDS (sample
+ * 5181 if nothing answers), LEVEL (default: first level), BEAT (perf: start
+ * beat, default the first drop), SECONDS (sample
  * length per run, default 6), TIERS (comma list, default low,med,high,ultra),
  * VIEWS (shots: comma list of portrait,landscape,desktop), SHOT_QUALITY (default high).
  *
@@ -140,19 +141,19 @@ async function perf(browser) {
   const rows = [];
   const configs = [];
   for (const q of TIERS) for (const thr of [1, 6]) configs.push({ q, thr, width: 844, height: 390 });
-  // the explicit low-tier requirement: Canvas 2D on a 360x640 phone at 6x CPU throttle
-  configs.push({ q: 'low', thr: 6, width: 360, height: 640, mobile: true });
+  // the explicit low-tier requirement: Canvas 2D on a 360x640 phone, unthrottled and at 6x CPU throttle
+  if (TIERS.includes('low')) for (const thr of [1, 6]) configs.push({ q: 'low', thr, width: 360, height: 640, mobile: true });
   for (const c of configs) {
     const { ctx, page, errors } = await newPage(browser, { width: c.width, height: c.height, quality: c.q, mobile: c.mobile });
     const cdp = await ctx.newCDPSession(page);
     await startLevel(page, true);
-    // jump into the first drop (the busiest part)
-    await page.evaluate(() => {
+    // jump into the first drop (the busiest part), or to BEAT
+    await page.evaluate((at) => {
       const L = window.__neon.game.level;
       const s = L.song.sections.find((x) => x.kind === 'drop') ?? L.song.sections[0];
-      const beat = s.startBar * L.song.beatsPerBar;
+      const beat = Number.isFinite(at) ? at : s.startBar * L.song.beatsPerBar;
       window.__neon.seek(L.song.offsetSec + (beat * 60) / L.song.bpm + 0.2);
-    });
+    }, Number(process.env.BEAT ?? NaN));
     await page.waitForTimeout(600);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: c.thr });
     const r = await sample(page, SECONDS);

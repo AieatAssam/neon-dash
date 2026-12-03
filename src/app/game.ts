@@ -6,7 +6,8 @@
  * screens: menu -> loading -> play -> (dead -> play) | paused | complete
  */
 import { AudioEngine } from '../audio/engine';
-import { audioChartFor, CHUNK_BEATS, migrateRun, type EndlessStream } from '../gen/index';
+import type { EndlessStream } from '../gen/index';
+import { audioChartFor, CHUNK_BEATS, migrateRun } from '../gen/light';
 import { LEVELS } from '../levels/index';
 import { DT, JUDGE_WINDOWS } from '../sim/constants';
 import type { Grade, RunResults, SimEvent } from '../sim/events';
@@ -20,7 +21,7 @@ import { createRenderer } from '../render/index';
 import type { Quality, Renderer, RenderStats, Screen, ViewState } from '../render/types';
 import { HAPTICS, hapticFor, layerTargets, sfxFor, type HapticName, type SfxCall } from './feedback';
 import { InputRouter } from './input';
-import { chartForId, dailyId, generatedEntry, isResolvedCheaply, levelKind, levelName, resolveLevel, type LevelKind, type ResolvedLevel } from './levels';
+import { chartForId, dailyId, generatedEntry, isResolvedCheaply, levelKind, levelName, loadGenerator, needsGenerator, resolveLevel, type LevelKind, type ResolvedLevel } from './levels';
 import { equippedCosmetics, getProfile, levelProgress, loadProgress, recordRun, type LevelProgress } from './progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { buildView } from './view';
@@ -379,6 +380,8 @@ export class Game {
       this.screen = 'loading';
       this.ui.showLoading(levelName(levelId));
       await sleep(30);
+      if (token !== this.loadingToken) return;
+      if (needsGenerator(levelId)) await loadGenerator();
       if (token !== this.loadingToken) return;
     }
     const res = resolveLevel(levelId);
@@ -951,6 +954,7 @@ export class Game {
 
   /** WATCH REPLAY: play the stored best run of a level, driven by its input log. */
   async watchReplay(levelId: string): Promise<boolean> {
+    if (needsGenerator(levelId)) await loadGenerator();
     const lv = resolveLevel(levelId).level;
     const rec = bestGhost(levelId, levelHash(lv));
     if (!rec) return false;
@@ -1058,7 +1062,7 @@ export class Game {
       const chart = chartForId(id);
       if (!chart) {
         // a daily the menu has not generated yet: generate when idle, then prepare its song
-        if (levelKind(id) === 'daily') this.preloadTimer = window.setTimeout(() => { generatedEntry(id); this.preload(id, 0); }, 600);
+        if (levelKind(id) === 'daily') this.preloadTimer = window.setTimeout(() => { void loadGenerator().then(() => { generatedEntry(id); this.preload(id, 0); }).catch(() => { /* offline: generated on start */ }); }, 600);
         return;
       }
       this.preloadChart(chart);

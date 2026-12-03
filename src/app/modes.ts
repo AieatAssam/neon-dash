@@ -5,7 +5,7 @@
  */
 import { registerModeLauncher, registerRemixLauncher } from '../ui/modes';
 import type { Game } from './game';
-import { dailyId, endlessId, generatedEntry, peekGenerated, randomSeed, remixId } from './levels';
+import { dailyId, endlessId, generatedEntry, loadGenerator, peekGenerated, randomSeed, remixId } from './levels';
 import { dayKey } from './progress';
 
 export function installModes(game: Game): void {
@@ -27,11 +27,13 @@ export function installModes(game: Game): void {
   registerRemixLauncher((g, levelId, mode) => g.start(remixId(levelId, randomSeed()), mode));
   // build today's level when the menu is idle so the card can show its modifier
   // and the daily starts without a generation pause; then refresh the card
-  const warm = () => {
+  const warm = async () => {
+    if (game.screen !== 'menu') { setTimeout(warm, 2000); return; }
+    try { await loadGenerator(); } catch { return; }
     if (game.screen !== 'menu') { setTimeout(warm, 2000); return; }
     try { generatedEntry(dailyId()); } catch { return; }
     registerModeLauncher('daily', daily);
   };
   const idle = (globalThis as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
-  setTimeout(() => (idle ? idle(warm, { timeout: 3000 }) : warm()), 1200);
+  setTimeout(() => (idle ? idle(() => void warm(), { timeout: 3000 }) : void warm()), 1200);
 }

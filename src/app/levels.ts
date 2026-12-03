@@ -8,10 +8,13 @@
  * - custom    `custom-<hash>`               -> a level registered by the editor (registerCustomLevel)
  *
  * Generated levels are deterministic, so they are cached by id (a few at most).
+ * The generator is a lazy chunk: `loadGenerator()` must have resolved before a
+ * daily / remix / endless id can be resolved (Game.start awaits it).
  * The audio engine always gets `audioChartFor(level)` (endless plays the
  * looping 32-bar chart while the sim's level keeps growing).
  */
-import { audioChartFor, dailyLevel, EndlessStream, ENDLESS_SONG_ID, remixLevel, type GeneratedEntry } from '../gen/index';
+import type { EndlessStream, GeneratedEntry } from '../gen/index';
+import { audioChartFor, ENDLESS_SONG_ID } from '../gen/light';
 import { getLevel, LEVELS, type LevelEntry } from '../levels/index';
 import type { Level } from '../sim/level';
 import type { SongChart } from '../sim/song';
@@ -70,6 +73,28 @@ export function randomSeed(): number {
   return 1 + Math.floor(Math.random() * 0x7ffffffe);
 }
 
+type GenModule = typeof import('../gen/index');
+let gen: GenModule | null = null;
+let genLoading: Promise<GenModule> | null = null;
+
+/** Load the level generator chunk (daily, remix, endless). Resolves at once when loaded. */
+export function loadGenerator(): Promise<GenModule> {
+  if (gen) return Promise.resolve(gen);
+  genLoading ??= import('../gen/index').then((m) => (gen = m)).catch((e) => { genLoading = null; throw e; });
+  return genLoading;
+}
+
+/** True when the id is generated (daily, remix, endless) and so needs the generator chunk. */
+export function needsGenerator(id: string): boolean {
+  const k = levelKind(id);
+  return k === 'daily' || k === 'remix' || k === 'endless';
+}
+
+function generator(): GenModule {
+  if (!gen) throw new Error('the level generator is not loaded yet (await loadGenerator())');
+  return gen;
+}
+
 const generated = new Map<string, GeneratedEntry>();
 const MAX_GENERATED = 4;
 
@@ -85,9 +110,9 @@ export function generatedEntry(id: string): GeneratedEntry | null {
   const hit = generated.get(id);
   if (hit) return hit;
   let m = DAILY_RE.exec(id);
-  if (m) return remember(id, dailyLevel(m[1]));
+  if (m) return remember(id, generator().dailyLevel(m[1]));
   m = REMIX_RE.exec(id);
-  if (m) return remember(id, remixLevel(m[1], Number(m[2])));
+  if (m) return remember(id, generator().remixLevel(m[1], Number(m[2])));
   return null;
 }
 
@@ -99,7 +124,7 @@ export function peekGenerated(id: string): GeneratedEntry | null {
 /** True when resolving `id` needs no (slow) generation. */
 export function isResolvedCheaply(id: string): boolean {
   const k = levelKind(id);
-  return k === 'campaign' || k === 'custom' || generated.has(id);
+  return k === 'campaign' || k === 'custom' || generated.has(id) || (k === 'endless' && !!gen);
 }
 
 /** Resolve any playable id. Endless ids get a fresh stream each call. Throws on unknown ids. */
@@ -107,7 +132,7 @@ export function resolveLevel(id: string): ResolvedLevel {
   const kind = levelKind(id);
   if (kind === 'endless') {
     const seed = Number(ENDLESS_RE.exec(id)![1]);
-    const stream = new EndlessStream(seed);
+    const stream = new (generator().EndlessStream)(seed);
     return { id, kind, level: stream.level, entry: null, modifierLabel: '', stream, seed };
   }
   if (kind === 'custom') {
