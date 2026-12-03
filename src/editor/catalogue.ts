@@ -46,10 +46,12 @@ export interface CompileCtx {
   /** Beat of the next mode portal after `beat` (or the level end). */
   nextModeBeat(beat: number): number;
   /** Queue an input cue (deduplicated by beat; the action follows the mode). */
-  tap(beat: number, o?: { hold?: number; secret?: boolean; optional?: boolean; hint?: boolean; ring?: boolean }): void;
+  tap(beat: number, o?: { hold?: number; secret?: boolean; optional?: boolean; hint?: boolean; ring?: boolean; style?: boolean }): void;
   /** Push a raw level object draft (x is computed from the beat through the speed map). */
   raw(beat: number, make: (x: (b: number) => number) => Record<string, unknown>): void;
   endBeat: number;
+  /** Rings marked "boss strike" in a beat range (boss fights). */
+  countStrikes?(from: number, to: number): number;
 }
 
 /** Timeline drawing context (pixels). */
@@ -95,7 +97,12 @@ export interface KindDef {
   draw(v: DrawView, o: ObjLike): void;
   box(o: ObjLike, tpb: (beat: number) => number): Box;
   compile(c: CompileCtx, o: ObjLike): void;
+  /** Read a sim level object of `fromLevel` kind back into editor fields (decompile; remix of any level). */
+  fromLevel?: { kind: string; read(o: Record<string, unknown>, c: DecompileCtx): { beat: number; y: number; p: Record<string, number | string | boolean> } | null };
 }
+
+/** What `fromLevel.read` gets: beat of a world x through the level's speed map. */
+export interface DecompileCtx { beatAt(x: number): number; xAt(beat: number): number }
 
 const registry = new Map<string, KindDef>();
 
@@ -389,6 +396,7 @@ registerKind({
   params: [
     { key: 'ring', label: 'Type', type: 'enum', default: 'jump', options: RINGS },
     { key: 'cue', label: 'Tap', type: 'enum', default: 'tap', options: ['tap', 'secret', 'none'] },
+    { key: 'strike', label: 'Boss strike', type: 'bool', default: false },
   ],
   icon(g, s) { g.strokeStyle = C.ring; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, s * 0.3, 0, Math.PI * 2); g.stroke(); },
   draw(v, o) {
@@ -401,7 +409,7 @@ registerKind({
   box(o, tpb) { const hw = tb(tpb, o.beat, 0.7); return { b0: o.beat - hw, b1: o.beat + hw, y0: o.y - 0.7, y1: o.y + 0.7 }; },
   compile(c, o) {
     const ring = (RINGS.includes(o.p.ring as RingKind) ? o.p.ring : 'jump') as RingKind;
-    c.raw(o.beat, (x) => ({ kind: 'ring', beat: o.beat, ring, x: x(o.beat), y: o.y }));
+    c.raw(o.beat, (x) => ({ kind: 'ring', beat: o.beat, ring, x: x(o.beat), y: o.y, ...(o.p.strike ? { strike: true } : {}) }));
     if (o.p.cue === 'tap') c.tap(o.beat, { ring: true });
     else if (o.p.cue === 'secret') c.tap(o.beat, { ring: true, secret: true });
   },
@@ -540,11 +548,12 @@ registerKind({
     { key: 'optional', label: 'Optional', type: 'bool', default: false },
     { key: 'secret', label: 'Secret route', type: 'bool', default: false },
     { key: 'hint', label: 'Show hint', type: 'bool', default: false },
+    { key: 'style', label: 'Flourish (style trick)', type: 'bool', default: false },
   ],
   icon(g, s) { g.fillStyle = C.tap; g.beginPath(); g.arc(0, 0, s * 0.2, 0, Math.PI * 2); g.fill(); g.strokeStyle = C.tap; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, s * 0.36, 0, Math.PI * 2); g.stroke(); },
   draw() { /* drawn by the input lane */ },
   box(o) { return { b0: o.beat - 0.2, b1: o.beat + Math.max(0.2, num(o.p.hold)), y0: 0, y1: 0 }; },
-  compile(c, o) { c.tap(o.beat, { hold: num(o.p.hold), optional: !!o.p.optional, secret: !!o.p.secret, hint: !!o.p.hint }); },
+  compile(c, o) { c.tap(o.beat, { hold: num(o.p.hold), optional: !!o.p.optional, secret: !!o.p.secret, hint: !!o.p.hint, style: !!o.p.style }); },
 });
 
 /** Generic fallback drawing for kinds the catalogue does not know. */
@@ -559,3 +568,4 @@ export const unknownBox = (o: ObjLike): Box => ({ b0: o.beat - 0.15, b1: o.beat 
 
 /** Used by tests and decompile: the level object kinds the built-in catalogue covers. */
 export const COVERED_LEVEL_KINDS: Array<LevelObject['kind']> = ['block', 'spike', 'saw', 'pad', 'ring', 'portal', 'shard', 'checkpoint', 'pulse', 'pit', 'deco'];
+

@@ -12,6 +12,8 @@ import type { PlayMode } from '../sim/level';
 import { PLAY_MODES } from '../sim/level';
 import { SONGS } from '../songs/index';
 import { catalogue, kindDef, type ParamSpec } from './catalogue';
+// wave-2 mechanics (beat blocks, teleports, rails, crushers, twin, boss) register themselves
+import './kinds-wave2';
 
 export type ParamValue = number | string | boolean;
 

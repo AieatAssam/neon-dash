@@ -4,7 +4,9 @@
  */
 import { getLevel, LEVELS } from '../levels/index';
 import { SONGS } from '../songs/index';
+import { quick } from './analysis';
 import { decompileLevel } from './compile';
+import { fitTunnel } from './tools';
 import { defaultParams, emptyDoc, normalizeDoc, type DocObject, type EditorDoc, type ParamValue } from './doc';
 
 export interface Template { id: string; name: string; blurb: string; make(songId: string): EditorDoc }
@@ -39,18 +41,20 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
-    id: 'jet', name: 'Jet tunnel', blurb: 'Two bars of running, then hold to fly through laser gates.',
+    id: 'jet', name: 'Jet tunnel', blurb: 'Hold to fly a tunnel fitted to the rhythm of your holds.',
     make(songId) {
       const b = builder(songId, 'JET TUNNEL');
       b.add('spike', 8.5); b.add('spike', 12.5);
       b.add('mode', 16, 0, { mode: 'jet', ceil: 8 });
-      for (let beat = 17; beat < 44; beat += 4) {
-        b.add('tap', beat, 0, { hold: 1.5 });
-        b.add('laser', beat + 0.5, 6.4, { len: 1.5, h: 1.6, w: 0.5, every: 1000, on: 1, phase: 0, warn: 1 });
-      }
+      const holds: Array<[number, number]> = [[17, 1], [19, 1], [21, 1.5], [25, 1], [27, 1], [29, 0.5], [31, 1], [33, 1], [35, 1.5], [39, 1], [41, 1], [43, 1]];
+      for (const [beat, hold] of holds) b.add('tap', beat, 0, { hold });
       b.add('mode', 48, 0, { mode: 'runner', ceil: 0 });
       b.add('spike', 52.5); b.add('spike', 54.5);
-      return b.done();
+      // walls hugging the path the holds fly
+      const d = b.done();
+      const q = quick(d);
+      d.objects.push(...fitTunnel(d, q.path, 17.5, 46, { gap: 4.4, ceil: 8, every: 0.5 }));
+      return normalizeDoc(d);
     },
   },
   {
