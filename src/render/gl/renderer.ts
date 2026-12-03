@@ -17,7 +17,7 @@
  * restore, then falls back to the Canvas 2D renderer on a fresh canvas.
  */
 import type { SimEvent } from '../../sim/events';
-import { pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
+import { corridorAtX, pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
 import { xAtBeat } from '../../sim/timeline';
 import { Canvas2DRenderer } from '../canvas2d/renderer';
 import { COLORS, hexToF, hslHex, skinId, themeFor, trailId, type Palette, type SkinId, type Theme, type TrailId } from '../palette';
@@ -31,7 +31,7 @@ import {
   PARTICLE_FS, PARTICLE_VS, Shape, SHAPE_FS, SHAPE_VS,
 } from './shaders';
 import { TextAtlas } from './text';
-import { BANNER_PRI, BannerQueue, bannerY } from '../banner';
+import { BANNER_PRI, BannerQueue, bannerFade, bannerY } from '../banner';
 
 interface Tier {
   dprCap: number;
@@ -1706,9 +1706,12 @@ export class GLRenderer implements Renderer {
       const pv = v.player;
       const fromTop = (this.camY + this.viewH / 2 - (pv.y + pv.size / 2)) / this.viewH;
       const x = this.camX + (k - 0.5) * this.viewW * 0.02;
-      const y = this.camY + this.viewH / 2 - bannerY(fromTop, this.cssH, hh * 2 * tilePx) / tilePx;
+      const yPx = bannerY(fromTop, this.cssW, this.cssH, hh * 2 * tilePx);
+      const y = this.camY + this.viewH / 2 - yPx / tilePx;
+      const cor = corridorAtX(v.level, pv.x + 4);
+      const fade = bannerFade(cor ? (this.camY + this.viewH / 2 - cor.ceilY) * tilePx : null, yPx + hh * tilePx);
       const c = bn.color;
-      tb.push(x, y, hh * g.aspect, hh, 0, Shape.Glyph, c[0] * 0.95, c[1] * 0.95, c[2] * 0.95, a * 0.62, g.u0, g.v0, g.u1, g.v1, 0, 0);
+      tb.push(x, y, hh * g.aspect, hh, 0, Shape.Glyph, c[0] * 0.95, c[1] * 0.95, c[2] * 0.95, a * 0.62 * fade, g.u0, g.v0, g.u1, g.v1, 0, 0);
     }
   }
 }

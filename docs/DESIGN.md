@@ -440,7 +440,7 @@ interface Renderer {
 - `screen` and `practice`.
 - Time: `t`, `beat`, `beatPhase`, `bar`, `barPhase`, `speed`.
 - `player`: interpolated position, mode, gravity, flags.
-- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. Look-ahead is time based: at least 1.3 s of track is visible ahead of the player at any aspect. Landscape keeps a 12.5-tile view height and the player 30% from the left; portrait shows only the width the look-ahead needs (player about 19% from the left, floor 36% from the bottom, sky above, floor grid below).
+- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. Look-ahead is time based: at least 1.3 s of track is visible ahead of the player at any aspect. Landscape keeps a 12.5-tile view height and the player 30% from the left; portrait shows only the width the look-ahead needs (player about 17% from the left, floor 40% from the bottom so the action band sits around the centre; the beat ring and hype meter sit under it, above the thumb zone). The UI reports where the HUD covers the screen (`GameUI.hudInsets()`, `HudInsets`): the floor and its lane markers stay above the bottom HUD, corridor ceilings and the player stay under the top HUD (the score column only counts when the player is under it), and the view zooms out a little when a corridor would not fit otherwise.
 - `section`: kind, energy, progress, `beatsToNext`, `nextKind`. A smoothed `energy` is also provided.
 - Meta: `hype`, `hypeLevel`, `overdrive`, `overdriveLeft`, `combo`, `multiplier`, `score`, `progress`.
 - `sinceDeath` and `sinceComplete`.
@@ -504,7 +504,14 @@ whose `minQuality` is at or below the quality, and falls back to `canvas2d`. Ren
   light cone smeared out of its halo); the player gets a dark backing disc and
   a white rim drawn after the front particles. `fxIntensity` scales flashes,
   zoom punch, chroma, radial blur, speed lines, strobes and burst brightness.
-  The camera keeps the player 2.8 tiles under the top edge (HUD strip).
+  The camera keeps the player 2.8 tiles under the top edge and below the
+  measured top HUD. Screen banners (`src/render/banner.ts`): one at a time;
+  banners raised within 0.35 s of song time merge into one line ("DROP ·
+  ZIG · 1.3x SPEED"), a later one of lower priority waits for the current
+  one, a higher one replaces it; they sit under the top HUD (low when the
+  player is near the top) and fade to 35% when a corridor ceiling ahead
+  reaches into their band. DOM judgement popups sit above and behind the
+  player.
 - `scripts/perf-render.mjs` measures frame time p50/p95/p99, draw calls and JS
   ms per tier (with and without 6x CPU throttle) and takes the
   `docs/media/render-*.png` screenshots.
@@ -687,8 +694,8 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   against real playtests before trusting absolute numbers.
 - **Rendering.** Headless tests and screenshots run WebGL on SwiftShader, so
   GL frame times there are CPU numbers; real GPUs have only been reasoned
-  about. In 844x390 landscape a 10-tile corridor fills the view, so its floor
-  sits close to the bottom HUD (hype meter).
+  about. In 844x390 landscape the camera zooms out slightly in tall
+  corridors so the floor clears the (slimmer) bottom meter.
 - **Content.** There are five levels (section 7) and no menus beyond the basics (level
   list, settings, results). The visuals have been checked only through
   Playwright screenshots.

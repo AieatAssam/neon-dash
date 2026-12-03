@@ -70,15 +70,30 @@ export class BannerQueue<C> {
   }
 }
 
-/** Height of the top HUD band (progress bar, score, combo) in CSS px; banners sit below it. */
-export const HUD_TOP_PX = 128;
+/**
+ * Height of the top HUD in CSS px that a centred banner must clear: the
+ * progress row everywhere, plus the score/combo column on narrow screens
+ * (where a banner is as wide as the screen).
+ */
+export function hudTopPx(cssW: number): number {
+  return cssW < 600 ? 128 : 62;
+}
 
 /**
- * Banner centre in CSS px from the top: just under the top HUD band, or in
- * the lower band when the player is up there (gravity-flipped / ceiling
+ * Banner centre in CSS px from the top: just under the top HUD, or in the
+ * lower band when the player is up there (gravity-flipped / ceiling
  * sections). `sizePx` is the text height.
  */
-export function bannerY(playerFromTop: number, cssH: number, sizePx: number): number {
+export function bannerY(playerFromTop: number, cssW: number, cssH: number, sizePx: number): number {
   if (playerFromTop < 0.36) return cssH * 0.7;
-  return Math.max(cssH * 0.17, HUD_TOP_PX + sizePx * 0.6);
+  return Math.max(cssH * 0.12, hudTopPx(cssW) + sizePx * 0.6);
+}
+
+/**
+ * Banner opacity scale: when the lane ahead is a corridor whose ceiling sits
+ * above the banner's bottom edge, the banner would cover hazards hanging
+ * there, so it fades to a whisper.
+ */
+export function bannerFade(ceilFromTopPx: number | null, bannerBottomPx: number): number {
+  return ceilFromTopPx !== null && ceilFromTopPx < bannerBottomPx ? 0.35 : 1;
 }

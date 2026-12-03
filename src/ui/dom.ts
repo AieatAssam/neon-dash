@@ -276,6 +276,10 @@ export class DomUI implements GameUI {
     }
   }
 
+  hudInsets() {
+    return this.hud.insets;
+  }
+
   onJudge(grade: Grade, offsetMs: number): void {
     this.hud.judge(grade, offsetMs);
   }

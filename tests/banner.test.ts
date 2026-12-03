@@ -1,7 +1,7 @@
 /** One screen banner at a time (src/render/banner.ts): merge, replace, queue. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BANNER_PRI, BannerQueue, bannerY, HUD_TOP_PX } from '../src/render/banner';
+import { BANNER_PRI, BannerQueue, bannerY, hudTopPx } from '../src/render/banner';
 
 test('banners raised together merge into one line, led by the most important part', () => {
   const q = new BannerQueue<string>();
@@ -36,6 +36,7 @@ test('stale queued banners are dropped; banners keep off the top HUD and away fr
   q.push('10 COMBO', 'y', BANNER_PRI.combo, 0.8, 1, 0.4);
   for (let i = 0; i < 400; i++) q.update(0.016);
   assert.equal(q.cur, null);
-  assert.ok(bannerY(0.6, 844, 40) >= HUD_TOP_PX + 20);
-  assert.ok(bannerY(0.2, 390, 30) > 390 * 0.5, 'player near the top: banner goes low');
+  assert.ok(bannerY(0.6, 390, 844, 40) >= hudTopPx(390) + 20, 'phone portrait: under the score column');
+  assert.ok(bannerY(0.6, 844, 390, 30) >= hudTopPx(844) + 15, 'landscape: under the progress row');
+  assert.ok(bannerY(0.2, 844, 390, 30) > 390 * 0.5, 'player near the top: banner goes low');
 });

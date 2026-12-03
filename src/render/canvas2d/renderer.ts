@@ -7,12 +7,12 @@
  * colour strings, no judgement text (the DOM HUD shows it).
  */
 import type { SimEvent } from '../../sim/events';
-import { pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
+import { corridorAtX, pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
 import { xAtBeat } from '../../sim/timeline';
 import { COLORS, hslHex, mixHex, skinId, themeFor, trailId, type Palette, type SkinId, type Theme, type TrailId } from '../palette';
 import type { Quality, Renderer, RenderStats, ViewState } from '../types';
 import { Particles, PShape } from './particles';
-import { BANNER_PRI, BannerQueue, bannerY } from '../banner';
+import { BANNER_PRI, BannerQueue, bannerFade, bannerY } from '../banner';
 import { glowSprite, makeCanvas, skylineSprite, spikeSprite, sunSprite } from './sprites';
 
 // particle colour table (index -> colour); slots 13.. are live theme/player colours
@@ -57,6 +57,7 @@ export class Canvas2DRenderer implements Renderer {
   /** One screen banner at a time (merged / queued, src/render/banner.ts). */
   private banners = new BannerQueue<string>();
   private playerFromTop = 0.5;
+  private ceilFromTop: number | null = null;
   // feel state
   private trauma = 0;
   private flash = 0;
@@ -219,6 +220,8 @@ export class Canvas2DRenderer implements Renderer {
     const wx = (x: number) => (x - cam.x) * s + W / 2 + shx;
     const wy = (y: number) => H / 2 - (y - cam.y) * s + shy;
     this.playerFromTop = wy(v.player.y + v.player.size / 2) / H;
+    const corAhead = corridorAtX(v.level, v.player.x + 4);
+    this.ceilFromTop = corAhead ? wy(corAhead.ceilY) : null;
 
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
@@ -1526,7 +1529,7 @@ export class Canvas2DRenderer implements Renderer {
     const b = this.banners.update(dt);
     if (b) {
       const k = b.age / b.life;
-      const a = k < 0.15 ? k / 0.15 : k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+      const a0 = k < 0.15 ? k / 0.15 : k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
       let size = Math.min(this.W * 0.075, this.H * 0.1, 72) * b.size;
       g.font = `italic 900 ${Math.round(size)}px system-ui, sans-serif`;
       // fitted between the HUD columns
@@ -1537,7 +1540,8 @@ export class Canvas2DRenderer implements Renderer {
         g.font = `italic 900 ${Math.round(size)}px system-ui, sans-serif`;
       }
       const x = this.W * (0.5 + (k - 0.5) * 0.04);
-      const y = bannerY(this.playerFromTop, this.H, size);
+      const y = bannerY(this.playerFromTop, this.W, this.H, size);
+      const a = a0 * bannerFade(this.ceilFromTop, y + size * 0.6);
       g.globalAlpha = a * 0.45;
       g.fillStyle = '#000000';
       g.fillText(b.text, x + size * 0.05, y + size * 0.05);

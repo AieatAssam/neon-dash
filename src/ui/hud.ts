@@ -10,6 +10,7 @@ import type { Level } from '../sim/level';
 import { xAtBeat } from '../sim/timeline';
 import { CHUNK_BEATS } from '../gen/index';
 import type { ViewState } from '../render/types';
+import type { HudInsets } from '../render/camera';
 import { $, fmt, pop, reducedMotion } from './util';
 
 /**
@@ -55,11 +56,25 @@ export class Hud {
 
   private W = innerWidth;
   private H = innerHeight;
+  /** Where the HUD covers the screen (measured on each attempt start and resize; read by the camera). */
+  insets: HudInsets | null = null;
+
+  private measure(): void {
+    if (this.el.hud.hidden) return;
+    const hb = this.el.hud.getBoundingClientRect();
+    const top = (this.el.hud.querySelector('.hud-top') as HTMLElement).getBoundingClientRect();
+    const left = (this.el.hud.querySelector('.hud-left') as HTMLElement).getBoundingClientRect();
+    const bot = (this.el.hud.querySelector('.hud-bottom') as HTMLElement).getBoundingClientRect();
+    this.insets = {
+      top: top.bottom - hb.top, leftBottom: left.bottom - hb.top, leftRight: left.right - hb.left,
+      bottom: hb.bottom - bot.top, w: hb.width, h: hb.height,
+    };
+  }
 
   bind(game: Game): void {
     this.game = game;
     // cache the overlay size (no layout reads in the per-frame path)
-    const size = () => { this.W = this.el.hud.clientWidth || innerWidth; this.H = this.el.hud.clientHeight || innerHeight; };
+    const size = () => { this.W = this.el.hud.clientWidth || innerWidth; this.H = this.el.hud.clientHeight || innerHeight; this.measure(); };
     addEventListener('resize', size);
     this.el.hud.hidden = false;
     size();
@@ -85,6 +100,7 @@ export class Hud {
     this.el.badge.hidden = !o.practice;
     if (!o.practice) this.cpCount = 0;
     this.el.attempt.textContent = `ATTEMPT ${o.attempt}`;
+    if (!this.insets || this.insets.w !== this.el.hud.clientWidth || this.insets.h !== this.el.hud.clientHeight) this.measure();
     pop(this.el.attempt, [{ transform: 'scale(1.35)', opacity: 0.4 }, { transform: 'scale(1)', opacity: 1 }], 200);
     if (this.last.levelId !== g.level.id || this.endless) this.layoutLevel(g.level);
     this.best = o.practice || this.endless ? 0 : levelProgress(g.progress, g.level.id).bestProgress;

@@ -562,6 +562,7 @@ export class Game {
       energy: this.energy,
       cosmetics: equippedCosmetics(LEVEL_IDS),
       reducedMotion: this.settings.reducedMotion,
+      hud: this.ui.hudInsets?.() ?? null,
     });
     view.guide = this.screen === 'play' ? this.guide.update(this.run.state, view.beat, this.guideOn, this.input.lastDevice) : null;
     const events = this.renderEvents;

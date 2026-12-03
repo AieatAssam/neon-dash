@@ -4,6 +4,7 @@
  */
 import type { Grade, RunResults, SimEvent } from '../sim/events';
 import type { ViewState } from '../render/types';
+import type { HudInsets } from '../render/camera';
 import type { LevelProgress, RecordFlags } from '../app/progress';
 import type { EndlessSummary, Game } from '../app/game';
 
@@ -45,6 +46,8 @@ export interface GameUI {
   /** Per-frame HUD update (keep it cheap: diff before touching the DOM). */
   updateHud(view: ViewState, game: Game): void;
   onJudge(grade: Grade, offsetMs: number): void;
+  /** Optional: where the HUD covers the playfield (CSS px, cached; the camera frames the lane around it). */
+  hudInsets?(): HudInsets | null;
   /** Optional: every batch of sim events (stats, checkpoint flashes, toasts). */
   onEvents?(events: readonly SimEvent[]): void;
 }

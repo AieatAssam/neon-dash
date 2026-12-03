@@ -4,7 +4,7 @@ import type { Level } from '../sim/level';
 import { hypeLevel, type RunState } from '../sim/run';
 import { sectionIndexAtBar } from '../sim/song';
 import { beatAtTime, speedAtBeat, xAtBeat } from '../sim/timeline';
-import type { Camera } from '../render/camera';
+import type { Camera, HudInsets } from '../render/camera';
 import type { Screen, ViewState } from '../render/types';
 
 export interface ViewInputs {
@@ -25,6 +25,8 @@ export interface ViewInputs {
   energy: number;
   cosmetics?: ViewState['cosmetics'];
   reducedMotion?: boolean;
+  /** Where the DOM HUD covers the screen (the camera keeps the lane clear of it). */
+  hud?: HudInsets | null;
 }
 
 export function buildView(i: ViewInputs): { view: ViewState; alpha: number } {
@@ -56,7 +58,7 @@ export function buildView(i: ViewInputs): { view: ViewState; alpha: number } {
   const secStart = sec.startBar * bpb;
   const secEnd = sec.endBar * bpb;
   const speed = speedAtBeat(tl, beat);
-  const camera = i.camera.update(L, x, y, speed, i.aspect, i.dt);
+  const camera = i.camera.update(L, x, y, speed, i.aspect, i.dt, i.hud);
   const view: ViewState = {
     level: L,
     run: s,

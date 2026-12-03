@@ -233,6 +233,18 @@ button { cursor: pointer; }
 .hud.od .hype-track { box-shadow: 0 0 18px var(--acid); }
 .hud.od .hype-label { color: var(--acid); }
 .hud.od .hype-track::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .8), transparent); animation: ignite 500ms linear infinite; }
+/* tall portrait: the beat ring + hype meter sit just under the lane, above the thumb zone */
+@media (orientation: portrait) and (max-aspect-ratio: 3/4) {
+  .hud-bottom { bottom: calc(max(14px, var(--sab)) + 15vh); }
+}
+/* short landscape: a slimmer bottom meter so the floor and its markers stay clear of it */
+@media (orientation: landscape) and (max-height: 540px) {
+  .hud-bottom { bottom: max(6px, var(--sab)); gap: 10px; width: min(380px, calc(100% - 2 * var(--gut))); }
+  .beat { flex-basis: 26px; height: 26px; }
+  .beat-core { inset: 8px; }
+  .hype-track { height: 7px; }
+  .hype-label { font-size: 10px; }
+}
 @keyframes ignite { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .judges { position: absolute; inset: 0; overflow: hidden; }
 .jg { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform; }
