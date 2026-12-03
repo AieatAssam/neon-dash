@@ -314,7 +314,7 @@ run through, stones over solid floor; the first rail over solid floor; twin:
 your spikes first, then the twin's, then both; teleports: up to a ledge and
 back). `tests/levels-roster.test.ts` and `tests/levels-wave2.test.ts` enforce
 these. The daily/remix generator only uses the regular charts
-(`DAILY_SONG_IDS` in `src/gen/index.ts`; `canRemix(levelId)`).
+(`DAILY_SONG_IDS` and `canRemix(levelId)` in `src/gen/pool.ts`, which the menu uses to show the REMIX chip).
 
 ## 8. Song and audio contracts
 
@@ -921,6 +921,13 @@ give the same level on every device. Files: `patterns/` (phrase library),
 envelope fitting), `assemble.ts` (planner/assembler), `verify.ts`, `proof.ts`,
 `endless.ts`, `index.ts` (the API).
 
+The generator is a lazy chunk (about 49 kB). The app shell imports only
+`src/gen/light.ts` (`ENDLESS_SONG_ID`, `CHUNK_BEATS`, `audioChartFor`,
+`migrateRun`) and `src/gen/pool.ts` (`canRemix`). `src/app/levels.ts`
+`loadGenerator()` fetches the rest; `Game.start` awaits it behind the loading
+screen before resolving a daily, remix or endless id, and the menu warms it
+(and today's daily) when idle.
+
 - **Phrases** are 2/4/8-beat units, rhythm first. A motif (8th-note cells
   such as `x..x..x.` tresillo or `..x...x.` backbeat, plus syncopated,
   call/response and fill variants) is fitted with geometry for one mode and
@@ -1036,7 +1043,7 @@ and telegraphed at least one beat ahead.
 | `teleport` | `x, y, toY, flip?` | Crossing its x moves the player to `toY` (vy 0), optionally flips gravity. The twin is mirrored (`ceil - size - toY`). Drawn as entry and exit ellipses joined by a dotted link with an arrow. Validator: `toY` inside the corridor, half-beat grid. |
 | `rail` | `x, y, w` | A grind rail (top surface at `y`). Only a *holding* runner lands on it; a tap falls through. While grinding (`player.rail = id`) there is no auto-jump; releasing launches (`PHYS.rail.launch` 13.8 tiles/s, `rail` launch + `jump` events). Riding off the end drops without a jump. Authored with `rail(toBeat, {y})` + `grind(beats)` (= `hold(beats,'jump')`: press onto the rail, release on the beat to launch). |
 | `crusher` | `x, w, top, bottom, periodBeats, phaseBeats, downBeats, warnBeats, fromBeat, toBeat` | Slams from `top` to `bottom` every `periodBeats` starting at `phaseBeats` (fall 1/8 beat), stays down `downBeats`, rises over half a beat; shakes and lights its landing zone for `warnBeats` (≥1) before. `crusherStateAt(o, beat)` -> `{y, lethal, warn}`. |
-| `boss` | `name, x, fromBeat, toBeat, phases: [{beat, name}], strikes` | The boss controller: emits `boss` (phase index, -1 when gone) on its phase beats. Renderers draw the Conductor (`src/render/boss.ts`, `BossTracker`) on the right of the screen, behind the lane. It is never itself a hitbox. |
+| `boss` | `name, x, fromBeat, toBeat, phases: [{beat, name}], strikes` | The boss controller: emits `boss` (phase index, -1 when gone) on its phase beats. Renderers draw the Conductor (`src/render/boss.ts`, `BossTracker`) in the top-right of the screen, behind the lane, with the finishing-blow pips under its coat. It is never itself a hitbox. |
 | `bolt` | `x (= hit x), y, r, hitBeat, fireBeat, vel, boss` | A projectile: fired on `fireBeat` (the *call*, `bossFire` event), it flies left at `vel` tiles/s and reaches its lane position exactly on `hitBeat` (the *answer*). `boltPosAt(o, beat)` -> `{x, y, live}`. A reticle on the lane closes on the hit beat. `bolt({lead, y})` at the hit beat. |
 | `ring` + `strike: true` | | A finishing-blow ring: using it (an ordinary ring cue) emits `bossHit {n, of, defeated}`. `strike(kind, {y})` adds the ring and its cue. |
 | `pulse` + `src: 'boss'` | | A pulse beam drawn as fired by the boss (otherwise a normal pulse). |
@@ -1048,10 +1055,30 @@ event table). The solver understands holds on rails (it prefers holding between
 a paired press/release in any mode); `src/bots/plan.ts` treats a `jump` press
 with a paired release as a hold edge, so all bots grind and launch.
 
-Boss structure (the finale): call-and-response locked to the song. On the call
-beats the Conductor's baton snaps toward the lane and fires (`bossFire`); the
-bolts land on the answer beats, where an on-beat jump (or flip) dodges. Phases
-change on song sections, and the finisher is a row of on-beat `strike` rings.
+Boss structure (the finale, Final Frequency beats 128-248): call-and-response
+locked to the song. On the call beats the Conductor's baton snaps toward the
+lane and fires (`bossFire`); the bolts land on the answer beats, where an
+on-beat input dodges. A `bossCall` event one beat before each call phrase
+plays the telegraph, the first bolt of each volley plays `bossAttack`.
+
+- Phase 1 THE CONDUCTOR (runner, 1.0x): four call phrases in bars 32-33,
+  36-37, 40-41 and 44-45, each two bars of bolts in a rhythm that gets longer
+  and more syncopated; the answer (the next two bars) plays the same rhythm
+  back over spikes, gaps and lit beat blocks.
+- Phase 2 FORTISSIMO (JET, 1.15x, bars 48-58): every bar two bolts fire on
+  beat 1 and the and of beat 2; the first lands under you (thrust on beat 3),
+  the second over you (let go just after), through a fitted hazard lane.
+- Phase 3 CODA (beats 240-247): eight on-beat `strike` rings, one per beat.
+  Each hit freezes 2 frames (6 on the last), shakes (trauma +0.25, decaying
+  1.3/s, so it never builds up), bursts particles and flashes within the
+  3-strong-flashes-a-second limit.
+
+`RunState.boss` (`{id, name, phase, phaseName, phases, hits, total, alive}`,
+null outside the fight) is the HUD's source of truth, so seeks, practice
+restores and replays show the right bar. While the boss bar is up, HUD
+callouts move to the left column and mechanic hints are short, so nothing
+covers the Conductor (top right). `scripts/boss-shots.mjs` screenshots the
+fight per view and quality.
 
 ## 17. Level editor (`src/editor`)
 

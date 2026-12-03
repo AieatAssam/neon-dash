@@ -69,36 +69,69 @@ Each level hides three shards off the main line.
 
 ### Modes
 
-- **Campaign**: five hand-built levels (below). A level unlocks when the one
-  before it is cleared or reached 60%; locked levels are always open in
-  Practice, which respawns you at the last checkpoint.
+- **Campaign**: nine hand-built levels (below), the last one secret. A level
+  unlocks when the one before it is cleared or reached 60%; locked levels are
+  always open in Practice, which respawns you at the last checkpoint.
 - **Daily Remix**: a new generated level every day, the same for everyone,
   with a rotating modifier. Your best per day and your daily streak are kept.
 - **Endless**: an infinite generated run over a looping track that gets harder
   every stage. Death ends the run; retry the same seed or draw a new one.
 - **Remix**: on a cleared level card, REMIX generates a new level on that
-  level's song.
+  level's song (levels 1-7; the boss and secret songs have no remix).
 
 Generated levels are fair by construction: every phrase is proven against
 timing variations before it is used, and each level is checked by a bot.
 
-| # | Level | BPM | Difficulty | Modes |
+| # | Level | BPM | Difficulty | Modes and mechanics |
 | --- | --- | --- | --- | --- |
-| 1 | First Spark | 118 | easy | runner, jet |
+| 1 | First Spark | 118 | easy | runner, jet, rings; a first (dark) beat block |
 | 2 | Chrome Heartbeat | 128 | normal | runner, flip, hop |
-| 3 | Voltage Alley | 136 | hard | runner, jet, flip, zig |
-| 4 | Acid Rain | 144 | harder | runner, jet, zig (+mini) |
-| 5 | Overclock | 156 | insane | all five |
+| 3 | Voltage Alley | 136 | hard | runner, jet, flip, zig, beat lasers |
+| 4 | Glass Circuit | 132 | hard | beat blocks, teleport gates, a jet wire, flip |
+| 5 | Acid Rain | 144 | harder | runner, jet, zig (+mini) |
+| 6 | Twin Signal | 140 | harder | grind rails, TWIN (a mirrored runner on the ceiling) |
+| 7 | Overclock | 156 | insane | all five modes |
+| 8 | Final Frequency | 164 | insane+ | everything, crushers, and the boss THE CONDUCTOR |
+| 9 | Afterhours (secret) | 124 | easy to clear, hard to S+ | a long flow lap through every mechanic; opens with 12 shards |
+
+![The Conductor's second phase](docs/media/wave2-boss-phase2.png)
+
+### Wave 2 mechanics
+
+- **Beat blocks** blink on the beat: A blocks are lit on even beats, B on odd
+  ones. A lit block is solid (or deadly); a dark one you pass through. Each
+  block flickers on the eighths before it turns on.
+- **Teleport gates** blink you up to a glass ledge, onto the ceiling or back
+  down, mid-phrase. No input: keep the beat going.
+- **Grind rails**: jump onto a rail and hold to ride it, release on the beat
+  to launch. A tap falls through.
+- **Twin**: a mirrored runner on the ceiling jumps with every press, so the
+  ceiling spikes are yours too.
+- **Crushers** slam on the beat and light their landing zone a beat ahead.
+- **Flourishes** are optional style taps on dim markers. Hitting them on the
+  beat counts toward S+; missing them costs nothing.
+- **The boss**, THE CONDUCTOR, ends Final Frequency. Phase 1 is call and
+  response: its baton fires bolts in a rhythm (bars 32-33, 36-37, 40-41,
+  44-45), then you play that rhythm back over the lane. Phase 2, FORTISSIMO,
+  is a jet section where two bolts fire on beats 1 and 2 of every bar. The
+  CODA is eight finishing-blow rings, one per beat, each with a hit-stop and a
+  flash.
+
+Each new mechanic gets a one-time hint the first time it appears, and its
+first appearance is a safe one (a dark block, a rail over solid floor, the
+twin mirroring your own spikes).
 
 ### Ghosts, missions and daily quests
 
 - **Ghost racing**: your best run (or your last, in Settings) races beside
-  you, and each section boundary tells you where you stand ("+1,240 vs
-  BEST"). Replays are exact: WATCH REPLAY on a level card plays your best
+  you as a faint outline that only stands out (with a GHOST tag) where your
+  runs part ways. Each section boundary tells you where you stand ("+1,240
+  vs BEST"). Replays are exact: WATCH BEST on a level card plays your best
   run back.
 - **Missions**: three per level (accuracy, all shards, a FLAWLESS drop, ...)
-  that pay volts, spent in the Locker on skins, trails, death effects and
-  titles.
+  that pay volts, spent in the Locker on skins, trails, death effects, SFX
+  packs (CLASSIC, CHIP, CLAP) and titles. The next mission shows on the
+  level card.
 - **Daily quests**: three new ones every day, with a quest streak. Missing a
   day only restarts the streak.
 - **Seals and titles**: FULL COMBO and ALL PERFECT seals per level, titles
@@ -107,6 +140,10 @@ timing variations before it is used, and each level is checked by a bot.
   that put a score to beat (and your ghost) on a friend's HUD.
 - A secret level opens with shards; NEXT GOAL on the menu and results always
   names the nearest thing to go for.
+
+| | | |
+| --- | --- | --- |
+| ![Level select with missions](docs/media/wave2-ui-menu-390x844.png) | ![Racing your best ghost](docs/media/wave2-ui-race-390x844.png) | ![Results with missions and seals](docs/media/wave2-ui-results-390x844.png) |
 
 ### Level editor
 
@@ -122,6 +159,14 @@ beat where the runner dies.
 - **PROVE IT** runs the solver and times every tap.
 - **Share** makes a `#lvl=` link or a `.json` file. Whoever opens a link sees
   a preview card and checks the verified badge again on their own device.
+
+Custom levels play like any other: the results screen shows the level's name
+and author. The editor (and the level generator) load on demand, so the game
+itself starts without them.
+
+| | |
+| --- | --- |
+| ![The editor on a phone](docs/media/wave2-editor-check-phone.png) | ![The editor on desktop](docs/media/wave2-editor-desktop.png) |
 
 Templates and campaign remixes are under *New level*. Your levels stay on this
 device in *Library*. Keyboard shortcuts:
@@ -201,8 +246,11 @@ Useful tools:
   analyse a level's timing windows; `npx tsx scripts/gen-proof.ts` proves the
   generator's phrase library.
 - `node scripts/perf-render.mjs` measures frame times per tier (also under 6x
-  CPU throttle); `node scripts/perf-render.mjs shots` retakes the
-  `docs/media/render-*.png` screenshots.
+  CPU throttle; `LEVEL=final-frequency BEAT=196` samples the boss);
+  `node scripts/perf-render.mjs shots` retakes the `docs/media/render-*.png`
+  screenshots, `node scripts/boss-shots.mjs` screenshots the boss fight per
+  view and quality, and `SHOTS=1 npx playwright test layout-tests/wave2.spec.ts
+  layout-tests/editor.spec.ts` retakes the `docs/media/wave2-*.png` ones.
 - `npx tsx scripts/render-wav.ts <song>` writes a song's stems to WAV.
 
 TypeScript and Vite, no game engine. The core in `src/sim` is a pure,
