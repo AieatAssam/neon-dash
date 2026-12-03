@@ -85,7 +85,8 @@ export function buildPlan(level: Level): PlanEdge[] {
   const pressById = new Map<number, Raw>();
   for (let i = 0; i < cues.length; i++) {
     const c = cues[i];
-    const hold = c.action === 'jet' || c.action === 'zig';
+    // jet/zig holds, and authored holds in runner (boost rail grinds: press, hold, release to launch)
+    const hold = c.action === 'jet' || c.action === 'zig' || (c.action === 'jump' && (releaseFor.has(c.id) || (c.edge === 'release' && c.pairOf !== undefined)));
     if (c.edge === 'release') {
       const press = c.pairOf !== undefined ? pressById.get(c.pairOf) ?? null : null;
       raws.push({ down: false, t: c.t, kind: 'release', cueId: c.id, beat: c.beat, action: c.action, optional: c.optional, hold, press, tap: null });

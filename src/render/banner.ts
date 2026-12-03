@@ -9,7 +9,7 @@
  *   or lower priority waits (one pending slot, newest wins) and shows when
  *   the current one ends, unless it is stale by then.
  */
-export const BANNER_PRI = { combo: 0, speed: 1, mode: 2, section: 3, overdrive: 3 } as const;
+export const BANNER_PRI = { combo: 0, style: 1, speed: 1, mode: 2, section: 3, overdrive: 3, boss: 3 } as const;
 const MERGE_SEC = 0.35;
 const STALE_SEC = 1.2;
 

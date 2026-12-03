@@ -78,9 +78,16 @@ export function solve(level: Level, opts: { grid?: number; maxNodes?: number; fr
   // cue schedule on the grid: desired held state per tick
   const cueAt = new Map<number, boolean>();
   const pressTicks = new Set<number>();
+  // ticks inside an authored hold (press -> paired release): prefer to keep holding in any mode (rails)
+  const holdTicks = new Set<number>();
   if (opts.cuePreference !== false) {
     for (const c of level.cues) if (!c.secret) cueAt.set(Math.round(c.beat * grid), c.edge === 'press');
     for (const c of level.cues) if (c.edge === 'press' && !c.secret) pressTicks.add(Math.round(c.beat * grid));
+    for (const c of level.cues) {
+      if (c.edge !== 'release' || c.pairOf === undefined || c.secret) continue;
+      const pr = level.cues[c.pairOf];
+      for (let k = Math.round(pr.beat * grid) + 1; k < Math.round(c.beat * grid); k++) holdTicks.add(k);
+    }
   }
   const required = (opts.requireShards ?? []).map((i) => {
     const o = level.objects.find((ob) => ob.kind === 'shard' && ob.index === i);
@@ -102,6 +109,7 @@ export function solve(level: Level, opts: { grid?: number; maxNodes?: number; fr
     let pref: boolean;
     if (cueAt.has(tick)) pref = cueAt.get(tick)!;
     else if (holdModes(mode)) pref = held;
+    else if (holdTicks.has(tick)) pref = held;
     else pref = false; // tap modes: release by default
     return [pref, !pref];
   };
@@ -110,7 +118,8 @@ export function solve(level: Level, opts: { grid?: number; maxNodes?: number; fr
     const p = s.player;
     let used = 0;
     for (let i = 0; i < s.used.length; i++) used += s.used[i];
-    return `${tick}|${Math.round(p.y * 32)}|${Math.round(p.vy * 8)}|${p.mode}|${p.gravity}|${p.mini ? 1 : 0}|${p.grounded ? 1 : 0}|${p.holding ? 1 : 0}|${p.dashLeft > 0 ? 1 : 0}|${used}`;
+    const tw = s.twin ? `${Math.round(s.twin.y * 32)}:${Math.round(s.twin.vy * 8)}` : '-';
+    return `${tick}|${Math.round(p.y * 32)}|${Math.round(p.vy * 8)}|${p.mode}|${p.gravity}|${p.mini ? 1 : 0}|${p.grounded ? 1 : 0}|${p.holding ? 1 : 0}|${p.dashLeft > 0 ? 1 : 0}|${p.rail}|${p.noAuto ? 1 : 0}|${tw}|${used}`;
   };
 
   let held = run.state.player.holding;

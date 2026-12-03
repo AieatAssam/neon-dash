@@ -12,8 +12,8 @@
  */
 import { PHYS, PLAYER_SIZE, PLAYER_SIZE_MINI, SIM_HZ, TILES_PER_BEAT } from './constants';
 import type {
-  BlockObj, CheckpointObj, Corridor, Cue, DecoObj, Level, LevelObject, Motion, PadObj, PitObj, PlayMode,
-  PortalEffect, PortalObj, PulseObj, RingKind, RingObj, SawObj, ShardObj, SpikeObj,
+  BeatBlockObj, BlockObj, BoltObj, BossObj, CheckpointObj, Corridor, CrusherObj, Cue, DecoObj, Level, LevelObject, Motion, PadObj, PitObj, PlayMode,
+  PortalEffect, PortalObj, PulseObj, RailObj, RingKind, RingObj, SawObj, ShardObj, SpikeObj, TeleportObj,
 } from './level';
 import type { SongChart } from './song';
 import { chartLengthBeats } from './song';
@@ -55,7 +55,7 @@ export interface Trace {
 }
 type Op = (ctx: Ctx, out: Draft[]) => void;
 
-interface PendingCue { beat: number; edge: 'press' | 'release'; action: Cue['action']; optional: boolean; hint: boolean; secret: boolean; pair?: number }
+interface PendingCue { beat: number; edge: 'press' | 'release'; action: Cue['action']; optional: boolean; hint: boolean; secret: boolean; pair?: number; style?: boolean }
 
 export class LevelBuilder {
   private ops: Op[] = [];
@@ -259,8 +259,9 @@ export class LevelBuilder {
     const remap = new Map<number, number>();
     order.forEach((o, newId) => remap.set(o.i, newId));
     const cues: Cue[] = order.map(({ c }, id) => ({
-      id, beat: c.beat, t: timeAtBeat(tl, c.beat), edge: c.edge, action: c.action, optional: c.optional || c.secret, hint: c.hint, secret: c.secret,
+      id, beat: c.beat, t: timeAtBeat(tl, c.beat), edge: c.edge, action: c.action, optional: c.optional || c.secret || !!c.style, hint: c.hint, secret: c.secret,
       ...(c.pair !== undefined ? { pairOf: remap.get(c.pair)! } : {}),
+      ...(c.style ? { style: true } : {}),
     }));
     const corridors: Corridor[] = this.corridorsDraft
       .map((c) => ({ ...c, x0: ctx.x(c.fromBeat), x1: ctx.x(c.toBeat) }))
@@ -288,6 +289,16 @@ function bounds(d: Draft): { xMin: number; xMax: number } {
     case 'pit': return { xMin: d.x, xMax: d.x + d.w };
     case 'spike': return { xMin: d.x - 0.5 * d.scale, xMax: d.x + 0.5 * d.scale };
     case 'ring': return { xMin: d.x - 1.2, xMax: d.x + 1.2 };
+    case 'beatblock': return { xMin: d.x, xMax: d.x + d.w };
+    case 'rail': return { xMin: d.x, xMax: d.x + d.w };
+    case 'crusher': return { xMin: d.x, xMax: d.x + d.w };
+    case 'boss': return { xMin: d.x, xMax: d.x + 0.5 };
+    case 'bolt': {
+      // live from fireBeat; it can only reach the player until shortly after hitBeat
+      const xa = d.x - (d.fireBeat - d.hitBeat) * d.vel;
+      const xb = d.x - 1.5 * d.vel;
+      return { xMin: Math.min(xa, xb, d.x) - d.r - 0.5, xMax: Math.max(xa, xb, d.x) + d.r + 0.5 };
+    }
     default: return { xMin: d.x - 0.6, xMax: d.x + 0.6 };
   }
 }
@@ -347,9 +358,10 @@ export class At {
   }
 
   /** Portal at this beat. Mode portals should sit on phrase (4-bar) boundaries. */
-  portal(effect: { mode: PlayMode } | { gravity: 'normal' | 'reverse' | 'toggle' } | { size: 'mini' | 'normal' } | { speed: number }, o: { y?: number; h?: number } = {}): this {
+  portal(effect: { mode: PlayMode } | { gravity: 'normal' | 'reverse' | 'toggle' } | { size: 'mini' | 'normal' } | { speed: number } | { twin: boolean }, o: { y?: number; h?: number } = {}): this {
     let eff: PortalEffect;
     if ('mode' in effect) eff = { type: 'mode', mode: effect.mode };
+    else if ('twin' in effect) eff = { type: 'twin', on: effect.twin };
     else if ('gravity' in effect) eff = { type: 'gravity', gravity: effect.gravity };
     else if ('size' in effect) eff = { type: 'size', mini: effect.size === 'mini' };
     else {
@@ -406,7 +418,89 @@ export class At {
     return this.add(({ x }) => ({ kind: 'deco', beat: this.beat, deco, x: x(this.beat) + (o.dx ?? 0), y: o.y ?? 0 }) satisfies Dist<DecoObj>);
   }
 
+  // ---------- wave 2 objects ----------
+
+  /**
+   * Beat block from this beat to `toBeat`: on during even beats ('A') or odd
+   * beats ('B'). role 'platform' catches the player while on; 'hazard' kills
+   * while on. Active between `from` and `to` (default: always).
+   */
+  beatBlock(toBeat: number, o: { y?: number; h?: number; ab?: 'A' | 'B'; role?: 'platform' | 'hazard'; from?: number; to?: number } = {}): this {
+    return this.add(({ x }) => ({
+      kind: 'beatblock', beat: this.beat, x: x(this.beat), y: o.y ?? 0, w: x(toBeat) - x(this.beat), h: o.h ?? 0.6,
+      ab: o.ab ?? 'A', role: o.role ?? 'platform', fromBeat: o.from ?? 0, toBeat: o.to ?? 1e6,
+    }) satisfies Dist<BeatBlockObj>);
+  }
+
+  /** Teleport gate at this beat: moves the player's bottom edge to `toY` (optionally flipping gravity). */
+  teleport(toY: number, o: { flip?: boolean; y?: number } = {}): this {
+    return this.add(({ x }) => ({ kind: 'teleport', beat: this.beat, x: x(this.beat), y: o.y ?? 1, toY, flip: !!o.flip }) satisfies Dist<TeleportObj>);
+  }
+
+  /** Boost rail from this beat to `toBeat`, top at y. Pair with grind() cues. */
+  rail(toBeat: number, o: { y?: number } = {}): this {
+    return this.add(({ x }) => ({ kind: 'rail', beat: this.beat, x: x(this.beat), y: o.y ?? 1.5, w: x(toBeat) - x(this.beat) }) satisfies Dist<RailObj>);
+  }
+
+  /**
+   * Crusher over the x range from this beat to `toBeat` (width), hanging from `top`
+   * and slamming to `bottom` every `every` beats at `phase` while phase starts fall
+   * in [from, to). Telegraphed `warn` (>= 1) beats ahead.
+   */
+  crusher(toBeat: number, o: { top: number; bottom?: number; every?: number; phase?: number; down?: number; warn?: number; from?: number; to?: number }): this {
+    return this.add(({ x }) => ({
+      kind: 'crusher', beat: this.beat, x: x(this.beat), w: x(toBeat) - x(this.beat), top: o.top, bottom: o.bottom ?? 0,
+      periodBeats: o.every ?? 4, phaseBeats: o.phase ?? this.beat, downBeats: o.down ?? 0.5, warnBeats: o.warn ?? 1,
+      fromBeat: o.from ?? this.beat - 8, toBeat: o.to ?? toBeat + 8,
+    }) satisfies Dist<CrusherObj>);
+  }
+
+  /** Boss entity from this beat to `toBeat` with named phases; `strikes` = finishing-blow rings. */
+  boss(toBeat: number, o: { name?: string; phases: Array<{ beat: number; name: string }>; strikes: number }): this {
+    return this.add(({ x }) => ({
+      kind: 'boss', beat: this.beat, name: o.name ?? 'THE CONDUCTOR', x: x(this.beat), fromBeat: this.beat, toBeat, phases: o.phases, strikes: o.strikes,
+    }) satisfies Dist<BossObj>);
+  }
+
+  /**
+   * Boss projectile that reaches the player's x exactly on THIS beat at height y,
+   * fired `lead` beats earlier from `screen` tiles ahead of the player (the boss).
+   */
+  bolt(o: { y?: number; r?: number; lead?: number; screen?: number; boss?: number } = {}): this {
+    const lead = o.lead ?? 4;
+    const screen = o.screen ?? 15;
+    return this.add(({ x }) => {
+      const xh = x(this.beat);
+      const x0 = x(this.beat - lead) + screen;
+      return {
+        kind: 'bolt', beat: this.beat, x: xh, y: o.y ?? 0.45, r: o.r ?? 0.45, hitBeat: this.beat, fireBeat: this.beat - lead,
+        vel: (x0 - xh) / lead, boss: o.boss ?? -1,
+      } satisfies Dist<BoltObj>;
+    });
+  }
+
+  /** Finishing-blow ring against the boss: a ring (press on this beat) that also lands a hit. */
+  strike(kind: RingKind = 'jump', o: { y?: number; hint?: boolean } = {}): this {
+    this.cue('press', 'ring', { hint: o.hint });
+    return this.add(({ x }) => ({ kind: 'ring', beat: this.beat, ring: kind, x: x(this.beat), y: o.y ?? 2.5, strike: true }) satisfies Dist<RingObj>);
+  }
+
   // ---------- cues (author the input moment) ----------
+
+  /**
+   * Beat flourish: an optional style cue on this beat. Pressing it does a trick
+   * (no jump) and scores STYLE.flourish; skipping it costs nothing. Keep it at
+   * least one beat from any other press cue, on safe straights or long air time.
+   */
+  flourish(o: { hint?: boolean } = {}): this {
+    this.L.pushCue({ beat: this.beat, edge: 'press', action: 'tap', optional: true, hint: o.hint ?? false, secret: false, style: true });
+    return this;
+  }
+
+  /** Boost rail grind: press (jump onto the rail) on this beat, hold, release on beat + `beats` to launch. */
+  grind(beats: number, o: { hint?: boolean } = {}): this {
+    return this.hold(beats, 'jump', { optional: false, hint: o.hint });
+  }
 
   /** Bare cue: an input edge expected on this beat. */
   cue(edge: 'press' | 'release', action: Cue['action'] = 'tap', o: { optional?: boolean; hint?: boolean; secret?: boolean } = {}): this {

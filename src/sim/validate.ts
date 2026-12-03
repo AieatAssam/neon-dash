@@ -53,6 +53,24 @@ export function validateLevel(level: Level, opts: { playtest?: boolean } = {}): 
       lastPress = c.beat;
     }
   }
+  // beat flourishes: on the beat grid, never in a hold mode, at least one beat from any other press
+  const modePortals = level.objects
+    .filter((o) => o.kind === 'portal' && o.portal.type === 'mode')
+    .map((o) => ({ beat: o.beat, mode: (o as { portal: { mode: string } }).portal.mode }))
+    .sort((a, b) => a.beat - b.beat);
+  const modeAt = (beat: number) => {
+    let m: string = level.startMode;
+    for (const mp of modePortals) if (mp.beat <= beat + 1e-6) m = mp.mode;
+    return m;
+  };
+  const presses = level.cues.filter((c) => c.edge === 'press' && !c.style);
+  for (const c of level.cues) {
+    if (!c.style) continue;
+    if (c.edge !== 'press') errors.push(`flourish cue ${c.id} must be a press`);
+    const m = modeAt(c.beat);
+    if (m === 'jet' || m === 'zig') errors.push(`flourish cue at beat ${c.beat} is in ${m} mode (holding drives the physics there)`);
+    for (const q of presses) if (Math.abs(q.beat - c.beat) < 1 - 1e-6) errors.push(`flourish cue at beat ${c.beat} is within a beat of the press cue at ${q.beat}`);
+  }
   const firstCue = level.cues.find((c) => !c.optional);
   if (firstCue && firstCue.beat < 8) warnings.push(`first cue at beat ${firstCue.beat}: give players at least 2 bars to settle`);
 
@@ -63,10 +81,13 @@ export function validateLevel(level: Level, opts: { playtest?: boolean } = {}): 
     switch (o.kind) {
       case 'portal': {
         const onBar = near(o.beat / bpb, Math.round(o.beat / bpb));
-        if (o.portal.type === 'mode' || o.portal.type === 'speed') {
+        if (o.portal.type === 'mode' || o.portal.type === 'speed' || o.portal.type === 'twin') {
           if (!onBar) errors.push(`${o.portal.type} portal at beat ${o.beat} is not on a bar line`);
           else if (Math.round(o.beat / bpb) % 4 !== 0) warnings.push(`${o.portal.type} portal at beat ${o.beat} is not on a 4-bar phrase boundary`);
         } else if (!near(o.beat * 2, Math.round(o.beat * 2))) errors.push(`portal at beat ${o.beat} off the half-beat grid`);
+        if (o.portal.type === 'twin' && o.portal.on && !level.corridors.some((c) => c.fromBeat <= o.beat + 1e-6 && c.toBeat > o.beat)) {
+          errors.push(`twin portal at beat ${o.beat} has no corridor ceiling`);
+        }
         if (o.portal.type === 'mode' && o.portal.mode !== 'runner') {
           if (!level.corridors.some((c) => c.fromBeat <= o.beat + 1e-6 && c.toBeat > o.beat)) {
             errors.push(`${o.portal.mode} portal at beat ${o.beat} has no corridor ceiling`);
@@ -85,6 +106,30 @@ export function validateLevel(level: Level, opts: { playtest?: boolean } = {}): 
         if (shardIdx.has(o.index)) errors.push(`duplicate shard index ${o.index}`);
         shardIdx.add(o.index);
         break;
+      case 'beatblock':
+        if (o.w <= 0 || o.h <= 0) errors.push(`beatblock #${o.id} is empty`);
+        break;
+      case 'crusher':
+        if (o.warnBeats < 1) errors.push(`crusher #${o.id} telegraph shorter than one beat`);
+        if (!near(o.phaseBeats * 2, Math.round(o.phaseBeats * 2))) errors.push(`crusher #${o.id} phase off the half-beat grid`);
+        if (o.bottom >= o.top) errors.push(`crusher #${o.id} bottom above top`);
+        break;
+      case 'bolt':
+        if (o.hitBeat - o.fireBeat < 1 - 1e-6) errors.push(`bolt #${o.id} fired less than a beat before it hits`);
+        if (!near(o.hitBeat * 4, Math.round(o.hitBeat * 4))) errors.push(`bolt #${o.id} hit beat ${o.hitBeat} off the quarter-beat grid`);
+        break;
+      case 'teleport': {
+        const cor = level.corridors.find((c) => o.x >= c.x0 && o.x < c.x1);
+        if (cor && (o.toY < 0 || o.toY > cor.ceilY - 1)) errors.push(`teleport #${o.id} exit ${o.toY} outside its corridor`);
+        if (!near(o.beat * 2, Math.round(o.beat * 2))) errors.push(`teleport at beat ${o.beat} off the half-beat grid`);
+        break;
+      }
+      case 'boss': {
+        const strikes = level.objects.filter((r) => r.kind === 'ring' && r.strike && r.beat >= o.fromBeat - 4 && r.beat <= o.toBeat + 4).length;
+        if (strikes !== o.strikes) errors.push(`boss #${o.id} expects ${o.strikes} strike rings, found ${strikes}`);
+        for (const ph of o.phases) if (!near(ph.beat / bpb, Math.round(ph.beat / bpb))) errors.push(`boss phase ${ph.name} not on a bar line`);
+        break;
+      }
       default:
         break;
     }

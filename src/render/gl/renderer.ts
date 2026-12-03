@@ -23,7 +23,7 @@ import { Canvas2DRenderer } from '../canvas2d/renderer';
 import { COLORS, hexToF, hslHex, skinId, themeFor, trailId, type Palette, type SkinId, type Theme, type TrailId } from '../palette';
 import type { Quality, Renderer, RenderStats, ViewState } from '../types';
 import { ShapeBatch } from './batch';
-import { Emitters, emitEvent, K, rgbOf, type FxHost, type RGB } from './fx';
+import { Emitters, emitEvent, K, rgbOf, STREAK_K, type FxHost, type RGB } from './fx';
 import { compile, createTarget, deleteTarget, pickFormat, type Program, type Target, type TargetFormat } from './glutil';
 import { GpuParticles } from './particles';
 import {
@@ -72,6 +72,8 @@ interface Popup {
 }
 
 const POPUPS = 24;
+/** Ghost runner colour: neutral lavender-white, kept under the bloom threshold by drawBody's ghost path. */
+const GHOST_COL = new Float32Array([0.55, 0.58, 0.75]);
 const GHOSTS = 8;
 const TRAIL_N = 40;
 
@@ -180,6 +182,9 @@ export class GLRenderer implements Renderer {
   private rotTo = 0;
   private rotSnapT = 1;
   private wasGrounded = true;
+  /** Beat-flourish spin: extra rotation easing from a full turn to 0. */
+  private spin = 0;
+  private spinT = 1;
   private spawnT = 0;
   private eq = new Float32Array(24);
   private eqTarget = new Float32Array(24);
@@ -816,6 +821,34 @@ export class GLRenderer implements Renderer {
       case 'complete':
         this.zoomPunch = reduced ? 0 : 0.05;
         break;
+      case 'closeCall':
+        this.popup('CLOSE!', K.great, p.x + 0.7, p.y + (p.gravity === 1 ? 2 : -1), 0.5, 0.55, false, true);
+        this.chroma = Math.max(this.chroma, reduced ? 0 : 2.5);
+        this.trauma = Math.min(1, this.trauma + 0.06);
+        break;
+      case 'flawless':
+        this.banners.push('FLAWLESS', K.perfect, BANNER_PRI.style, 1.1, 0.07, e.t);
+        this.exposurePulse = Math.max(this.exposurePulse, 0.5);
+        this.addFlash(v, 0.14, K.perfect, reduced);
+        break;
+      case 'streak': {
+        const c = STREAK_K[Math.min(STREAK_K.length - 1, e.tier - 1)];
+        this.banners.push(e.name, c, BANNER_PRI.style, 1, 0.065, e.t);
+        this.zoomPunch = Math.max(this.zoomPunch, reduced ? 0 : 0.03 + 0.01 * e.tier);
+        this.chroma = Math.max(this.chroma, reduced ? 0 : 2 + e.tier);
+        this.trauma = Math.min(1, this.trauma + 0.12 * e.tier);
+        break;
+      }
+      case 'flourish':
+        if (e.grade === 'perfect' || e.grade === 'great') {
+          this.spin = Math.PI * 2 * (p.gravity === 1 ? -1 : 1);
+          this.spinT = 0;
+          this.sx = 1.25;
+          this.sy = 1.25;
+          this.svx = this.svy = 0;
+          this.popup(`+${e.bonus}`, K.perfect, p.x - 0.5, p.y + (p.gravity === 1 ? 1.8 : -0.8), 0.5, 0.6, false, true);
+        }
+        break;
       default:
         break;
     }
@@ -1444,6 +1477,7 @@ export class GLRenderer implements Renderer {
       }
       this.wasGrounded = p.grounded;
       this.spawnT = Math.min(1, this.spawnT + dt / 0.18);
+      if (this.spinT < 1) this.spinT = Math.min(1, this.spinT + dt / 0.32);
       // histories
       if (p.alive && v.screen === 'play') {
         this.ghostAcc += dt;
@@ -1467,6 +1501,7 @@ export class GLRenderer implements Renderer {
     }
     // --- trail ribbons (batch)
     this.drawTrail(v, cx, cy);
+    this.drawGhost(v, dt);
     if (!p.alive) return;
     // --- afterimages
     const ghostsWanted = sk === 'ghost' ? 7 : v.overdrive || p.dashing ? 6 : !p.grounded ? 4 : 2;
@@ -1484,7 +1519,19 @@ export class GLRenderer implements Renderer {
     b.push(cx, cy, gs, gs, 0, Shape.Glow, pc[0] * gk, pc[1] * gk, pc[2] * gk, 1, 0, 0, 0, 0);
     // respawn fade-in
     const spawnA = this.spawnT;
-    this.drawBody(p.mode, sk, cx, cy, this.rot, this.sx, this.sy, half, pc, spawnA, false, v);
+    this.drawBody(p.mode, sk, cx, cy, this.rot + this.spinNow(), this.sx, this.sy, half, pc, spawnA, false, v);
+    // PERFECT streak aura: 2 orbiting stars per tier, below the bloom threshold
+    const tier = v.run.style?.tier ?? 0;
+    if (tier > 0) {
+      const c = STREAK_K[Math.min(STREAK_K.length - 1, tier - 1)];
+      const n = tier * 2;
+      const rr = half * 2.2;
+      for (let k = 0; k < n; k++) {
+        const a = v.realTime * 3.2 + (k / n) * Math.PI * 2;
+        const depth = Math.sin(a);
+        b.push(cx + Math.cos(a) * rr, cy + depth * rr * 0.45, 0.11, 0.11, a, Shape.Star, c[0] * 1.4, c[1] * 1.4, c[2] * 1.4, 0.65 + 0.35 * depth, 0, 0.08, 0, 0, 1);
+      }
+    }
     if (p.mode === 'jet' && p.holding) {
       const fl = 0.6 + 0.4 * Math.random();
       const ca = Math.cos(this.rot);
@@ -1507,9 +1554,28 @@ export class GLRenderer implements Renderer {
     const cy = p.y + half;
     const r = half * 1.55;
     b.push(cx, cy, r, r, 0, Shape.Circle, 0.02, 0.0, 0.05, 0.55 * this.spawnT, 0, 0, 1, 0);
-    b.push(cx, cy, half * 1.08 * this.sx, half * 1.08 * this.sy, this.rot, Shape.Box, 1.6, 1.6, 1.6, this.spawnT, 0.1, 0, 0, 0);
-    this.drawBody(p.mode, this.skin, cx, cy, this.rot, this.sx, this.sy, half, this.playerCol, this.spawnT, false, v);
+    const rot = this.rot + this.spinNow();
+    b.push(cx, cy, half * 1.08 * this.sx, half * 1.08 * this.sy, rot, Shape.Box, 1.6, 1.6, 1.6, this.spawnT, 0.1, 0, 0, 0);
+    this.drawBody(p.mode, this.skin, cx, cy, rot, this.sx, this.sy, half, this.playerCol, this.spawnT, false, v);
     return true;
+  }
+
+  /** Best-run ghost: a faint neutral outline behind the live player (no particles, no glow, no bloom). */
+  private ghostFade = 0;
+  private drawGhost(v: ViewState, dt: number): void {
+    const gh = v.ghost;
+    if (!gh || v.screen === 'menu') { this.ghostFade = 0; return; }
+    this.ghostFade = gh.alive ? 1 : Math.max(0, this.ghostFade - dt * 2.5);
+    if (this.ghostFade <= 0.01) return;
+    const half = (gh.mini ? 0.6 : 1) / 2;
+    const a = 0.3 * this.ghostFade;
+    this.drawBody(gh.mode, 'core', gh.x, gh.y + half, gh.rot, 1, 1, half, GHOST_COL, a, true, v);
+  }
+
+  private spinNow(): number {
+    if (this.spinT >= 1) return 0;
+    const k = this.spinT;
+    return this.spin * (1 - (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2));
   }
 
   private drawTrail(v: ViewState, cx: number, cy: number): void {

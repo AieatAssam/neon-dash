@@ -45,6 +45,9 @@ export const K = {
 
 const TAU = Math.PI * 2;
 const rnd = Math.random;
+/** PERFECT streak tier colours (ON BEAT, IN THE POCKET, LOCKED IN, PURE SIGNAL). */
+export const STREAK_K = [rgbOf('#ffe600'), rgbOf('#ff9a1a'), rgbOf('#ff2bd6'), rgbOf('#ffffff')];
+const tmpCol = new Float32Array(3);
 
 export interface FxHost {
   /** fx clock (s): particle time base. */
@@ -302,6 +305,82 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
       burst(h, B, n(h, 60), x, y, 2, 8, 1.2, 0.14, 0.0, h.hazard, 1.2, PS.Dot, 1.5, 2);
       ring(h, F, x, y, 0.5, 5, 0.4, K.white, 3);
       ring(h, F, x, y, 0.5, 9, 0.6, h.hazard, 2.4, 0.06);
+      break;
+    }
+    case 'closeCall': {
+      // a cyan-white snap off the player's side: small, fast, readable
+      const bk = h.burstK ?? 1;
+      burst(h, F, n(h, 18), cx, cy, 8, 18, 0.25, 0.07, 0.01, K.great, 2.2 * bk, PS.Streak, 5, 0, Math.PI * 0.6, Math.PI * 1.4);
+      burst(h, F, n(h, 8), cx, cy, 1, 4, 0.4, 0.1, 0.0, K.white, 2 * bk, PS.Sparkle, 3, 0, 0, TAU, 8);
+      ring(h, F, cx, cy, 0.4, 1.6, 0.22, K.great, 1.8 * bk);
+      break;
+    }
+    case 'flawless': {
+      // a golden curtain rises from the whole floor line and a slow halo wave (behind the gameplay)
+      const bk = h.burstK ?? 1;
+      const w = v.camera.viewW;
+      const cnt = n(h, 160);
+      for (let i = 0; i < cnt; i++) {
+        const x = v.camera.x - w * 0.55 + (i / cnt) * w * 1.1;
+        const c = i % 3 === 0 ? K.white : K.perfect;
+        B.emit(h.now, x, 0, (rnd() - 0.5) * 1.5, 5 + rnd() * 9, 1.2 + rnd() * 0.6, 0.12, 0.02, c[0] * 1.6 * bk, c[1] * 1.6 * bk, c[2] * 1.6 * bk, 1, i % 2 ? PS.Sparkle : PS.Streak, 1.2, 3, 0, (i / cnt) * 0.3);
+      }
+      ring(h, B, cx, cy, 0.5, 16, 0.9, K.perfect, 1.6 * bk);
+      ring(h, B, cx, cy, 0.5, 26, 1.2, K.white, 0.7 * bk, 0.12);
+      break;
+    }
+    case 'streak': {
+      // rising double helix around the player, denser per tier; PURE SIGNAL goes rainbow
+      const bk = h.burstK ?? 1;
+      const cnt = n(h, 30 + 30 * e.tier);
+      const col = STREAK_K[Math.min(STREAK_K.length - 1, e.tier - 1)];
+      for (let i = 0; i < cnt; i++) {
+        const a = (i / cnt) * TAU * 3 + (i & 1) * Math.PI;
+        const r = 0.9;
+        let c = i % 4 === 0 ? K.white : col;
+        if (e.tier >= 4) {
+          const hue = (i / cnt) % 1;
+          c = tmpCol;
+          c[0] = 0.5 + 0.5 * Math.cos(TAU * hue);
+          c[1] = 0.5 + 0.5 * Math.cos(TAU * (hue - 1 / 3));
+          c[2] = 0.5 + 0.5 * Math.cos(TAU * (hue - 2 / 3));
+        }
+        B.emit(h.now, cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.5, Math.cos(a) * 2, 4 + (i / cnt) * 8, 0.8, 0.12, 0.0, c[0] * 1.8 * bk, c[1] * 1.8 * bk, c[2] * 1.8 * bk, 1, PS.Sparkle, 1.5, -2, 0, (i / cnt) * 0.25);
+      }
+      ring(h, B, cx, cy, 0.5, 5 + 2 * e.tier, 0.5, col, 2 * bk);
+      break;
+    }
+    case 'streakLost':
+      burst(h, F, n(h, 12), cx, cy, 1, 4, 0.5, 0.08, 0.02, K.ok, 1.3, PS.Pixel, 2, 8, 0, TAU, 6);
+      break;
+    case 'flourish': {
+      if (e.grade !== 'perfect' && e.grade !== 'great') break;
+      // the trick: a star of sparkles flung off the spinning body
+      const bk = h.burstK ?? 1;
+      const cnt = n(h, 24);
+      for (let i = 0; i < cnt; i++) {
+        const a = (i / cnt) * TAU;
+        const c = i % 2 ? K.perfect : K.pink;
+        F.emit(h.now, cx + Math.cos(a) * 0.5, cy + Math.sin(a) * 0.5, Math.cos(a) * 9, Math.sin(a) * 9, 0.4, 0.12, 0.02, c[0] * 2 * bk, c[1] * 2 * bk, c[2] * 2 * bk, 1, PS.Sparkle, 4, 0, 10);
+      }
+      ring(h, F, cx, cy, 0.3, 2.4, 0.3, K.perfect, 2 * bk);
+      break;
+    }
+    case 'finale': {
+      if (!e.fullCombo) break;
+      const w = v.camera.viewW;
+      const c = e.allPerfect ? K.perfect : K.great;
+      for (let r = 0; r < (e.allPerfect ? 8 : 4); r++) {
+        const delay = 0.6 + r * 0.15;
+        const fx = v.camera.x + (rnd() - 0.5) * w * 0.9;
+        const fy = v.camera.y + v.camera.viewH * (0.1 + rnd() * 0.3);
+        const cnt = n(h, 60);
+        for (let i = 0; i < cnt; i++) {
+          const a = (i / cnt) * TAU;
+          F.emit(h.now, fx, fy, Math.cos(a) * 9, Math.sin(a) * 9, 1.3, 0.12, 0.02, c[0] * 2.4, c[1] * 2.4, c[2] * 2.4, 1, i % 3 ? PS.Streak : PS.Sparkle, 1.4, 5, 0, delay);
+        }
+        ring(h, F, fx, fy, 0.3, 5, 0.5, K.white, 2, delay);
+      }
       break;
     }
     case 'complete': {

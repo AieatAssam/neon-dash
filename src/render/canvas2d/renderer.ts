@@ -29,6 +29,8 @@ interface Popup { text: string; color: string; x: number; y: number; age: number
 const MODE_LABEL: Record<PlayMode, string> = { runner: 'RUN', jet: 'JET', flip: 'FLIP', zig: 'ZIG', hop: 'HOP' };
 const GRADE_COLORS: Record<string, string> = { perfect: COLORS.perfect, great: COLORS.great, ok: COLORS.ok, miss: COLORS.miss, off: COLORS.off };
 const RAINBOW = ['#ff2b6b', '#ff9a1a', '#ffe600', '#7dff3a', '#19f6ff', '#8a5cff'];
+/** PERFECT streak tier colours (ON BEAT, IN THE POCKET, LOCKED IN, PURE SIGNAL). */
+const STREAK_COLORS = ['#ffe600', '#ff9a1a', '#ff2bd6', '#ffffff'];
 const GHOSTS = 6;
 const TRAIL = 24;
 
@@ -78,6 +80,9 @@ export class Canvas2DRenderer implements Renderer {
   private svy = 0;
   private rot = 0;
   private rotTarget: number | null = null;
+  /** Beat-flourish spin: extra rotation that eases from a full turn to 0. */
+  private spin = 0;
+  private spinT = 1;
   private trail = new Float32Array(2 * TRAIL);
   private trailN = 0;
   private trailHead = 0;
@@ -454,6 +459,67 @@ export class Canvas2DRenderer implements Renderer {
           }
           break;
         }
+        case 'closeCall': {
+          // honest near miss: a cyan snap of sparks off the side that nearly touched
+          this.popups.push({ text: 'CLOSE!', color: '#7dfcff', x: p.x + 0.6, y: p.y + (p.gravity === 1 ? 1.9 : -0.9), age: 0, life: 0.55, size: 0.45, world: true });
+          const cy = p.y + p.size / 2;
+          for (let i = 0; i < 10; i++) P.spawn(p.x, cy + (R() - 0.5) * 0.6, -6 - R() * 7, (R() - 0.5) * 7, 0.28, 0.08, i % 3 ? C_TEAL : C_WHITE, PShape.Line, 0, 3);
+          this.trauma = Math.min(1, this.trauma + 0.06);
+          break;
+        }
+        case 'flawless': {
+          this.banners.push('FLAWLESS', COLORS.perfect, BANNER_PRI.style, 1.1, 0.9, e.t);
+          P.spawn(p.x, p.y + 0.5, 0, 0, 0.6, 0.6, C_PERFECT, PShape.Ring, 0, 0, 16);
+          const w = v.camera.viewW;
+          for (let i = 0; i < 36; i++) {
+            const x = v.camera.x - w * 0.5 + (i / 36) * w;
+            P.spawn(x, 0, (R() - 0.5) * 2, 6 + R() * 8, 0.9, 0.1, i % 2 ? C_PERFECT : C_WHITE, PShape.Square, 6, 1, 10);
+          }
+          this.addFlash(v, 0.15, COLORS.perfect);
+          break;
+        }
+        case 'streak': {
+          const col = STREAK_COLORS[Math.min(STREAK_COLORS.length - 1, e.tier - 1)];
+          this.banners.push(e.name, col, BANNER_PRI.style, 1, 0.8, e.t);
+          P.spawn(p.x, p.y + 0.5, 0, 0, 0.5, 0.5, C_PERFECT, PShape.Ring, 0, 0, 8 + 3 * e.tier);
+          const n = 10 + 8 * e.tier;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 4;
+            P.spawn(p.x + Math.cos(a) * 0.8, p.y + 0.5 + Math.sin(a) * 0.8, Math.cos(a) * 3, 3 + (i / n) * 6, 0.7, 0.1, i % 2 ? C_PERFECT : C_PINK, PShape.Dot, 0, 1);
+          }
+          this.trauma = Math.min(1, this.trauma + 0.15);
+          break;
+        }
+        case 'streakLost':
+          for (let i = 0; i < 8; i++) P.spawn(p.x, p.y + 0.5, (R() - 0.5) * 4, (R() - 0.5) * 4, 0.4, 0.08, C_OK, PShape.Square, 10, 2, 6);
+          break;
+        case 'flourish': {
+          if (e.grade === 'perfect' || e.grade === 'great') {
+            this.spin = Math.PI * 2 * (p.gravity === 1 ? -1 : 1);
+            this.spinT = 0;
+            this.sx = 1.2; this.sy = 1.2; this.svx = this.svy = 0;
+            const cy = p.y + p.size / 2;
+            for (let i = 0; i < 12; i++) {
+              const a = (i / 12) * Math.PI * 2;
+              P.spawn(p.x, cy, Math.cos(a) * 7, Math.sin(a) * 7, 0.35, 0.12, i % 2 ? C_PERFECT : C_WHITE, PShape.Square, 0, 4, 12);
+            }
+            this.popups.push({ text: `+${e.bonus}`, color: COLORS.perfect, x: p.x - 0.4, y: p.y + (p.gravity === 1 ? 1.7 : -0.7), age: 0, life: 0.6, size: 0.42, world: true });
+          }
+          break;
+        }
+        case 'finale':
+          if (e.fullCombo) {
+            for (let r = 0; r < (e.allPerfect ? 4 : 2); r++) {
+              const fx = v.camera.x + (R() - 0.5) * v.camera.viewW * 0.8;
+              const fy = v.camera.y + v.camera.viewH * (0.1 + R() * 0.25);
+              P.spawn(fx, fy, 0, 0, 0.7, 0.7, e.allPerfect ? C_PERFECT : C_TEAL, PShape.Ring, 0, 0, 12);
+              for (let i = 0; i < 24; i++) {
+                const a = (i / 24) * Math.PI * 2;
+                P.spawn(fx, fy, Math.cos(a) * 8, Math.sin(a) * 8, 1.1, 0.14, i % 2 ? C_PERFECT : C_WHITE, PShape.Line, 4, 1.4);
+              }
+            }
+          }
+          break;
         case 'complete':
           for (let r = 0; r < 4; r++) {
             const fx = v.camera.x + (R() - 0.3) * v.camera.viewW * 0.7;
@@ -1162,6 +1228,7 @@ export class Canvas2DRenderer implements Renderer {
       }
     }
     this.drawTrail(v, wx, wy, s, core);
+    this.drawGhost(v, wx, wy, s);
     if (!p.alive) return;
     // squash/stretch: damped spring with a little overshoot
     if (!frozen) {
@@ -1189,8 +1256,10 @@ export class Canvas2DRenderer implements Renderer {
         this.rot += (-p.vy * 0.012 - this.rot) * Math.min(1, dt * 10);
       }
       this.spawnT = Math.min(1, this.spawnT + dt / 0.18);
+      if (this.spinT < 1) this.spinT = Math.min(1, this.spinT + dt / 0.32);
     }
     const half = (size * s) / 2;
+    const spinNow = this.spinT < 1 ? this.spin * (1 - easeInOut(this.spinT)) : 0;
     // afterimages (outline only)
     const want = this.skin === 'ghost' ? 5 : v.overdrive || p.dashing ? 4 : !p.grounded ? 3 : 1;
     g.globalCompositeOperation = 'lighter';
@@ -1231,7 +1300,7 @@ export class Canvas2DRenderer implements Renderer {
     }
     g.save();
     g.translate(x, y);
-    g.rotate(this.rot);
+    g.rotate(this.rot + spinNow);
     g.scale(this.sx, this.sy * (p.gravity === -1 && p.mode !== 'runner' ? -1 : 1));
     g.globalAlpha = (sk === 'ghost' ? 0.6 + 0.2 * Math.sin(v.realTime * 9) : 1) * this.spawnT;
     g.lineJoin = 'round';
@@ -1299,11 +1368,50 @@ export class Canvas2DRenderer implements Renderer {
       for (let k = 0; k < 4; k++) g.fillRect(x + (k & 1 ? q : -q) - 2, y + (k & 2 ? q : -q) - 2, 4, 4);
     }
     if (p.mode === 'jet' && p.holding) this.drawGlow(COLORS.ringDrop, x - Math.cos(this.rot) * half * 1.1, y - Math.sin(this.rot) * half * 1.1, half * 1.4, 0.9);
+    // PERFECT streak aura: 2 orbiting sparks per tier (cheap glow sprites)
+    const tier = v.run.style?.tier ?? 0;
+    if (tier > 0) {
+      const col = STREAK_COLORS[Math.min(STREAK_COLORS.length - 1, tier - 1)];
+      const n = tier * 2;
+      const rr = half * 2.1;
+      g.globalCompositeOperation = 'lighter';
+      for (let k = 0; k < n; k++) {
+        const a = v.realTime * 3.2 + (k / n) * Math.PI * 2;
+        this.drawGlow(col, x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.55, s * 0.32, 0.75);
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
     if (p.dashing) {
       g.globalCompositeOperation = 'lighter';
       for (let k = 1; k < 5; k++) this.drawGlow(COLORS.ringDash, x - k * s * 0.5, y, half * 1.5, 0.3);
       g.globalCompositeOperation = 'source-over';
     }
+  }
+
+  /** Best-run ghost: a faint dashed outline behind the live player, no particles, no glow. */
+  private ghostFade = 0;
+  private drawGhost(v: ViewState, wx: (x: number) => number, wy: (y: number) => number, s: number): void {
+    const gh = v.ghost;
+    if (!gh || v.screen === 'menu') { this.ghostFade = 0; return; }
+    this.ghostFade = gh.alive ? 1 : Math.max(0, this.ghostFade - Math.min(0.05, v.dt) * 2.5);
+    if (this.ghostFade <= 0.01) return;
+    const g = this.g;
+    const size = gh.mini ? 0.6 : 1;
+    const half = (size * s) / 2;
+    g.save();
+    g.translate(wx(gh.x), wy(gh.y + size / 2));
+    g.rotate(gh.rot);
+    g.scale(1, gh.gravity === -1 && gh.mode !== 'runner' ? -1 : 1);
+    g.globalAlpha = 0.34 * this.ghostFade;
+    g.globalCompositeOperation = 'source-over';
+    g.strokeStyle = '#dfe6ff';
+    g.lineWidth = Math.max(1.2, s * 0.05);
+    g.setLineDash([Math.max(2, s * 0.14), Math.max(2, s * 0.1)]);
+    this.bodyPath(gh.mode, half);
+    g.stroke();
+    g.setLineDash([]);
+    g.restore();
+    g.globalAlpha = 1;
   }
 
   /** Body outline path for a mode (current transform, centred). */

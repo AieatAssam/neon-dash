@@ -81,6 +81,8 @@ export const PHYS = {
   ring: { jump: 9.2, flip: 6, drop: 16 },
   /** Dash ring: straight horizontal glide for this many beats. */
   dashBeats: 1,
+  /** Boost rail: launch speed on release (same as a jump pad: 1.5 beats of air from the rail). */
+  rail: { launch: 13.8 },
 } as const;
 
 /** Spike hitbox (fraction of the spike's visual size): a narrow core, tips are harmless. */
@@ -89,3 +91,30 @@ export const SPIKE_HITBOX = { w: 0.26, h: 0.5 } as const;
 /** Death below this y (tiles) or above this when no ceiling. */
 export const WORLD_MIN_Y = -4;
 export const WORLD_MAX_Y = 40;
+
+/**
+ * Style scoring (all deterministic, emitted as events). Bonuses are added to
+ * the score and tracked separately in `RunState.style`.
+ */
+export const STYLE = {
+  /** A hazard passed with less than this true hitbox clearance (tiles) is a CLOSE CALL. */
+  closeCallTiles: 0.22,
+  /** Close call bonus before the combo multiplier. */
+  closeCallScore: 50,
+  /** Flawless section: every judged cue PERFECT/GREAT, no OK/MISS/OFF, at least this many cues. */
+  flawlessMinCues: 4,
+  /** Flawless section bonus per judged cue in it (not multiplied). */
+  flawlessPerCue: 60,
+  /** PERFECT streak tiers: bonus on reaching the tier, then an extra per PERFECT while in it. */
+  streakTiers: [
+    { at: 10, name: 'ON BEAT', bonus: 500, perPerfect: 20 },
+    { at: 25, name: 'IN THE POCKET', bonus: 1500, perPerfect: 40 },
+    { at: 50, name: 'LOCKED IN', bonus: 4000, perPerfect: 80 },
+    { at: 100, name: 'PURE SIGNAL', bonus: 10000, perPerfect: 150 },
+  ],
+  /** Beat flourish (optional style cue) bonus per grade, before the multiplier. */
+  flourish: { perfect: 400, great: 200, ok: 40 },
+  /** End-of-level bonuses: no MISS/OFF (full combo); additionally no GREAT/OK (all perfect). */
+  fullCombo: 5000,
+  allPerfect: 10000,
+} as const;

@@ -194,8 +194,24 @@ Every event has `step` and `t` (song time).
 | pad / ring / portal | objId, kind, x, y | |
 | mode / gravity / speed / size | new value | |
 | checkpoint | objId, x | |
-| death | cause spike/saw/crash/pulse/fall, objId, x, y | shatter, retry |
+| death | cause spike/saw/crash/pulse/fall/beatblock/crusher/bolt, objId, x, y, twin? | shatter, retry |
 | complete | results: RunResults | results screen |
+| closeCall | objId, x, y, dist, bonus | style FX "CLOSE!", SFX |
+| flawless | index, name, cues, bonus | section-boundary celebration |
+| streak | tier 1..4, name, streak, bonus | tier banner, aura |
+| streakLost | streak, tier | small shatter |
+| flourish | cueId, grade, x, y, bonus | spin trick, sparkle |
+| finale | fullCombo, allPerfect, bonus | fires just before `complete` |
+| teleport | objId, x, fromY, toY, flip | gate flash |
+| rail | objId, phase on/launch/off, x, y | grind sparks, launch |
+| twin | on, x, y | twin appears / merges |
+| boss | objId, phase (-1 = gone), name | boss phase change |
+| bossFire | objId, boltId, x, y, hitBeat | boss "call" note |
+| bossHit | objId, n, of, defeated, x, y | finishing blows |
+
+Style scoring (section 15) adds `RunResults.fullCombo?`, `allPerfect?` and
+`style?: { score, closeCalls, flawless, bestStreak, bestTier, flourishes, bossHits }`
+(the style score is already inside `score`).
 
 ## 7. Level DSL (`src/sim/dsl.ts`)
 
@@ -214,6 +230,11 @@ L.at(beat)                // cursor at a beat; every method returns the cursor f
   .saw({y, r, move}) .pad({kind, dir}) .pit(beats) .pulse(toBeat, {...}) .deco(name)
   .portal({mode}|{gravity}|{size}|{speed}) .speed(mult) .corridor(toBeat, ceilY)
   .shard(index, {y}) .checkpoint()
+  .flourish()             // optional beat-flourish style cue (section 15)
+  .beatBlock(toBeat, {y, h, ab:'A'|'B', role:'platform'|'hazard', from, to})
+  .teleport(toY, {flip, y}) .rail(toBeat, {y}) .grind(beats)   // section 16
+  .portal({twin: true|false}) .crusher(toBeat, {top, bottom, every, phase, down, warn})
+  .boss(toBeat, {name, phases, strikes}) .bolt({y, r, lead, screen}) .strike(kind, {y})
 L.trace()                 // run the cue bot and return the on-beat path: y(beat), range(a,b)
 L.tunnel(a, b, trace, {gap, ceil, every, style})   // fit floor/ceiling blocks around the path
 L.beatLasers(a, b, trace, {ceil, every, on, margin}) // pulses that avoid the path
@@ -786,3 +807,49 @@ envelope fitting), `assemble.ts` (planner/assembler), `verify.ts`, `proof.ts`,
 
   All four are implemented in `Game` (`growEndless()` runs before every sim
   step, including the steps an input or `seek` triggers).
+
+## 15. Style scoring (`src/sim/run.ts`, `STYLE` in `constants.ts`)
+
+Everything is deterministic sim state (`RunState.style`, snapshotted) and is
+emitted as events; renderers celebrate, the sim decides.
+
+- **CLOSE CALL** (`closeCall`): the true clearance between the player's hazard
+  box and a hazard's real hitbox (spike core, saw circle, active pulse /
+  beat block / crusher / bolt) is tracked per object (`RunState.near`). When
+  the hazard is passed alive and the closest clearance was under
+  `STYLE.closeCallTiles` (0.22 tiles), +50 x multiplier. Never faked: a perfect
+  on-beat line almost never grazes (the cue bot gets 0 on every level), a
+  hazard that kills you never counts, and each object counts once.
+- **FLAWLESS** (`flawless`): a song section whose judged cues (at least 4)
+  were all PERFECT/GREAT (no OK, MISS or OFF) pays 60 per cue. It fires on the
+  section boundary (just before that `section` event, so banners merge as
+  "DROP · FLAWLESS") and at the end of the level for the last section.
+- **PERFECT streaks** (`streak`, `streakLost`): consecutive non-auto PERFECTs.
+  Tiers ON BEAT (10), IN THE POCKET (25), LOCKED IN (50), PURE SIGNAL (100)
+  pay 500/1500/4000/10000 on reaching them and 20/40/80/150 per further
+  PERFECT (x2 in overdrive). Anything else ends the streak. Renderers show an
+  orbiting aura (2 sparks per tier).
+- **Beat flourish** (`flourish`, `Cue.style`): optional style cues authored with
+  `L.at(b).flourish()` on safe straights or during long air time. A press judged
+  against one does a trick (a full spin) instead of the mode action: no jump,
+  flip, hop or ring, and no auto-jump while it is held. PERFECT 400 / GREAT 200 /
+  OK 40 x multiplier. Skipping costs nothing (optional, never a MISS); a press
+  outside the window is an ordinary OFF. Validator: presses only, not in jet or
+  zig, at least one beat from any other press cue. The cue bot and the
+  playtest bots press them.
+- **End bonuses** (`finale`, then `complete`): FULL COMBO (no MISS, no OFF)
+  +5000, ALL PERFECT (also no GREAT/OK) +10000 more. `RunResults.fullCombo`,
+  `allPerfect` and `style` carry the summary.
+- Ranks are unchanged (accuracy only). Optional cues count toward accuracy only
+  when pressed, so flourishes can only help an S+ run's score, not its rank.
+
+Renderers: the GL tier gives every style event GPU particles (close-call
+sparks, golden flawless curtain, helix per streak tier, flourish star, end
+fireworks) on the back layer except the small close-call snap; Canvas 2D draws
+cheap equivalents (a few lines/rings) and the same banners. Banners use
+`BANNER_PRI.style`.
+
+**Ghost** (`ViewState.ghost`, app-built): both renderers draw it before the live
+player as a faint neutral outline of the mode body (Canvas: dashed stroke,
+alpha 0.34; GL: outline-only body, alpha 0.3), with no particles, glow or
+trail, and fade it out over 0.4 s once `alive` is false.
