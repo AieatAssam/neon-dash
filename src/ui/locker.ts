@@ -132,10 +132,10 @@ export class Locker {
 
   private tile(it: CosmeticItem, equipped: boolean): string {
     const ok = this.unlocked(it.id);
-    return `<button class="tile${ok ? '' : ' locked'}${equipped ? ' on' : ''}" data-id="${it.id}" role="option" aria-selected="${equipped}"
+    return `<button class="tile${ok ? '' : ' locked'}${!ok && it.price ? ' priced' : ''}${equipped ? ' on' : ''}" data-id="${it.id}" role="option" aria-selected="${equipped}"
       aria-label="${esc(it.name)}${ok ? (equipped ? ', equipped' : '') : `, locked: ${esc(this.how(it))}`}">
       <canvas width="64" height="64" data-skin="${it.kind === 'skin' ? it.id : 'core'}" data-trail="${it.kind === 'trail' ? it.id : ''}"></canvas>
-      <span>${esc(it.name)}</span>${ok ? '' : '<em aria-hidden="true">LOCKED</em>'}
+      <span>${esc(it.name)}</span>${ok ? '' : `<em aria-hidden="true">${it.price ? `${it.price} V` : 'LOCKED'}</em>`}
     </button>`;
   }
 

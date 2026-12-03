@@ -574,9 +574,10 @@ input[type="range"]:disabled { opacity: .35; }
 }
 
 /* ------------------------------------------------------------------ wave 2: HUD extras */
-/* callout slot: one line under the combo (close call, flawless, streak tiers, flourish, ghost splits, hints) */
-.callout { position: absolute; left: 0; top: 100%; margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 4px 12px 5px; background: rgba(7, 2, 15, .78); box-shadow: inset 3px 0 0 var(--ck, var(--cyan)); transform: skewX(-12deg); white-space: nowrap; max-width: min(78vw, 360px); }
-.callout b { font-weight: 900; font-size: 19px; letter-spacing: .06em; color: var(--ck, var(--cyan)); line-height: 1.05; }
+/* callout slot: one line in the right column (ghost splits, hints; style events only when the renderer cannot banner them).
+   It sits beside the score column, never in the band the renderer keeps for its centred banner. */
+.callout { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; padding: 3px 12px 4px; background: rgba(7, 2, 15, .78); box-shadow: inset -3px 0 0 var(--ck, var(--cyan)); transform: skewX(-12deg); white-space: nowrap; max-width: min(56vw, 320px); text-align: right; }
+.callout b { font-weight: 900; font-size: 16px; letter-spacing: .06em; color: var(--ck, var(--cyan)); line-height: 1.05; }
 .callout small { font-family: var(--f-body); font-size: 11.5px; font-weight: 700; letter-spacing: .04em; color: var(--ink); white-space: normal; }
 .callout small:empty { display: none; }
 .callout[data-k="close"] { --ck: var(--amber); }
@@ -587,7 +588,7 @@ input[type="range"]:disabled { opacity: .35; }
 .callout[data-k="race"].behind { --ck: var(--hot); }
 .callout[data-k="boss"] { --ck: var(--hot); }
 .callout[data-k="hint"] { --ck: #fff; background: rgba(20, 6, 40, .92); box-shadow: inset 0 0 0 2px var(--pink); padding: 6px 14px 7px; }
-.callout[data-k="hint"] b { font-size: 22px; color: #fff; }
+.callout[data-k="hint"] b { font-size: 18px; color: #fff; }
 .callout[data-k="hint"] small { font-size: 12.5px; max-width: 30ch; }
 /* boss bar: under the progress bar */
 .boss { position: absolute; left: 0; right: 60px; top: 30px; display: flex; align-items: center; gap: 8px; }
@@ -628,6 +629,10 @@ input[type="range"]:disabled { opacity: .35; }
 .nav-badge:empty { display: none; }
 .nav-badge.all { background: var(--acid); }
 .menu-nav { max-width: 520px; }
+.nav-btn { flex: 1 1 0; min-width: 0; }
+/* five or more entries (EDITOR and other registerMenuEntry buttons): tighter labels so all fit at 360 px */
+.menu-nav:has(> .nav-btn:nth-of-type(5)) { gap: 2px; }
+.menu-nav:has(> .nav-btn:nth-of-type(5)) .nav-btn { font-size: 11px; letter-spacing: .06em; padding: 6px 0; }
 .car-dots { gap: 6px; }
 .car-dots i { cursor: pointer; padding: 0; box-sizing: content-box; border: 10px solid transparent; border-width: 10px 2px; background-clip: padding-box; }
 .car-dots i.secret { background-color: rgba(255, 210, 63, .3); }
@@ -702,6 +707,9 @@ input[type="range"]:disabled { opacity: .35; }
 
 /* ------------------------------------------------------------------ wave 2: results */
 .res-seals:empty, .res-missions:empty { display: none; }
+.res-sealrow { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+.res-sharebtns { display: flex; gap: 8px; margin-left: auto; }
+.res-sharebtns .btn.small { padding: 0 14px; font-size: 13px; }
 .seal { display: inline-block; font-family: var(--f-display); font-stretch: condensed; font-weight: 900; font-size: 15px; letter-spacing: .16em; padding: 4px 12px; color: #0f1a00; background: var(--acid); transform: skewX(-12deg) rotate(-2deg); box-shadow: 0 0 18px rgba(182, 255, 46, .55); }
 .seal.ap { background: linear-gradient(100deg, var(--cyan), var(--acid), var(--amber)); }
 .res-missions { display: flex; flex-direction: column; gap: 4px; }
@@ -724,9 +732,10 @@ input[type="range"]:disabled { opacity: .35; }
 .res-share-msg:empty { display: none; }
 .res-goal { max-width: none; }
 .results.replay .res-title { color: var(--amber); }
-.results .res-missions, .results .res-seals, .results .res-share, .results .res-goal { transition: opacity 220ms ease-out, transform 260ms cubic-bezier(.2, .9, .3, 1); }
+.results .res-missions, .results .res-seals, .results .res-sharebtns, .results .res-share, .results .res-goal { transition: opacity 220ms ease-out, transform 260ms cubic-bezier(.2, .9, .3, 1); }
 .results[data-stage="0"] .res-missions, .results[data-stage="1"] .res-missions, .results[data-stage="2"] .res-missions, .results[data-stage="3"] .res-missions,
 .results[data-stage="0"] .res-seals, .results[data-stage="1"] .res-seals, .results[data-stage="2"] .res-seals,
+.results[data-stage="0"] .res-sharebtns, .results[data-stage="1"] .res-sharebtns, .results[data-stage="2"] .res-sharebtns, .results[data-stage="3"] .res-sharebtns, .results[data-stage="4"] .res-sharebtns, .results[data-stage="5"] .res-sharebtns,
 .results[data-stage="0"] .res-share, .results[data-stage="1"] .res-share, .results[data-stage="2"] .res-share, .results[data-stage="3"] .res-share, .results[data-stage="4"] .res-share, .results[data-stage="5"] .res-share,
 .results[data-stage="0"] .res-goal, .results[data-stage="1"] .res-goal, .results[data-stage="2"] .res-goal, .results[data-stage="3"] .res-goal, .results[data-stage="4"] .res-goal, .results[data-stage="5"] .res-goal { opacity: 0; transform: translateY(8px); }
 
@@ -735,7 +744,7 @@ input[type="range"]:disabled { opacity: .35; }
 .tiles-text { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
 .ttile { flex-direction: row; justify-content: space-between; gap: 6px; min-height: 44px; padding: 6px 10px; font-size: 13px; text-align: left; }
 .ttile em { position: static; font-size: 10px; }
-.ttile.priced em { color: var(--amber); }
+.tile.priced em { color: var(--amber); }
 .ttile.on em { color: var(--acid); }
 .locker-info em.buy { color: var(--amber); }
 @media (orientation: landscape) and (max-height: 540px) {
@@ -748,4 +757,5 @@ input[type="range"]:disabled { opacity: .35; }
 @media (max-height: 700px) and (orientation: portrait) {
   .next-goal { font-size: 12.5px; }
   .card-missions { min-height: 0; }
+  .card-missions { display: none; }
 }

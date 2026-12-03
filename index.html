@@ -32,7 +32,6 @@
     <div class="hud-left">
       <div class="score" id="score">0</div>
       <div class="combo" id="combo"><b class="mult" id="mult" data-m="1">×1</b><span class="combo-n" id="comboNum">0</span><small>COMBO</small></div>
-      <div class="callout" id="callout" hidden aria-live="polite"><b id="calloutText"></b><small id="calloutSub"></small></div>
     </div>
     <div class="hud-right">
       <div class="pips" id="pips" aria-label="Shards"><i></i><i></i><i></i></div>
@@ -40,6 +39,7 @@
       <div class="badge" id="practiceBadge" hidden>PRACTICE <span id="cpLabel"></span></div>
       <div class="badge twin-badge" id="twinBadge" hidden>TWIN</div>
       <div class="target" id="target" hidden><span class="target-text" id="targetText"></span><span class="target-track"><i id="targetFill"></i></span></div>
+      <div class="callout" id="callout" hidden aria-live="polite"><b id="calloutText"></b><small id="calloutSub"></small></div>
     </div>
     <div class="hud-bottom">
       <div class="beat" id="beat" aria-hidden="true"><i class="beat-ring" id="beatRing"></i><i class="beat-core" id="beatCore"></i></div>
@@ -170,15 +170,19 @@
         <div class="cell"><b id="resShards" class="res-shards"><i></i><i></i><i></i></b><small>SHARDS</small></div>
       </div>
       <div class="res-counts" id="resCounts"></div>
-      <div class="res-seals" id="resSeals"></div>
+      <div class="res-sealrow">
+        <div class="res-seals" id="resSeals"></div>
+        <div class="res-sharebtns">
+          <button class="btn small" id="resShareBtn" aria-label="Share result card">SHARE</button>
+          <button class="btn small" id="resLinkBtn" hidden aria-label="Copy a challenge link">CHALLENGE</button>
+        </div>
+      </div>
       <div class="res-missions" id="resMissions"></div>
       <div class="res-offset" id="resOffset"></div>
       <div class="res-unlocks" id="resUnlocks"></div>
       <p class="next-goal res-goal" id="resGoal" hidden><span class="ng-k">NEXT</span><span id="resGoalText"></span></p>
       <div class="res-share" id="resShare">
         <span class="res-titleline" id="resTitleLine"></span>
-        <button class="btn small" id="resShareBtn">SHARE CARD</button>
-        <button class="btn small" id="resLinkBtn" hidden>CHALLENGE LINK</button>
         <span class="res-share-msg" id="resShareMsg" aria-live="polite"></span>
       </div>
     </div>

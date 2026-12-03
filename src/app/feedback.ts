@@ -39,7 +39,7 @@ export const HAPTICS = {
  * until its sound exists.
  */
 const WAVE2_SFX: Record<string, string> = {
-  closeCall: 'closeCall', flawless: 'flawless', streak: 'streak', flourish: 'flourish', teleport: 'teleport',
+  closeCall: 'closeCall', flawless: 'flawless', flourish: 'flourish', teleport: 'teleport',
   twin: 'twin', boss: 'bossPhase', bossFire: 'bossTelegraph', bossHit: 'bossHit',
 };
 
@@ -90,9 +90,14 @@ export function sfxFor(e: SimEvent, ctx: FeedbackContext): SfxCall[] {
       return [{ name: 'complete', gain: 0.7 }];
     default: {
       const t = e.type as string;
-      const x = e as unknown as { phase?: string | number; defeated?: boolean; on?: boolean };
-      if (t === 'rail') return x.phase === 'launch' ? [{ name: 'railLaunch' as SfxName, gain: 0.5 }] : x.phase === 'on' ? [{ name: 'rail' as SfxName, gain: 0.35 }] : [];
-      if (t === 'bossHit' && x.defeated) return [{ name: 'bossDefeated' as SfxName, gain: 0.8 }];
+      const x = e as unknown as { phase?: string | number; defeated?: boolean; on?: boolean; tier?: number };
+      if (t === 'rail') return x.phase === 'launch' ? [{ name: 'railLaunch' as SfxName, gain: 0.5 }] : x.phase === 'on' ? [{ name: 'railStart' as SfxName, gain: 0.35 }] : [];
+      if (t === 'bossHit' && x.defeated) return [{ name: 'bossDefeat' as SfxName, gain: 0.8 }];
+      if (t === 'boss' && typeof x.phase === 'number' && x.phase < 0) return [];
+      if (t === 'streak') {
+        const tiers = ['streak10', 'streak25', 'streak50', 'streak100'];
+        return [{ name: tiers[Math.max(0, Math.min(3, (x.tier ?? 1) - 1))] as SfxName, gain: 0.55 }];
+      }
       if (t === 'twin' && x.on === false) return [];
       const n = WAVE2_SFX[t];
       return n ? [{ name: n as SfxName, gain: t === 'closeCall' || t === 'flourish' ? 0.4 : 0.55 }] : [];

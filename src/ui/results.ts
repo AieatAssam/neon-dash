@@ -185,6 +185,7 @@ export class Results {
     $('resTitleLine').innerHTML = `<small>TITLE</small><b>${esc(title)}</b>${meta?.volts ? `<em>+${meta.volts} volts</em>` : ''}`;
     $('resShareMsg').textContent = '';
     $('resShare').hidden = replay;
+    $('resShareBtn').hidden = replay;
     const k = this.game.kind;
     $('resLinkBtn').hidden = r.practice || replay || !(k === 'daily' || k === 'remix' || k === 'campaign');
     const goal = replay ? null : nextGoal(ids, { levelId: r.levelId, results: r, ghostScore: gh && gh.label !== 'RIVAL' ? gh.rec.score : null });

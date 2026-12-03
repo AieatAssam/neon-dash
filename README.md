@@ -90,6 +90,24 @@ timing variations before it is used, and each level is checked by a bot.
 | 4 | Acid Rain | 144 | harder | runner, jet, zig (+mini) |
 | 5 | Overclock | 156 | insane | all five |
 
+### Ghosts, missions and daily quests
+
+- **Ghost racing**: your best run (or your last, in Settings) races beside
+  you, and each section boundary tells you where you stand ("+1,240 vs
+  BEST"). Replays are exact: WATCH REPLAY on a level card plays your best
+  run back.
+- **Missions**: three per level (accuracy, all shards, a FLAWLESS drop, ...)
+  that pay volts, spent in the Locker on skins, trails, death effects and
+  titles.
+- **Daily quests**: three new ones every day, with a quest streak. Missing a
+  day only restarts the streak.
+- **Seals and titles**: FULL COMBO and ALL PERFECT seals per level, titles
+  like ON THE GRID and METRONOME on your results and share card.
+- **Share and challenge**: a result card image to share, and challenge links
+  that put a score to beat (and your ghost) on a friend's HUD.
+- A secret level opens with shards; NEXT GOAL on the menu and results always
+  names the nearest thing to go for.
+
 ### Calibration
 
 Bluetooth headphones and some phones play audio late. Settings, then

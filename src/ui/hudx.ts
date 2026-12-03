@@ -2,10 +2,12 @@
  * HUD extras for wave 2 (owned by Hud, same rules: text only on change,
  * per-frame writes transform/opacity only, pops through WAAPI):
  *
- * - callout slot under the combo: ONE line at a time (CLOSE CALL, FLAWLESS
- *   SECTION, PERFECT streak tier names, flourish +score, ghost race splits,
- *   one-time hints for new mechanics). It is a HUD line, not a screen banner,
- *   so it never competes with the renderer's single screen banner.
+ * - callout slot under the combo: ONE line at a time (ghost race splits,
+ *   one-time hints for new mechanics). CLOSE CALL / FLAWLESS / streak tiers /
+ *   flourish +score / boss hits are drawn by the renderer's single banner
+ *   when the sim reports them (SIM_STYLE); the HUD only shows them as a
+ *   fallback for a sim without style events, so the screen never says the
+ *   same thing twice.
  * - boss HP / phase bar under the progress bar (boss state read defensively
  *   from the view/run state or from boss events),
  * - TWIN indicator, REPLAY state, challenge target bar,
@@ -163,7 +165,7 @@ export class HudExtras {
     E.calloutSub.textContent = c.sub ?? '';
     E.callout.hidden = false;
     E.callout.style.opacity = '1';
-    pop(E.callout, reducedMotion() ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'translateX(-14px) skewX(-12deg)', opacity: 0 }, { transform: 'translateX(0) skewX(-12deg)', opacity: 1 }], 160, 'ease-out');
+    pop(E.callout, reducedMotion() ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'translateX(14px) skewX(-12deg)', opacity: 0 }, { transform: 'translateX(0) skewX(-12deg)', opacity: 1 }], 160, 'ease-out');
   }
 
   /** Ghost race split at a section boundary. */
@@ -197,23 +199,25 @@ export class HudExtras {
         this.el.twin.hidden = !on;
         continue;
       }
+      // the renderer banners sim style events itself: track state, show nothing twice
+      const quiet = SIM_STYLE;
       const bonus = Number(x.bonus ?? x.score ?? 0);
       const plus = bonus > 0 ? `+${fmt(bonus)}` : '';
       if (type === 'closeCall' || type === 'close-call') {
-        this.push({ kind: 'close', text: 'CLOSE CALL', sub: plus, ms: 700, prio: 1 });
+        if (!quiet) this.push({ kind: 'close', text: 'CLOSE CALL', sub: plus, ms: 700, prio: 1 });
       } else if (type === 'flawless' || type === 'flawlessSection') {
         this.simFlawless = true;
         const nm = typeof x.name === 'string' ? x.name.toUpperCase() : '';
-        this.push({ kind: 'flawless', text: 'FLAWLESS SECTION', sub: [nm, plus].filter(Boolean).join('  '), ms: 1500, prio: 4 });
+        if (!quiet) this.push({ kind: 'flawless', text: 'FLAWLESS SECTION', sub: [nm, plus].filter(Boolean).join('  '), ms: 1500, prio: 4 });
       } else if (type === 'streak' || type === 'perfectStreak') {
         this.simStreak = true;
         const n = Number(x.streak ?? x.count ?? 0);
         const name = typeof x.name === 'string' ? x.name : [...STREAK_TIERS].reverse().find(([k]) => n >= k)?.[1] ?? 'STREAK';
-        this.tier(n, name, plus);
+        if (!quiet) this.tier(n, name, plus);
       } else if (type === 'flourish' || type === 'beatFlourish') {
-        this.push({ kind: 'flourish', text: 'FLOURISH', sub: plus, ms: 650, prio: 1 });
+        if (!quiet) this.push({ kind: 'flourish', text: 'FLOURISH', sub: plus, ms: 650, prio: 1 });
       } else if (type.startsWith('boss')) {
-        this.bossEvt(type, x);
+        this.bossEvt(type, x, quiet);
       } else if (e.type === 'section') {
         // derived flawless banner when the sim does not report one: previous section had >= 4 hits, no OK/MISS/OFF
         const t = g.tracker;
@@ -229,7 +233,7 @@ export class HudExtras {
     this.push({ kind: 'streak', text: name.toUpperCase(), sub: `${n} PERFECTS IN A ROW${plus ? `  ${plus}` : ''}`, ms: 1100, prio: 3 });
   }
 
-  private bossEvt(type: string, x: Record<string, unknown>): void {
+  private bossEvt(type: string, x: Record<string, unknown>, quiet: boolean): void {
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     const L = this.game.level;
     const obj = L.objects.find((o) => o.kind === ('boss' as string) && (num(x.objId) === null || o.id === x.objId)) as unknown as { name?: string; phases?: unknown[]; strikes?: number } | undefined;
@@ -238,14 +242,14 @@ export class HudExtras {
     if (type === 'boss') {
       const ph = num(x.phase) ?? 0;
       if (ph < 0) { this.bossEvent = null; this.el.boss.hidden = true; this.bossShown = false; return; }
-      if (ph > b.phase) this.push({ kind: 'boss', text: typeof x.name === 'string' && x.name ? x.name.toUpperCase() : `PHASE ${ph + 1}`, sub: `PHASE ${ph + 1}`, ms: 1300, prio: 4 });
+      if (ph > b.phase && !quiet) this.push({ kind: 'boss', text: typeof x.name === 'string' && x.name ? x.name.toUpperCase() : `PHASE ${ph + 1}`, sub: `PHASE ${ph + 1}`, ms: 1300, prio: 4 });
       b.phase = ph;
     } else if (type === 'bossHit') {
       const of = num(x.of) ?? obj?.strikes ?? 1;
       const n = num(x.n) ?? 0;
       b.maxHp = Math.max(1, of);
       b.hp = Math.max(0, of - n);
-      if (x.defeated === true) this.push({ kind: 'boss', text: 'BOSS DOWN', sub: (obj?.name ?? '').toUpperCase(), ms: 2200, prio: 5 });
+      if (quiet) { /* renderer banners the hit */ } else if (x.defeated === true) this.push({ kind: 'boss', text: 'BOSS DOWN', sub: (obj?.name ?? '').toUpperCase(), ms: 2200, prio: 5 });
       else this.push({ kind: 'boss', text: 'HIT', sub: `${n} / ${of}`, ms: 700, prio: 2 });
       pop(this.el.boss, [{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], 180, 'linear');
     }
