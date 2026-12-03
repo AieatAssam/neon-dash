@@ -198,15 +198,13 @@ async function shots(browser) {
     await page.evaluate((t) => window.__neon.seek(t - 0.6), tDrop);
     await page.waitForTimeout(1500);
     await snap('drop');
-    // overdrive: keep playing until it triggers
-    for (let i = 0; i < 40; i++) {
-      const s = await page.evaluate(() => window.__neon.state());
-      if (s.overdrive || s.screen !== 'play') break;
-      await page.evaluate(() => window.__neon.seek(window.__neon.state().simTime + 1.5));
-      await page.waitForTimeout(120);
-    }
+    // overdrive: top the hype meter up so the next PERFECT triggers it in real time, then shoot mid-overdrive
+    // (a run that is already in overdrive is let out of it first, so the shot is not taken as it ends)
+    await page.waitForFunction(() => !window.__neon.state().overdrive, null, { timeout: 15000 }).catch(() => {});
+    await page.evaluate(() => { window.__neon.game.run.state.hype = 0.999; });
+    await page.waitForFunction(() => window.__neon.state().overdrive || window.__neon.state().screen !== 'play', null, { timeout: 15000 }).catch(() => {});
     if ((await page.evaluate(() => window.__neon.state().overdrive))) {
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(900);
       await snap('overdrive');
     }
     // complete

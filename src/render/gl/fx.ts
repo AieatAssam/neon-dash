@@ -243,11 +243,11 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
     }
     case 'ring': {
       const c = e.ring === 'jump' ? K.ringJump : e.ring === 'flip' ? K.ringFlip : e.ring === 'dash' ? K.ringDash : K.ringDrop;
-      ring(h, F, e.x, e.y, 0.7, 3, 0.4, c, 2.6);
+      ring(h, F, e.x, e.y, 0.7, 3, 0.35, c, 1.8 * (h.burstK ?? 1));
       const cnt = n(h, 24);
       for (let i = 0; i < cnt; i++) {
         const a = (i / cnt) * TAU;
-        F.emit(h.now, e.x + Math.cos(a) * 0.65, e.y + Math.sin(a) * 0.65, Math.cos(a) * 6, Math.sin(a) * 6, 0.35, 0.08, 0.02, c[0] * 2.2, c[1] * 2.2, c[2] * 2.2, 1, PS.Streak, 4, 0);
+        F.emit(h.now, e.x + Math.cos(a) * 0.65, e.y + Math.sin(a) * 0.65, Math.cos(a) * 6, Math.sin(a) * 6, 0.3, 0.08, 0.02, c[0] * 1.6, c[1] * 1.6, c[2] * 1.6, 1, PS.Streak, 4, 0);
       }
       break;
     }
@@ -256,7 +256,7 @@ export function emitEvent(h: FxHost, e: SimEvent, v: ViewState): void {
       const c = e.effect.type === 'mode' ? K.mode[e.effect.mode] : e.effect.type === 'gravity' ? K.ringFlip : e.effect.type === 'size' ? K.pink : K.white;
       for (let i = 0; i < cnt; i++) {
         const y = rnd() * Math.max(6, v.camera.viewH * 0.5);
-        F.emit(h.now, e.x, y, 3 + rnd() * 8, (rnd() - 0.5) * 2, 0.5, 0.1, 0.02, c[0] * 2, c[1] * 2, c[2] * 2, 0.9, PS.Streak, 3, 0);
+        F.emit(h.now, e.x, y, 3 + rnd() * 8, (rnd() - 0.5) * 2, 0.5, 0.1, 0.02, c[0] * 1.4, c[1] * 1.4, c[2] * 1.4, 0.9, PS.Streak, 3, 0);
       }
       break;
     }
