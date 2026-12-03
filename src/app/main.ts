@@ -9,6 +9,7 @@ import { DomUI } from '../ui/dom';
 import { takeChallengeFromUrl } from './share';
 import { seedTitlesSeen } from './meta';
 import { LEVELS } from '../levels/index';
+import { installEditor } from '../editor/entry';
 
 setQualityDetector(() => detectQuality().quality);
 // titles earned by older saves are not announced as new
@@ -21,5 +22,6 @@ installModes(game);
 game.challenge = takeChallengeFromUrl();
 if (game.challenge) game.ui.showMenu(game.menuModel());
 installHarness(game);
+installEditor(game);
 if (/[?&]debug=1\b/.test(location.search)) installDebugOverlay(game);
 registerServiceWorker();
