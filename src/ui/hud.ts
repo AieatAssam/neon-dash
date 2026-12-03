@@ -252,7 +252,7 @@ export class Hud {
     // beat indicator: an approach ring that closes onto the core on every beat
     const phase = v.beatPhase;
     const bi = Math.floor(v.beat);
-    const live = v.screen === 'play' && v.run.status === 'running' && game.frameSongTime >= game.run.state.t - 0.004;
+    const live = v.screen === 'play' && v.run.status === 'running' && game.frameSongTime >= game.run.state.t - 0.01; // the sim may sit one 4 ms step ahead
     if (live) {
       if (bi !== this.lastBeatInt || !this.ringAnim) {
         // the approach ring closes onto the core over one beat: a compositor animation started on
