@@ -246,6 +246,11 @@ export class Game {
     this.resize();
   }
 
+  /** What 'auto' resolves to on this device (the GL module's detectQuality(); null without it). */
+  get detectedQuality(): Quality | null {
+    try { return qualityDetector ? qualityDetector() : null; } catch { return null; }
+  }
+
   get currentQuality(): Quality {
     return this.quality;
   }

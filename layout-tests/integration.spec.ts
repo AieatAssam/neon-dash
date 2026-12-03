@@ -262,16 +262,29 @@ async function hitCue(page: Page, deltaMs: number, blockMs = 0) {
     const off = g.settings.audioOffsetMs / 1000;
     const phys = () => g.audio.rawSongTime() + off;
     const target = cue.t + deltaMs / 1000;
-    while (phys() < target - 0.03) await new Promise((r) => setTimeout(r, 4));
+    // coarse wait well before the target (timers run late under CPU throttle), then spin
+    while (phys() < target - 0.2) await new Promise((r) => setTimeout(r, 4));
     while (phys() < target) { /* spin */ }
     const raw = g.audio.rawSongTime();
+    // judged-input SFX must start from the input handler itself, not a frame later
+    const sfxAt: Array<{ name: string; at: number }> = [];
+    const orig = g.audio.playSfx;
+    g.audio.playSfx = function (name: string, o: unknown) { sfxAt.push({ name, at: performance.now() }); return orig.call(this, name, o); };
+    const tIn = performance.now();
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' }));
+    const tOut = performance.now();
+    g.audio.playSfx = orig;
     if (blockMs) { const t0 = performance.now(); while (performance.now() - t0 < blockMs) { /* slow frame */ } }
     await new Promise((r) => setTimeout(r, 70));
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ' }));
     await new Promise((r) => setTimeout(r, 60));
     const j = n.events().filter((e: any) => e.type === 'judge' && e.cueId === cue.id).pop();
-    return { judged: j ? j.offsetMs : null, grade: j?.grade ?? null, ref: (raw - cue.t) * 1000, phys: (raw + off - cue.t) * 1000, clock: g.audio.clockSource };
+    const judgeSfx = sfxAt.find((x) => ['perfect', 'great', 'ok'].includes(x.name));
+    return {
+      judged: j ? j.offsetMs : null, grade: j?.grade ?? null, ref: (raw - cue.t) * 1000, phys: (raw + off - cue.t) * 1000, clock: g.audio.clockSource,
+      // SFX call inside the keydown dispatch (synchronous) and how long after the event it started
+      sfxInHandler: !!judgeSfx && judgeSfx.at <= tOut, sfxLagMs: judgeSfx ? judgeSfx.at - tIn : null,
+    };
   }, { deltaMs, blockMs });
 }
 
@@ -291,8 +304,9 @@ test.describe('input timing (beat sync)', () => {
     const check = async (label: string, delta: number, block = 0, offset = 0) => {
       const r = await hitCue(page, delta, block);
       expect(r, label).not.toBeNull();
-      rows.push(`${label}: delta ${delta} judged ${r!.judged?.toFixed(2)} ref ${r!.ref.toFixed(2)} (${r!.clock}, ${r!.grade})`);
+      rows.push(`${label}: delta ${delta} judged ${r!.judged?.toFixed(2)} ref ${r!.ref.toFixed(2)} sfx +${r!.sfxLagMs?.toFixed(2)} ms (${r!.clock}, ${r!.grade})`);
       expect(r!.judged, label).not.toBeNull();
+      expect(r!.sfxInHandler, `${label}: judge SFX fired inside the input handler`).toBe(true);
       // judged against the audio clock at the moment of the event
       expect(Math.abs(r!.judged! - r!.ref), label).toBeLessThan(3);
       // and it is the intended offset (the spin overshoots by well under a ms)
@@ -386,10 +400,16 @@ test.describe('input timing (beat sync)', () => {
 });
 
 test.describe('HUD details', () => {
-  test('exactly one judgement popup per input (DOM popups unless the renderer draws them)', async ({ page }) => {
+  for (const quality of ['low', 'high'] as const) test(`exactly one judgement popup per input on the ${quality} tier (DOM popups unless the renderer draws them)`, async ({ page }) => {
     const errors: string[] = [];
     await page.setViewportSize({ width: 1280, height: 800 });
-    await boot(page, errors, () => localStorage.clear());
+    await boot(page, errors, () => {
+      if (sessionStorage.getItem('once')) return;
+      sessionStorage.setItem('once', '1');
+      localStorage.clear();
+    });
+    await page.evaluate((q) => (window as any).__neon.game.updateSettings({ quality: q }), quality);
+    expect(await page.evaluate(() => (window as any).__neon.game.rendererKind)).toBe(quality === 'low' ? 'canvas2d' : 'webgl2');
     const ids: string[] = await page.evaluate(() => (window as any).__neon.levels());
     await page.evaluate((id) => (window as any).__neon.start(id, 'normal'), ids[0]);
     const drawn = await page.evaluate(() => (window as any).__neon.game.rendererDrawsJudgements);
@@ -409,6 +429,38 @@ test.describe('HUD details', () => {
     const visible = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('#judges .jg')).filter((e) => e.style.opacity === '1').length);
     expect(visible).toBeGreaterThan(0);
     expect(drawn).toBe(false); // neither renderer draws judgement text today: the DOM shows exactly one each
+    expect(errors).toEqual([]);
+  });
+
+  test('quality tiers: Settings choice wins, low = Canvas 2D, med+ = WebGL2, auto = detectQuality()', async ({ page }) => {
+    const errors: string[] = [];
+    await page.setViewportSize({ width: 844, height: 390 });
+    await boot(page, errors, () => localStorage.clear());
+    const kinds: Record<string, [string, string]> = {};
+    for (const q of ['low', 'med', 'high', 'ultra', 'low']) {
+      kinds[q] = await page.evaluate((qq) => {
+        const g = (window as any).__neon.game;
+        g.updateSettings({ quality: qq });
+        return [g.currentQuality, g.rendererKind];
+      }, q);
+      expect(kinds[q][0], q).toBe(q);
+      expect(kinds[q][1], q).toBe(q === 'low' ? 'canvas2d' : 'webgl2');
+    }
+    // auto: the GL module's probe (cached per user agent) decides
+    const auto = await page.evaluate(() => {
+      const g = (window as any).__neon.game;
+      g.updateSettings({ quality: 'auto' });
+      return { q: g.currentQuality, kind: g.rendererKind, detected: g.detectedQuality };
+    });
+    expect(auto.detected).not.toBeNull();
+    expect(auto.q).toBe(auto.detected);
+    expect(auto.kind).toBe(auto.q === 'low' ? 'canvas2d' : 'webgl2');
+    // a run renders on the chosen tier without errors
+    await page.evaluate(() => (window as any).__neon.game.updateSettings({ quality: 'high' }));
+    const ids: string[] = await page.evaluate(() => (window as any).__neon.levels());
+    await page.evaluate((id) => (window as any).__neon.start(id, 'normal'), ids[0]);
+    await page.waitForFunction(() => (window as any).__neon.state().simTime > 1);
+    expect(await page.evaluate(() => (window as any).__neon.game.rendererKind)).toBe('webgl2');
     expect(errors).toEqual([]);
   });
 
