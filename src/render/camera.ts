@@ -59,9 +59,9 @@ export class Camera {
     const floorFrac = aspect < 1 ? 0.36 : Math.max(0.15, Math.min(0.4, 0.5 - 6 / viewH));
     let target = viewH * (0.5 - floorFrac);
     const cor = corridorAtX(level, px + viewW * 0.25) ?? corridorAtX(level, px);
-    // keep the corridor ceiling and the player clear of the HUD strip along the top edge
-    // (progress bar): the ceiling 1.1 tiles down, the player 2.8 (a tall corridor still fits)
-    const top = target + viewH / 2 - 1.1;
+    // a 10-tile corridor must fit with its floor above the bottom HUD, so the ceiling may sit
+    // 0.6 tiles from the top; free jumps keep the player 2.8 tiles clear of the top HUD strip
+    const top = target + viewH / 2 - 0.6;
     if (cor && cor.ceilY > top) target += cor.ceilY - top;
     // follow big jumps / reversed gravity
     const headroom = target + viewH / 2 - 2.8;
