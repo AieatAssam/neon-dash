@@ -289,12 +289,24 @@ themeId, tagline and modes):
 | 1 | first-spark | 118 | runner, jet | ring ladder onto a glass ledge |
 | 2 | chrome-heartbeat | 128 | runner, flip, hop | heartbeat monitor: lub-dub hops over the void |
 | 3 | voltage-alley | 136 | runner, jet, flip, zig | the wire jet, the flip alley |
+| 3 | glass-circuit | 132 | runner, jet, flip | beat-block stepping stones on the off-beat, teleport ledges, a gravity-flip gate |
 | 4 | acid-rain | 144 | runner, jet, zig (+mini) | acid rain: mini zig under off-beat laser drops |
+| 4 | twin-signal | 140 | runner (+twin) | a mirrored twin on the ceiling, rail grinds with tight ends |
 | 5 | overclock | 156 | all five | fake-out, silence bar, floating zig tightrope |
+| 5 | final-frequency | 164 | runner, jet (+twin) | INSANE+: every mechanic, then the Conductor (call and response, FORTISSIMO, 8-blow CODA); ends at bar 64 |
+| secret | afterhours | 124 | runner, jet (+twin) | flow level, ±110 ms windows, ~40 flourishes, unlocks at 12 campaign shards |
 
-Each level has three shards (easy, medium, devious) off the main line,
-checkpoints at every section, and mode/speed changes only on 4-bar phrases.
-`tests/levels-roster.test.ts` enforces these.
+Registry extras (`LevelEntry`): `mechanics?: string[]`, `secret?: true`,
+`unlock?: { shards }`, `boss?: true`, `missions?: MissionSpec[]`. The secret
+level is last in the list and never gates the levels after it. Each level has
+three shards (easy, medium, devious) off the main line, checkpoints at every
+section, and mode/speed/twin changes only on 4-bar phrases. Each new
+mechanic is taught safely at its first appearance (beat blocks: dark ones you
+run through, stones over solid floor; the first rail over solid floor; twin:
+your spikes first, then the twin's, then both; teleports: up to a ledge and
+back). `tests/levels-roster.test.ts` and `tests/levels-wave2.test.ts` enforce
+these. The daily/remix generator only uses the regular charts
+(`DAILY_SONG_IDS` in `src/gen/index.ts`; `canRemix(levelId)`).
 
 ## 8. Song and audio contracts
 
@@ -859,17 +871,28 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   casual, skilled, expert) played in the full sim with learning, lapses,
   first sight, syncopation, fatigue and steering by eye. Run
   `npx tsx scripts/playtest.ts --ablate`; the full report is
-  `docs/playtest/report.md`. Median attempts to first clear (300 players per
-  tier, 200-attempt cap, seed 1):
+  `docs/playtest/report.md`. Median attempts to first clear (60 players per
+  tier, 250-attempt cap, seed 1; ">250" = most players never cleared):
 
   | Level | Novice | Casual | Skilled | Expert | Target |
   | --- | ---: | ---: | ---: | ---: | --- |
-  | first-spark | 20 | 6 | 2 | 1 | casual <= 8, novice <= 25 |
-  | chrome-heartbeat | >200 (3% clear) | 34 | 4 | 2 | casual 10-40 |
-  | voltage-alley | >200 (0%) | 48 | 7 | 3 | casual 30-90, skilled 5-20 |
-  | acid-rain | >200 (0%) | >200 (0%) | 21 | 8 | skilled 15-60 |
-  | overclock | >200 (0%) | >200 (0%) | 46 | 10 | skilled 40-150, expert <= 40 |
+  | first-spark | 21 | 5 | 2 | 1 | casual <= 8, novice <= 25 |
+  | chrome-heartbeat | >250 (7% clear) | 34 | 4 | 2 | casual 10-40 |
+  | voltage-alley | >250 (2%) | 48 | 7 | 2 | casual 30-90, skilled 5-20 |
+  | glass-circuit | >250 (0%) | 46 | 7 | 3 | skilled 8-30 (missed: 7) |
+  | acid-rain | >250 (0%) | >250 (2%) | 21 | 7 | skilled 15-60 |
+  | twin-signal | >250 (0%) | 220 (72%) | 12 | 5 | skilled 20-70 (missed: 12) |
+  | overclock | >250 (0%) | >250 (0%) | 43 | 12 | skilled 40-150, expert <= 40 |
+  | final-frequency | >250 (0%) | >250 (0%) | 18 | 7 | skilled 60-200 (missed: 18), expert <= 60 |
+  | afterhours (secret) | 39 | 10 | 2 | 1 | casual <= 15 |
 
+  No cue takes more than 15% of any tier's deaths on any level. The new
+  levels hold their survival-window floors (HARD +-90 ms, HARDER/INSANE+
+  +-70 ms, afterhours +-110 ms), and that floor is why glass-circuit,
+  twin-signal and final-frequency land under their targets: at about one
+  press per beat, a cue that every tier can hit +-70 ms cannot be made riskier
+  without breaking the floor. Raising them further needs longer levels or
+  denser charts, not tighter cues.
   The tiers are model hypotheses, not measured players. The hard-level
   skilled medians depend on how often a first-sight cue is timed by eye (a
   guessed 50%): at 0% and 100% overclock skilled is 29 and 58. Calibrate
@@ -878,7 +901,7 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   GL frame times there are CPU numbers; real GPUs have only been reasoned
   about. In 844x390 landscape the camera zooms out slightly in tall
   corridors so the floor clears the (slimmer) bottom meter.
-- **Content.** There are five levels (section 7) and no menus beyond the basics (level
+- **Content.** There are nine levels (section 7, one secret) and no menus beyond the basics (level
   list, settings, results). The visuals have been checked only through
   Playwright screenshots.
 
