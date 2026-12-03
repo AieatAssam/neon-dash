@@ -1048,8 +1048,8 @@ campaign level back into a document, so campaign levels can be remixed.
   ghost path at 8 samples a beat. Each issue is mapped back to object ids.
   PROVE IT runs the solver with a 150k-node cap and a 25 s time-box (the
   worker is restarted when that expires). It also measures the survival window
-  of each cue; cues under the level's minimum survival window (`minSurvivalWindowMs`) are marked tight and estimates 1 to 5
-  stars. The 3-shard rule is only a note for custom levels.
+  of each cue (cues under the level's `minSurvivalWindowMs` are marked tight)
+  and estimates 1 to 5 stars. The 3-shard rule is only a note for custom levels.
 - **History** (`history.ts`): a snapshot command stack, at most 200 entries.
   Drags and param edits merge into one entry, and no-op edits are dropped.
 - **Codec** (`codec.ts`): `ND` + version + flags, then a string table and
