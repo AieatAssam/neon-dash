@@ -149,8 +149,10 @@ export class Menu {
       this.index = Math.min(this.cards.length - 1, Math.max(0, uiPref('card', 0)));
     }
     this.built = new Set();
-    this.track.innerHTML = this.cards.map((c, i) => (Math.abs(i - this.index) <= BUILD_RADIUS ? this.cardHtml(c, i, true) : this.stubHtml(c, i))).join('');
-    for (let i = 0; i < this.cards.length; i++) if (Math.abs(i - this.index) <= BUILD_RADIUS) this.built.add(i);
+    // only level cards are lazy (they scale with the roster); mode cards are few and always built
+    const eager = (i: number) => Math.abs(i - this.index) <= BUILD_RADIUS || this.cards[i].kind !== 'level';
+    this.track.innerHTML = this.cards.map((c, i) => (eager(i) ? this.cardHtml(c, i, true) : this.stubHtml(c, i))).join('');
+    for (let i = 0; i < this.cards.length; i++) if (eager(i)) this.built.add(i);
     $('carDots').innerHTML = this.cards.map((c, i) => `<i class="${c.kind !== 'level' ? 'gen' : this.isSecret(c) ? 'secret' : ''}" data-i="${i}"></i>`).join('');
     this.renderHeader();
     this.select(this.index, false);

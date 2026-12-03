@@ -208,7 +208,7 @@ test.describe('flows', () => {
       await page.waitForFunction((id) => (window as any).__neon.state().levelId === id && (window as any).__neon.state().screen === 'play', ids[1], { timeout: 20000 });
     }
     const save = await page.evaluate(() => JSON.parse(localStorage.getItem('neon-dash:save')!));
-    expect(save.v).toBe(2);
+    expect(save.v).toBe(3);
     expect(save.levels[ids[0]].bestRank).toBe('S+');
     expect(save.profile.achievements['first-clear']).toBeTruthy();
     expect(save.profile.xp).toBeGreaterThan(0);
@@ -334,7 +334,7 @@ test.describe('flows', () => {
       localStorage.setItem('neon-dash:progress', JSON.stringify({ 'first-spark': { attempts: 7, clears: 0, bestScore: 0, bestAccuracy: 0, bestRank: null, bestProgress: 0.42, shards: 2, bestCombo: 9 } }));
     });
     const save = await p2.evaluate(() => JSON.parse(localStorage.getItem('neon-dash:save')!));
-    expect(save.v).toBe(2);
+    expect(save.v).toBe(3);
     expect(save.levels['first-spark'].bestProgress).toBeCloseTo(0.42);
     expect(save.profile.totals.attempts).toBe(7);
     expect(e2).toEqual([]);
