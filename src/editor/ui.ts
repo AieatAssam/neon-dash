@@ -205,6 +205,19 @@ export class Editor implements TimelineHost {
 
   get isOpen(): boolean { return this.visible; }
 
+  /** Client coordinates of a grid point, scrolled into view (layout tests use this to tap the canvas). */
+  pointAt(beat: number, y: number): { x: number; y: number } {
+    this.tl.reveal(beat, true);
+    this.tl.draw();
+    const r = this.tl.canvas.getBoundingClientRect();
+    return { x: r.left + this.tl.px(beat), y: r.top + this.tl.py(y) };
+  }
+
+  /** A read-only snapshot for tests and debugging. */
+  snapshot() {
+    return { doc: cloneDoc(this.hist.doc), sel: [...this.sel], undo: this.hist.depth, report: this.rep, proof: this.proof(), playhead: this.playhead, testing: !!this.testing, open: this.visible, libId: this.libId };
+  }
+
   private setGameCanvas(show: boolean): void {
     const c = document.getElementById('game');
     if (c) c.style.visibility = show ? '' : 'hidden';
@@ -1202,7 +1215,11 @@ export function downloadText(name: string, text: string): void {
 
 let instance: Editor | null = null;
 export function editorFor(game: Game): Editor {
-  return (instance ??= new Editor(game));
+  if (!instance) {
+    instance = new Editor(game);
+    (window as unknown as { __neonEditor?: Editor }).__neonEditor = instance;
+  }
+  return instance;
 }
 
 export function openEditor(game: Game, doc?: EditorDoc): Editor {
