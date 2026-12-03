@@ -348,3 +348,17 @@
 .ed.narrow .ed-hud { flex-direction: column; align-items: flex-start; gap: 4px; }
 .ed.narrow .ed-tools { flex-direction: column; }
 .ed.narrow .ed-snap { min-width: 40px; }
+
+/* toasts (first-pick hints) centre over the grid, never over the side panel */
+body:has(.ed.wide:not([hidden])) .ed-toast { left: calc((100% - 340px) / 2); max-width: calc(100% - 340px - 24px); }
+body:has(.ed.short:not(.wide).side-open:not([hidden])) .ed-toast { left: calc((100% - min(360px, 52%)) / 2); max-width: calc(100% - min(360px, 52%) - 24px); }
+
+/* narrow phones: slimmer top-bar icons so the level name keeps room */
+@media (max-width: 400px) {
+  .ed-top { gap: 2px; padding: 0 4px; }
+  .ed-top .ed-ico { width: 38px; }
+  .ed-name { font-size: 16px; letter-spacing: 0; }
+  .ed-song { font-size: 11px; }
+  .ed.narrow .ed-test { padding: 0 8px; }
+  .ed-title { padding: 0 4px; }
+}

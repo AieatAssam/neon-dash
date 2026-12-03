@@ -30,7 +30,7 @@
 import type { SongChart } from '../sim/song';
 import { chartDurationSec } from '../sim/song';
 import { renderAmbiencePCM, AMBIENCE_SR } from './ambience';
-import { buildSfx, SfxDirector } from './sfx';
+import { buildSfx, buildSfxPack, isSfxPack, SfxDirector, type SfxPackId } from './sfx';
 import { busSoftClipCurve, BUS_RANGE } from './synth/fx';
 import { previewChart } from './synth/neon';
 import { renderStemPCM, synthFor } from './tracks/index';
@@ -61,6 +61,9 @@ export class AudioEngine {
   private sources: AudioBufferSourceNode[] = [];
   private cache = new Map<string, Promise<Rendered>>();
   private sfx: Map<SfxName, AudioBuffer> | null = null;
+  /** The equipped SFX pack and its replacement buffers (built once the context exists). */
+  private sfxPack: SfxPackId = 'classic';
+  private packSfx: Map<SfxName, AudioBuffer> | null = null;
   /** Pitches gameplay SFX onto the chord that is playing (see sfx.ts). */
   readonly sfxDirector = new SfxDirector();
   private chart: SongChart | null = null;
@@ -109,6 +112,7 @@ export class AudioEngine {
         this.sfxBus.connect(this.master);
         this.applyVolume();
         this.sfx = buildSfx(this.ctx);
+        this.packSfx = buildSfxPack(this.ctx, this.sfxPack);
       }
       if (this.ctx.state !== 'running') await Promise.race([this.ctx.resume(), new Promise((r) => setTimeout(r, 300))]);
       return this.ctx.state === 'running';
@@ -547,7 +551,7 @@ export class AudioEngine {
 
   playSfx(name: SfxName, o: SfxOptions = {}): void {
     const ctx = this.ctx;
-    const buf = this.sfx?.get(name);
+    const buf = this.packSfx?.get(name) ?? this.sfx?.get(name);
     if (!ctx || !buf || ctx.state !== 'running' || this.muted) return;
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -559,6 +563,14 @@ export class AudioEngine {
       src.connect(g).connect(this.sfxBus!);
     } else src.connect(this.sfxBus!);
     src.start();
+  }
+
+  /** Switch the jump/land SFX pack (Locker cosmetic); unknown ids fall back to 'classic'. */
+  setSfxPack(id: string): void {
+    const pack = isSfxPack(id) ? id : 'classic';
+    if (pack === this.sfxPack && this.packSfx) return;
+    this.sfxPack = pack;
+    if (this.ctx) this.packSfx = buildSfxPack(this.ctx, pack);
   }
 
   setVolume(v: number): void {

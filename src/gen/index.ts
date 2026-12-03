@@ -11,6 +11,9 @@ import type { SongChart } from '../sim/song';
 import { SONGS } from '../songs/index';
 import { generate, hashMix, type GenInfo, type Modifier } from './assemble';
 import type { Tier } from './types';
+import { canRemix, DAILY_SONG_IDS } from './pool';
+
+export { canRemix, DAILY_SONG_IDS } from './pool';
 
 export { generate, type GenInfo, type GenOptions, type Modifier, TIER_WINDOW_MS, TIER_DIFFICULTY, MAX_SPEED } from './assemble';
 export {
@@ -58,15 +61,6 @@ function strHash(s: string): number {
   return h >>> 0;
 }
 
-/**
- * Songs a daily / remix can use: an explicit allow-list of the regular level
- * charts (4-bar sections). Not the endless loop, not final-frequency (boss
- * sections of 1-2 bars), not the secret afterhours.
- */
-export const DAILY_SONG_IDS = [
-  'first-spark', 'chrome-heartbeat', 'voltage-alley', 'glass-circuit', 'acid-rain', 'twin-signal', 'overclock',
-] as const;
-
 export function dailySongs(): SongChart[] {
   return DAILY_SONG_IDS.map((id) => SONGS[id]).filter((s): s is SongChart => !!s).sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -104,12 +98,6 @@ export function dailyLevel(date: string): GeneratedEntry {
   return entryFor(g.level, g.info, {
     song, tier, modifier, tagline: modifier.id === 'none' ? 'Today\'s groove. One shot at the leaderboard.' : `Today's twist: ${modifier.label.toLowerCase()}.`,
   });
-}
-
-/** Whether a hand-made level can be remixed (its song is on the daily/remix allow-list). */
-export function canRemix(levelId: string): boolean {
-  const src = LEVELS.find((l) => l.id === levelId);
-  return !!src && (DAILY_SONG_IDS as readonly string[]).includes(src.songId ?? src.id);
 }
 
 /** A remix of a hand-made level: same song, tier from its stars, its modes, new layout. */

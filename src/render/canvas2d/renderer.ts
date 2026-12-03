@@ -6,6 +6,7 @@
  * particles, procedural ambient weather (no state), capped DPR, cached
  * colour strings, no judgement text (the DOM HUD shows it).
  */
+import { ghostSplit } from '../ghost';
 import type { SimEvent } from '../../sim/events';
 import { beatBlockStateAt, boltPosAt, corridorAtX, crusherStateAt, pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
 import { BossTracker, type BossPose } from '../boss';
@@ -1869,8 +1870,8 @@ export class Canvas2DRenderer implements Renderer {
     const size = gh.mini ? 0.6 : 1;
     const p = v.player;
     // the ghost matters most where it diverges: stronger the further it is from you
-    const d = Math.hypot(gh.x - p.x, gh.y - p.y);
-    const k = Math.min(1, d / 1.5);
+    // (on top of you: a faint 0.2 outline; a third of a tile apart and more: up to 0.9 with a GHOST tag)
+    const k = ghostSplit(Math.hypot(gh.x - p.x, gh.y - p.y));
     const half = (size * s) / 2 * 1.15;
     const gx = wx(gh.x);
     const gy = wy(gh.y + size / 2);
@@ -1878,7 +1879,7 @@ export class Canvas2DRenderer implements Renderer {
     g.translate(gx, gy);
     g.rotate(gh.rot);
     g.scale(1, gh.gravity === -1 && gh.mode !== 'runner' ? -1 : 1);
-    g.globalAlpha = (0.4 + 0.3 * k) * this.ghostFade;
+    g.globalAlpha = (0.2 + 0.7 * k) * this.ghostFade;
     g.globalCompositeOperation = 'source-over';
     g.fillStyle = 'rgba(180,140,255,0.12)';
     g.strokeStyle = GHOST_COLOR;
@@ -1890,8 +1891,8 @@ export class Canvas2DRenderer implements Renderer {
     g.setLineDash([]);
     g.restore();
     // a small tag of its own, once it has separated from you
-    if (k > 0.3) {
-      g.globalAlpha = Math.min(1, (k - 0.3) * 2) * 0.85 * this.ghostFade;
+    if (k > 0.25) {
+      g.globalAlpha = Math.min(1, (k - 0.25) * 2.5) * 0.9 * this.ghostFade;
       g.font = `800 ${Math.max(9, Math.round(s * 0.32))}px system-ui, sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'bottom';

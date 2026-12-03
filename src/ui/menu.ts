@@ -8,6 +8,7 @@ import { campaignShards, dailyToday, getProfile, isLevelUnlocked, levelProgress,
 import { hasBestGhost } from '../app/ghosts';
 import { missionsFor } from '../app/missions';
 import { getLevel } from '../levels/index';
+import { canRemix } from '../gen/pool';
 import { levelForXp } from '../app/cosmetics';
 import { levelIds, levelInfo } from './levelinfo';
 import { menuEntries, modeLauncher, onModesChanged, remixLauncher, type GenMode } from './modes';
@@ -247,7 +248,7 @@ export class Menu {
       </span>
       ${rank}
       ${secret ? '<span class="secret-pill">SECRET</span>' : ''}
-      <span class="chips">${p.clears > 0 && remixLauncher() ? `<span class="remix-chip" data-remix="${esc(c.id)}" title="Play a generated remix of this level">REMIX</span>` : ''}${ghost ? `<span class="watch-chip" data-watch="${esc(c.id)}" title="Watch your best run">▶ WATCH BEST</span>` : ''}</span>
+      <span class="chips">${p.clears > 0 && remixLauncher() && canRemix(c.id) ? `<span class="remix-chip" data-remix="${esc(c.id)}" title="Play a generated remix of this level">REMIX</span>` : ''}${ghost ? `<span class="watch-chip" data-watch="${esc(c.id)}" title="Watch your best run">▶ WATCH BEST</span>` : ''}</span>
     </button>`;
   }
 

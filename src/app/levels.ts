@@ -48,6 +48,11 @@ export function registerCustomLevel(level: Level): void {
   while (customLevels.size > 4) customLevels.delete(customLevels.keys().next().value as string);
 }
 
+/** An editor-built level registered this session (custom-...), or null. */
+export function peekCustom(id: string): Level | null {
+  return customLevels.get(id) ?? null;
+}
+
 export function levelKind(id: string): LevelKind {
   if (DAILY_RE.test(id)) return 'daily';
   if (ENDLESS_RE.test(id)) return 'endless';

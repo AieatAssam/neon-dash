@@ -4,13 +4,15 @@
  * anything missing falls back to the built level (built lazily, cached).
  */
 import { LEVELS } from '../levels/index';
-import { levelKind, peekGenerated, resolveLevel } from '../app/levels';
+import { levelKind, peekCustom, peekGenerated, resolveLevel } from '../app/levels';
 import type { Level } from '../sim/level';
 
 export interface LevelInfo {
   id: string;
   index: number;
   name: string;
+  /** Author of an editor-built level ('' for the campaign and generated levels). */
+  author: string;
   stars: number;
   bpm: number;
   tagline: string;
@@ -23,6 +25,8 @@ export interface LevelInfo {
 const cache = new Map<string, LevelInfo>();
 
 function tryBuild(id: string): Level | null {
+  // editor-built levels are registered by the editor before they start
+  if (levelKind(id) === 'custom') return peekCustom(id);
   // generated ids (daily/remix) only if already built; endless levels grow, so never
   if (levelKind(id) !== 'campaign') return peekGenerated(id)?.level ?? null;
   try {
@@ -40,7 +44,8 @@ export function levelInfo(id: string): LevelInfo {
   const hit = cache.get(id);
   if (hit) return hit;
   const index = LEVELS.findIndex((l) => l.id === id);
-  const e = (LEVELS[index] ?? peekGenerated(id) ?? { id, name: levelKind(id) === 'endless' ? 'ENDLESS' : id }) as unknown as Record<string, unknown>;
+  const kind = levelKind(id);
+  const e = (LEVELS[index] ?? peekGenerated(id) ?? { id, name: kind === 'endless' ? 'ENDLESS' : kind === 'custom' ? 'CUSTOM LEVEL' : id }) as unknown as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
   let built: Level | null = null;
@@ -55,7 +60,8 @@ export function levelInfo(id: string): LevelInfo {
   const info: LevelInfo = {
     id,
     index,
-    name: str(e.name) ?? lazy()?.name ?? id,
+    name: (kind === 'custom' ? lazy()?.name : null) || (str(e.name) ?? lazy()?.name ?? id),
+    author: kind === 'custom' ? lazy()?.author || 'Anonymous' : '',
     stars: Math.max(1, Math.min(5, Math.round(stars))),
     bpm: Math.round(bpm),
     tagline: str(e.tagline) ?? str(e.blurb) ?? '',

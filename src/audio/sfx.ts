@@ -430,8 +430,60 @@ const SPECS: Record<SfxName, Spec> = {
 };
 
 /** Render one SFX to mono PCM at `sr` (instant attack, de-clicked tail). */
-export function renderSfxPCM(name: SfxName, sr: number, noise = makeNoise(sr)): Float32Array {
-  const spec = SPECS[name];
+/**
+ * SFX packs (Locker cosmetics): small replacement sets for the jump and land
+ * sounds. 'classic' is the stock set. Rendered on A like the stock jump, so
+ * the director keeps the jump in key.
+ */
+export type SfxPackId = 'classic' | 'chip' | 'clap';
+export const SFX_PACK_IDS: SfxPackId[] = ['classic', 'chip', 'clap'];
+const PACKS: Record<Exclude<SfxPackId, 'classic'>, Partial<Record<SfxName, Spec>>> = {
+  // 8-bit: a square-wave blip that drops a fifth, a short low square thud
+  chip: {
+    jump: { dur: 0.07, gen: () => (t) => Math.sign(Math.sin(TAU * hz(t < 0.025 ? 81 : 76) * t)) * env(t, 0.0005, 0.03) * 0.12 },
+    land: { dur: 0.05, gen: () => (t) => Math.sign(Math.sin(TAU * hz(45) * t)) * env(t, 0.0005, 0.012) * 0.16 },
+  },
+  // a hand clap (three quick noise slaps and a tail) and a soft finger snap on landing
+  clap: {
+    jump: {
+      dur: 0.12,
+      peak: 0.3,
+      gen: (nz) => {
+        let lp = 0;
+        return (t, i) => {
+          const slaps = env(t, 0.0003, 0.004) + env(Math.max(0, t - 0.009), 0.0003, 0.004) * (t > 0.009 ? 1 : 0) + env(Math.max(0, t - 0.018), 0.0003, 0.03) * (t > 0.018 ? 1 : 0);
+          const x = nz[i % nz.length];
+          lp += 0.55 * (x - lp);
+          return (x - lp) * slaps;
+        };
+      },
+    },
+    land: { dur: 0.04, peak: 0.12, gen: (nz) => (t, i) => nz[(i * 7) % nz.length] * env(t, 0.0003, 0.006) },
+  },
+};
+
+/** Whether `id` names a known SFX pack. */
+export function isSfxPack(id: string): id is SfxPackId {
+  return (SFX_PACK_IDS as string[]).includes(id);
+}
+
+/** The replacement buffers a pack brings (empty for 'classic'). */
+export function buildSfxPack(ctx: BaseAudioContext, pack: SfxPackId): Map<SfxName, AudioBuffer> {
+  const m = new Map<SfxName, AudioBuffer>();
+  if (pack === 'classic') return m;
+  const sr = ctx.sampleRate;
+  const noise = makeNoise(sr);
+  for (const name of Object.keys(PACKS[pack]) as SfxName[]) {
+    const pcm = renderSfxPCM(name, sr, noise, pack);
+    const buf = ctx.createBuffer(1, pcm.length, sr);
+    buf.copyToChannel(pcm as Float32Array<ArrayBuffer>, 0);
+    m.set(name, buf);
+  }
+  return m;
+}
+
+export function renderSfxPCM(name: SfxName, sr: number, noise = makeNoise(sr), pack: SfxPackId = 'classic'): Float32Array {
+  const spec = (pack !== 'classic' ? PACKS[pack][name] : undefined) ?? SPECS[name];
   const n = Math.max(1, Math.floor(spec.dur * sr));
   const d = new Float32Array(n);
   const gen = spec.gen(noise, sr);

@@ -85,7 +85,7 @@ export class Results {
     this.xpTo = xpNow;
     this.xpFrom = Math.max(0, xpNow - (flags.xpGained ?? 0));
     const info = levelInfo(r.levelId);
-    $('resLevel').textContent = info.name;
+    $('resLevel').textContent = info.author ? `${info.name} · BY ${info.author.toUpperCase()}` : info.name;
     const replay = !!flags.replay;
     $('results').classList.toggle('replay', replay);
     $('resTitle').textContent = replay ? 'REPLAY · YOUR BEST RUN' : r.practice ? 'PRACTICE CLEAR' : flags.newBestScore && (this.prev?.clears ?? 0) > 0 ? 'NEW RECORD' : flags.newBestScore ? 'FIRST CLEAR' : 'CLEAR';
@@ -280,7 +280,7 @@ export class Results {
     const fc = r.fullCombo ?? (r.completed && r.counts.miss === 0 && r.counts.off === 0);
     const ap = r.allPerfect ?? (fc && r.counts.great === 0 && r.counts.ok === 0 && r.counts.perfect > 0);
     return {
-      level: levelInfo(r.levelId).name, subtitle: g.kind === 'campaign' ? '' : g.kind === 'daily' ? `Daily Remix${g.modifierLabel ? ` · ${g.modifierLabel}` : ''}` : g.kind.toUpperCase(),
+      level: levelInfo(r.levelId).name, subtitle: g.kind === 'campaign' ? '' : g.kind === 'custom' ? `Custom level · by ${levelInfo(r.levelId).author}` : g.kind === 'daily' ? `Daily Remix${g.modifierLabel ? ` · ${g.modifierLabel}` : ''}` : g.kind.toUpperCase(),
       rank: r.rank, score: r.score, accuracy: r.accuracy, maxCombo: r.maxCombo, shards: r.shards, title: playerTitle(levelIds()),
       date: dayKey(), seals: { fullCombo: !!fc, allPerfect: !!ap }, completed: r.completed, progress: r.progress,
     };

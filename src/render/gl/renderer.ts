@@ -16,6 +16,7 @@
  * levels, particle limit, background detail). Context loss: waits for a
  * restore, then falls back to the Canvas 2D renderer on a fresh canvas.
  */
+import { ghostSplit } from '../ghost';
 import type { SimEvent } from '../../sim/events';
 import { beatBlockStateAt, boltPosAt, corridorAtX, crusherStateAt, pulseStateAt, motionOffset, type LevelObject, type PlayMode, type PortalObj } from '../../sim/level';
 import { BossTracker, type BossPose } from '../boss';
@@ -1702,14 +1703,15 @@ export class GLRenderer implements Renderer {
     const half = (gh.mini ? 0.6 : 1) / 2;
     const p = v.player;
     // the ghost matters most where it diverges: stronger the further it is from you
-    const k = Math.min(1, Math.hypot(gh.x - p.x, gh.y - p.y) / 1.5);
-    const a = (0.4 + 0.35 * k) * this.ghostFade;
+    // (on top of you: a faint 0.2 outline; a third of a tile apart and more: up to 0.9 with a GHOST tag)
+    const k = ghostSplit(Math.hypot(gh.x - p.x, gh.y - p.y));
+    const a = (0.2 + 0.7 * k) * this.ghostFade;
     this.drawBody(gh.mode, 'core', gh.x, gh.y + half, gh.rot, 1.15, 1.15, half, GHOST_COL, a, true, v);
-    if (k > 0.3) {
+    if (k > 0.25) {
       const g = this.atlas.get('GHOST');
       const hh = 0.17;
       const ty = gh.y + half + (gh.gravity === -1 ? -1 : 1) * half * 2;
-      this.textBatch.push(gh.x, ty, hh * g.aspect, hh, 0, Shape.Glyph, GHOST_COL[0] * 1.6, GHOST_COL[1] * 1.6, GHOST_COL[2] * 1.6, Math.min(1, (k - 0.3) * 2) * 0.8 * this.ghostFade, g.u0, g.v0, g.u1, g.v1, 0, 0);
+      this.textBatch.push(gh.x, ty, hh * g.aspect, hh, 0, Shape.Glyph, GHOST_COL[0] * 1.6, GHOST_COL[1] * 1.6, GHOST_COL[2] * 1.6, Math.min(1, (k - 0.25) * 2.5) * 0.9 * this.ghostFade, g.u0, g.v0, g.u1, g.v1, 0, 0);
     }
   }
 

@@ -1000,7 +1000,7 @@ export class Game {
     return typeof (this.audio as unknown as { setSfxPack?: unknown }).setSfxPack === 'function';
   }
 
-  /** Apply the equipped SFX pack (no-op until the audio engine supports packs). */
+  /** Apply the equipped SFX pack (jump/land sounds: classic, chip, clap). */
   applyCosmeticAudio(pack: string = equippedCosmetics(LEVEL_IDS).sfx ?? 'classic'): void {
     const a = this.audio as unknown as { setSfxPack?: (id: string) => void };
     try { a.setSfxPack?.(pack); } catch { /* optional */ }

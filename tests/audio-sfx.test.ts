@@ -90,3 +90,28 @@ test('wave 2 event SFX are tonal where musical: the director retunes them onto t
   }
   assert.equal(d.pitchFor('teleport', chart, t), 0, 'noise-like SFX are not retuned');
 });
+
+test('SFX packs: every Locker pack is real, renders its own jump/land, and the engine can switch to it', async () => {
+  const { SFX_PACK_IDS, isSfxPack } = await import('../src/audio/sfx');
+  const { SFX_PACKS } = await import('../src/app/cosmetics');
+  for (const c of SFX_PACKS) assert.ok(isSfxPack(c.id), `Locker pack ${c.id} has no sounds`);
+  assert.ok(SFX_PACK_IDS.length >= 3);
+  for (const pack of SFX_PACK_IDS) {
+    for (const name of ['jump', 'land'] as SfxName[]) {
+      const x = renderSfxPCM(name, SR, undefined, pack);
+      let pk = 0;
+      let first = -1;
+      for (let i = 0; i < x.length; i++) { assert.ok(Number.isFinite(x[i])); pk = Math.max(pk, Math.abs(x[i])); }
+      for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) > pk * 0.1) { first = i; break; }
+      assert.ok(pk > 0.05 && pk <= 1, `${pack}/${name} peak ${pk}`);
+      assert.ok(x.length / SR <= 0.15 && first / SR < 0.005, `${pack}/${name} short with an instant attack`);
+      assert.ok(Math.abs(x[x.length - 1]) < 1e-3, `${pack}/${name} ends with a click`);
+      if (pack !== 'classic') {
+        const base = renderSfxPCM(name, SR);
+        assert.ok(x.length !== base.length || x.some((v, i) => Math.abs(v - base[i]) > 1e-3), `${pack}/${name} differs from classic`);
+      }
+    }
+  }
+  const { AudioEngine } = await import('../src/audio/engine');
+  assert.equal(typeof (AudioEngine.prototype as unknown as { setSfxPack?: unknown }).setSfxPack, 'function');
+});
