@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generate, TIER_WINDOW_MS, type GenOptions } from '../src/gen/assemble';
-import { dailyLevel, dayNumber, remixLevel, MODIFIERS } from '../src/gen/index';
+import { canRemix, dailyLevel, dailySongs, dayNumber, remixLevel, MODIFIERS } from '../src/gen/index';
 import { CHUNK_BEATS, ENDLESS_START, EndlessStream, endlessLevel, endlessSegment, migrateRun, audioChartFor } from '../src/gen/endless';
 import { PHRASES } from '../src/gen/patterns/index';
 import { proofContexts, proofLevel } from '../src/gen/proof';
@@ -180,8 +180,11 @@ test('daily: 60-75 s, medium, labelled modifier; a week uses all five modes and 
   assert.equal(mods.size, 7);
 });
 
-test('remix: every hand-made level remixes into a valid level', () => {
-  for (const l of LEVELS) {
+test('remix: every remixable hand-made level remixes into a valid level; boss/secret songs are not remixable', () => {
+  assert.equal(canRemix('final-frequency'), false);
+  assert.equal(canRemix('afterhours'), false);
+  assert.ok(dailySongs().every((s) => s.id !== 'final-frequency' && s.id !== 'afterhours' && s.id !== 'endless-grid'));
+  for (const l of LEVELS.filter((x) => canRemix(x.id))) {
     const e = remixLevel(l.id, 1);
     assert.deepEqual(validateLevel(e.level, { playtest: false }).errors, [], l.id);
     assert.ok(cueBotCheck(e.level).ok, l.id);

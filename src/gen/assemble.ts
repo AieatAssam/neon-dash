@@ -215,11 +215,15 @@ export function planBlocks(o: {
     const newSection = si !== sectionIdx;
     if (newSection) {
       sectionIdx = si;
+      segLeft = 0;
+    }
+    // speed only changes on a real section start (sections shorter than a block, or
+    // starting mid-block, keep the running speed)
+    if (newSection && Math.abs(sec.startBar * bpb - start) < 1e-9) {
       speed = sectionSpeed(tier, sec.kind, sec.energy, r);
       if (modifier.id === 'speed-up') speed = Math.round(speed * 1.2 * 10) / 10;
       if (o.speedBoost) speed = Math.round((speed + o.speedBoost) * 10) / 10;
       speed = Math.min(MAX_SPEED, speed);
-      segLeft = 0;
     }
     const progress = o.progressOf ? o.progressOf(start) : start / Math.max(1, endBeat);
     const isFirst = i === 0 && (o.startBlockIndex ?? 0) === 0;

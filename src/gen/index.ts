@@ -58,9 +58,17 @@ function strHash(s: string): number {
   return h >>> 0;
 }
 
-/** Songs a daily can use: every registered song except the endless loop. */
+/**
+ * Songs a daily / remix can use: an explicit allow-list of the regular level
+ * charts (4-bar sections). Not the endless loop, not final-frequency (boss
+ * sections of 1-2 bars), not the secret afterhours.
+ */
+export const DAILY_SONG_IDS = [
+  'first-spark', 'chrome-heartbeat', 'voltage-alley', 'glass-circuit', 'acid-rain', 'twin-signal', 'overclock',
+] as const;
+
 export function dailySongs(): SongChart[] {
-  return Object.values(SONGS).filter((s) => !(s.parts as { loop?: boolean } | undefined)?.loop).sort((a, b) => a.id.localeCompare(b.id));
+  return DAILY_SONG_IDS.map((id) => SONGS[id]).filter((s): s is SongChart => !!s).sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /**
@@ -98,11 +106,21 @@ export function dailyLevel(date: string): GeneratedEntry {
   });
 }
 
+/** Whether a hand-made level can be remixed (its song is on the daily/remix allow-list). */
+export function canRemix(levelId: string): boolean {
+  const src = LEVELS.find((l) => l.id === levelId);
+  return !!src && (DAILY_SONG_IDS as readonly string[]).includes(src.songId ?? src.id);
+}
+
 /** A remix of a hand-made level: same song, tier from its stars, its modes, new layout. */
 export function remixLevel(levelId: string, seed: number): GeneratedEntry {
   const src = LEVELS.find((l) => l.id === levelId);
   if (!src) throw new Error(`remixLevel: unknown level ${levelId}`);
-  const song = SONGS[src.songId ?? src.id];
+  // boss / secret songs are not in the pool: such a level (the UI should hide its chip via
+  // canRemix) remixes onto the allowed song closest in tempo instead of failing
+  const song = canRemix(levelId)
+    ? SONGS[src.songId ?? src.id]
+    : dailySongs().reduce((a, b) => (Math.abs(b.bpm - (src.bpm ?? 0)) < Math.abs(a.bpm - (src.bpm ?? 0)) ? b : a));
   if (!song) throw new Error(`remixLevel: no song for ${levelId}`);
   const stars = src.difficulty ?? 3;
   const tier: Tier = stars <= 1 ? 'easy' : stars <= 3 ? 'normal' : 'hard';
