@@ -7,11 +7,14 @@
  *  bars  8-16  SIGNAL   TWIN: a mirrored runner on the ceiling jumps with you.
  *                       Floor spikes first (yours), then ceiling spikes (the
  *                       twin's), then both at once.
- *  bars 16-20  BUILD    1.1x rail chain over the void.
- *  bars 20-32  DROP     1.15x twin, rails, twin again with off-beats.
- *  bars 32-36  BREAK    calm runner, a long slow grind and flourishes.
- *  bars 36-40  BUILD 2  twin, rising.
- *  bars 40-48  DROP 2   1.25x twin, then the rail gauntlet.
+ *  bars 16-20  BUILD    1.2x rail chain: short grinds with jumps between.
+ *  bars 20-32  DROP     1.25x twin, syncopated (a hit every 1.25 beats, so
+ *                       every other one falls between the eighths), rails,
+ *                       twin again.
+ *  bars 32-36  BREAK    1.0x, slower but no rest: two short grinds.
+ *  bars 36-40  BUILD 2  twin, rising, syncopated.
+ *  bars 40-48  DROP 2   1.3x twin, then the rail gauntlet. From bar 20 to
+ *                       the end of DROP 2 there is no rest of two beats.
  *  bars 48-52  OUTRO
  *
  * Shards: 0 (easy) an extra jump after the first rail; 1 (medium) a jump on
@@ -146,7 +149,7 @@ export function buildTwinSignal(): Level {
   // ---------------- BUILD 2 (144-160): twin, rising
   L.at(144).portal({ twin: true }).speed(1.2).corridor(160, C);
   twin(L, C, [
-    [145, 'f3'], [146.25, 'c3'], [147.5, 'b2'], [148.75, 'f3'], [150, 'c2'], [151.25, 'b3'], [152.5, 'f3'],
+    [145, 'f3'], [146.25, 'c3'], [147.5, 'b2'], [148.75, 'f3'], [150, 'c2'], [151.25, 'b3'], [152.5, 'f2'],
     [153.75, 'c3'], [155, 'b3'], [156.25, 'f2'], [157.5, 'c3'], [158.75, 'b2'], [159.75, 'f3'],
   ]);
 

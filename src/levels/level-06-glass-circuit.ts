@@ -191,7 +191,7 @@ export function buildGlassCircuit(): Level {
   // ---- fitted geometry
   const tr = L.trace();
   L.hazardLane(48.75, 63.5, tr, { ceil: 8, slack: 0.47, clear: 1.5, scale: 0.8 });
-  L.gates([50, 53, 56.5, 62.75], tr, { ceil: 8, gap: 3.4, slack: 0.25, style: 'glass' });
+  L.gates([50, 53, 56.5], tr, { ceil: 8, gap: 4, slack: 0.25, style: 'glass' });
   L.hazardLane(112.75, 143.5, tr, { ceil: 6, slack: 0.27, clear: 1.2, every: 0.125 });
 
   return L.build();

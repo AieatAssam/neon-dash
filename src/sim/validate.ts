@@ -83,7 +83,7 @@ export function validateLevel(level: Level, opts: { playtest?: boolean } = {}): 
         const onBar = near(o.beat / bpb, Math.round(o.beat / bpb));
         if (o.portal.type === 'mode' || o.portal.type === 'speed' || o.portal.type === 'twin') {
           if (!onBar) errors.push(`${o.portal.type} portal at beat ${o.beat} is not on a bar line`);
-          else if (Math.round(o.beat / bpb) % 4 !== 0) warnings.push(`${o.portal.type} portal at beat ${o.beat} is not on a 4-bar phrase boundary`);
+          else if (Math.round(o.beat / bpb) % 4 !== 0 && !level.song.sections.some((sec) => sec.startBar * bpb === Math.round(o.beat))) warnings.push(`${o.portal.type} portal at beat ${o.beat} is not on a 4-bar phrase boundary or a section start`);
         } else if (!near(o.beat * 2, Math.round(o.beat * 2))) errors.push(`portal at beat ${o.beat} off the half-beat grid`);
         if (o.portal.type === 'twin' && o.portal.on && !level.corridors.some((c) => c.fromBeat <= o.beat + 1e-6 && c.toBeat > o.beat)) {
           errors.push(`twin portal at beat ${o.beat} has no corridor ceiling`);
