@@ -7,7 +7,7 @@
  *  bars 16-20  DROP     speed 1.3x ZIG, low ceiling
  *  bars 20-24  DROP     MINI JET threading gates
  *  bars 24-28  DROP     RUNNER dual threat: beat lasers AND spikes
- *  bars 28-32  BREAK    speed 1.0x, FLIP under slow lasers (a breather)
+ *  bars 28-32  BREAK    speed 1.0x, FLIP under slow lasers: slower, but syncopated
  *  bars 32-36  BUILD 2  speed 1.15x HOP, rising
  *  bars 36-40  FAKE-OUT the build cuts away: an easy runner bar or two,
  *                       then the SILENCE bar (156-160): nothing at all
@@ -97,14 +97,15 @@ export function buildOverclock(): Level {
   const dual = [97, 98, 99.5, 100.5, 102, 103, 104.5, 105.5, 107, 108, 109.5, 110.5];
   for (const b of dual) L.at(b).jump(b === 102 || b === 108 ? 'spike2' : 'spike');
 
-  // ---------------- BREAK (112-128): slow flip under lasers
+  // ---------------- BREAK (112-128): slow flip under lasers, but off-beat flips keep you working
   L.at(112).portal({ mode: 'flip' }).speed(1).corridor(128, 6);
-  const flips2 = [113, 115, 117, 118, 121, 123, 125, 126];
+  const flips2 = [113, 114.5, 115.5, 117, 118, 119.5, 121, 122.5, 123.5, 125, 126, 127];
   for (const b of flips2) L.at(b).flip();
 
   // ---------------- BUILD 2 (128-144): hop, rising, 1.15x
   L.at(128).portal({ mode: 'hop' }).speed(1.15).corridor(144, 9);
-  const hops2: Array<[number, number]> = [[129, 2], [131, 2], [133, 2], [135, 3], [138, 2], [140, 3]];
+  // rising: the groups crowd together (lub-dub-dub, then pairs that start on the off-beat)
+  const hops2: Array<[number, number]> = [[129, 2], [131, 3], [133.5, 2], [135.5, 2], [137.5, 3], [140, 2]];
   for (const [b, n] of hops2) for (let i = 0; i < n; i++) L.at(b + i * 0.5).hop();
   L.at(129).pit(13.6, { inset: 0.3 });
 
@@ -168,7 +169,7 @@ export function buildOverclock(): Level {
   const tr = L.trace();
   // flip lanes: armed close to every flip
   L.hazardLane(32.8125, 47.75, tr, { ceil: 6, slack: 0.25, clear: 1.2, every: 0.125 });
-  L.hazardLane(112.75, 127.5, tr, { ceil: 6, slack: 0.3, clear: 1.2 });
+  L.hazardLane(112.75, 127.75, tr, { ceil: 6, slack: 0.27, clear: 1.2, every: 0.125 });
   L.beatLasers(114, 127, tr, { ceil: 6, every: 2, on: 0.5, margin: 1.4, reach: 2 });
   // hop: lasers on the pulse
   L.beatLasers(50, 62, tr, { ceil: 9, every: 2, on: 0.5, margin: 2 });
