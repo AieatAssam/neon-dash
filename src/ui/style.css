@@ -243,6 +243,13 @@ button { cursor: pointer; }
 .jg[data-g="great"] b { color: var(--pink); }
 .jg[data-g="ok"] b { color: var(--amber); font-size: 22px; }
 .jg[data-g="miss"] b, .jg[data-g="off"] b { color: var(--hot); font-size: 22px; }
+/* onboarding / new-verb prompt: anchored above the next cue's timing ring, pulses on the beat */
+.coach { position: absolute; left: 0; top: 0; will-change: transform; }
+.coach-in { display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -100%); white-space: nowrap; }
+.coach b { font-weight: 900; font-style: italic; font-size: 30px; letter-spacing: .06em; color: #fff; padding: 2px 14px; background: rgba(8, 2, 20, .72); border: 2px solid var(--pink); border-radius: 8px; text-shadow: 0 0 8px var(--pink); }
+.coach small { margin-top: 3px; font-family: var(--f-body); font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--ink); text-shadow: 0 1px 3px #000; }
+.coach small:empty { display: none; }
+.coach.verb b { font-size: 20px; border-color: var(--cyan); text-shadow: none; }
 .count { position: absolute; left: 50%; top: 42%; translate: -50% -50%; font-weight: 900; font-size: clamp(72px, 18vw, 140px); color: var(--ink); text-shadow: -4px 0 var(--pink), 4px 0 var(--cyan); }
 
 /* ------------------------------------------------------------------ death flash (inline, no modal) */

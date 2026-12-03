@@ -24,6 +24,8 @@ import { chartForId, dailyId, generatedEntry, isResolvedCheaply, levelKind, leve
 import { equippedCosmetics, getProfile, levelProgress, loadProgress, recordRun, type LevelProgress } from './progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { buildView } from './view';
+import { Guide, type Coach } from './guide';
+import { isLearned, markLearned, verbOf } from './tutorial';
 import type { GameUI } from '../ui/types';
 
 export type PlayMode = 'normal' | 'practice';
@@ -138,6 +140,13 @@ export class Game {
    * asking the engine again: engine.songTime() advances its smoothing state).
    */
   frameSongTime = 0;
+
+  /** Timing guide + onboarding coach (rings in the renderers, prompt in the HUD). */
+  readonly guide = new Guide();
+  /** The timing-guide setting resolved for the current run. */
+  guideOn = false;
+  private guideLevel: Level | null = null;
+  private guidePath = false;
 
   private renderer: Renderer;
   private quality: Quality;
@@ -287,6 +296,7 @@ export class Game {
     this.settings = { ...this.settings, ...patch };
     this.viewSettings = null;
     saveSettings(this.settings);
+    if (patch.timingGuide) this.syncGuide();
     this.applyAudioSettings();
     if (patch.quality) this.setQuality(this.resolveQuality(), true);
   }
@@ -368,6 +378,7 @@ export class Game {
     this.droppedPress = false;
     this.camera.reset();
     this.renderEvents = [];
+    this.syncGuide();
     this.screen = 'play';
     this.bot?.reset(this.run);
     // lead-in: practice resumes 2 beats early so the player hears the groove
@@ -378,6 +389,24 @@ export class Game {
     if (respawn) this.playSfx({ name: 'respawn', gain: 0.45 });
     this.ui.showPlay({ practice: this.mode === 'practice', attempt: this.attempts, levelName: this.level.name, tag: this.hudTag(), endless: this.kind === 'endless' });
     if (fresh && this.attempts === 1) this.schedulePlayPreload();
+  }
+
+  /** Resolve the timing-guide setting for this run and point the guide at the live level. */
+  private syncGuide(): void {
+    const g = this.settings.timingGuide;
+    this.guideOn = g === 'on' || (g === 'auto' && (this.mode === 'practice' || this.level.id === LEVELS[0].id));
+    // the reference path costs one cue-bot pass (~25 ms): only when rings can show
+    const usePath = this.kind !== 'endless' && (this.guideOn || this.level.cues.some((c) => !c.secret && !isLearned(verbOf(c.action))));
+    if (this.guideLevel !== this.level || usePath !== this.guidePath) {
+      this.guideLevel = this.level;
+      this.guidePath = usePath;
+      this.guide.setLevel(this.level, usePath);
+    }
+  }
+
+  /** The onboarding / new-verb prompt for this frame (HUD), or null. */
+  get coach(): Coach | null {
+    return this.screen === 'play' ? this.guide.coach : null;
   }
 
   /** HUD badge for generated modes ('' for campaign levels). */
@@ -488,6 +517,7 @@ export class Game {
     this.level = s.level;
     // practice checkpoints and the replay log do not survive a migration (endless is normal mode only)
     this.run = migrateRun(this.run, this.level, { practice: false });
+    this.syncGuide();
     if (this.bot?.levelChanged) this.bot.levelChanged(this.level, this.run);
     else this.bot?.reset(this.run);
   }
@@ -521,6 +551,7 @@ export class Game {
       cosmetics: equippedCosmetics(LEVEL_IDS),
       reducedMotion: this.settings.reducedMotion,
     });
+    view.guide = this.screen === 'play' ? this.guide.update(this.run.state, view.beat, this.guideOn, this.input.lastDevice) : null;
     const events = this.renderEvents;
     this.renderEvents = [];
     if (this.screen !== 'menu' && this.screen !== 'loading') {
@@ -602,6 +633,11 @@ export class Game {
       switch (e.type) {
         case 'judge':
           this.lastJudge = { grade: e.grade, offsetMs: e.offsetMs, cueId: e.cueId, t: e.t, auto: e.auto };
+          // onboarding: a verb counts as learned once the player performs it on a cue
+          if (!e.auto && e.cueId >= 0 && e.grade !== 'miss' && e.grade !== 'off' && !this.bot && !this.quietFx) {
+            const c = this.level.cues[e.cueId];
+            if (c) markLearned(verbOf(c.action));
+          }
           // auto jumps from holding get no popup: exactly one popup per real input / missed cue
           if (!e.auto) this.ui.onJudge(e.grade, e.offsetMs);
           break;

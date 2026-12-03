@@ -24,6 +24,12 @@ export interface Settings {
   quality: QualitySetting;
   haptics: boolean;
   showCueMarkers: boolean;
+  /**
+   * Timing guide (a ring closing onto each of the next cues): 'auto' = on in
+   * level 1 and in practice, off elsewhere; 'on' / 'off' everywhere. New verbs
+   * are always guided once, whatever this says.
+   */
+  timingGuide: 'auto' | 'on' | 'off';
   /** 0..1 post-FX intensity (bloom boost, flashes, chroma, blur, strobes); gameplay readability is kept at any value. */
   fxIntensity: number;
   /** Bumped when the schema changes. */
@@ -42,7 +48,7 @@ export function defaultSettings(): Settings {
   const reduced = prefersReducedMotion();
   return {
     volume: 0.8, sfxVolume: 0.9, muted: false, audioOffsetMs: 0, reducedFlash: reduced, reducedMotion: reduced,
-    shake: reduced ? 0 : 1, quality: 'auto', haptics: true, showCueMarkers: true, fxIntensity: 0.8, v: SETTINGS_VERSION,
+    shake: reduced ? 0 : 1, quality: 'auto', haptics: true, showCueMarkers: true, timingGuide: 'auto', fxIntensity: 0.8, v: SETTINGS_VERSION,
   };
 }
 
@@ -66,6 +72,7 @@ export function migrateSettings(raw: unknown): Settings {
     quality: QUALITIES.includes(r.quality as QualitySetting) ? (r.quality as QualitySetting) : d.quality,
     haptics: typeof r.haptics === 'boolean' ? r.haptics : d.haptics,
     showCueMarkers: typeof r.showCueMarkers === 'boolean' ? r.showCueMarkers : d.showCueMarkers,
+    timingGuide: r.timingGuide === 'on' || r.timingGuide === 'off' ? r.timingGuide : 'auto',
     fxIntensity: clamp(r.fxIntensity, 0, 1, d.fxIntensity),
     v: SETTINGS_VERSION,
   };

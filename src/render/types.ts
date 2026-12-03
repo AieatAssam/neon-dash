@@ -102,6 +102,29 @@ export interface ViewState {
   cosmetics?: { skin: string; trail: string; hue: number };
   /** Optional: true when the OS/user asks for reduced motion (renderers cut decorative motion). */
   reducedMotion?: boolean;
+  /**
+   * Optional timing guide (built by the app, null when off): the next few cues
+   * (at most 3). Renderers draw a faint target circle at (x, y) and a ring
+   * that closes onto it exactly on `beat`, so the player sees WHEN to press.
+   */
+  guide?: GuideView | null;
+}
+
+export interface GuideCue {
+  /** World position of the input (x of the cue beat, y = player centre on the reference path). */
+  x: number;
+  y: number;
+  beat: number;
+  /** A release edge (hold modes): drawn smaller and in the accent colour. */
+  release: boolean;
+  /** Onboarding emphasis: brighter and thicker. */
+  strong: boolean;
+}
+
+export interface GuideView {
+  /** Fixed pool; only the first `n` entries are live (no per-frame allocation). */
+  cues: readonly GuideCue[];
+  n: number;
 }
 
 /** Hardware-independent per-frame numbers a renderer may expose (perf scripts, debug HUD). */

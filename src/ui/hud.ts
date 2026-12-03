@@ -49,8 +49,9 @@ export class Hud {
     hud: $('hud'), score: $('score'), combo: $('combo'), comboNum: $('comboNum'), mult: $('mult'), hypeFill: $('hypeFill'), hype: $('hype'),
     hypeLabel: $('hypeLabel'), progFill: $('progressFill'), progText: $('progressText'), progHead: $('progHead'), progBest: $('progBest'),
     marks: $('progMarks'), pips: $('pips'), attempt: $('attempt'), badge: $('practiceBadge'), cp: $('cpLabel'), beatRing: $('beatRing'),
-    beatCore: $('beatCore'), count: $('count'), judges: $('judges'),
+    beatCore: $('beatCore'), count: $('count'), judges: $('judges'), coach: $('coach'), coachIn: $('coachIn'), coachText: $('coachText'), coachSub: $('coachSub'),
   };
+  private coachText = '';
 
   private W = innerWidth;
   private H = innerHeight;
@@ -95,6 +96,8 @@ export class Hud {
     for (const k of ['score', 'combo', 'mult', 'hype', 'prog', 'shards', 'count'] as const) this.last[k] = -2;
     this.last.od = !this.last.od; // force refresh
     this.el.count.textContent = '';
+    this.el.coach.hidden = true;
+    this.coachText = '';
     for (const p of this.popups) p.el.style.opacity = '0';
   }
 
@@ -166,6 +169,38 @@ export class Hud {
         { duration: grade === 'perfect' ? 560 : 640, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' },
       );
     } catch { /* WAAPI unsupported */ }
+  }
+
+  /** Onboarding / new-verb prompt above the next cue's timing ring (transform-only per frame). */
+  private updateCoach(v: ViewState, game: Game, s: number): void {
+    const E = this.el;
+    const k = v.run.status === 'running' ? game.coach : null;
+    if (!k) {
+      if (!E.coach.hidden) { E.coach.hidden = true; this.coachText = ''; }
+      return;
+    }
+    if (k.text !== this.coachText) {
+      this.coachText = k.text;
+      E.coachText.textContent = k.text;
+      const first = k.verb === 'jump';
+      E.coachSub.textContent = first ? 'when the ring closes' : '';
+      E.coach.classList.toggle('verb', !first);
+      E.coach.hidden = false;
+    }
+    const W = this.W;
+    const H = this.H;
+    // just above the closing ring (same radius as the renderers draw), kept on screen:
+    // it slides in from the right edge and settles onto the target as the beat arrives
+    const d = Math.max(0, Math.min(2, k.beat - v.beat));
+    const r = 0.62 * (1 + d);
+    const half = k.verb === 'jump' ? 100 : 90;
+    const x = Math.max(half, Math.min(W - half, (k.x - v.camera.x) * s + W / 2));
+    const y = Math.max(96, Math.min(H - 110, H / 2 - (k.y + r + 0.25 - v.camera.y) * s));
+    E.coach.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    // on the beat: a small pop on every beat while it is up
+    if (Math.floor(v.beat) !== this.lastBeatInt && !reducedMotion()) {
+      pop(E.coachIn, [{ transform: 'translate(-50%, -100%) scale(1.16)' }, { transform: 'translate(-50%, -100%) scale(1)' }], 160, 'ease-out');
+    }
   }
 
   update(v: ViewState, game: Game): void {
@@ -249,6 +284,7 @@ export class Hud {
       });
       L.shards = shards;
     }
+    this.updateCoach(v, game, s);
     // beat indicator: an approach ring that closes onto the core on every beat
     const phase = v.beatPhase;
     const bi = Math.floor(v.beat);

@@ -38,6 +38,8 @@ export class InputRouter {
   private pad = false;
   private held = false;
   enabled = true;
+  /** The device of the last press (onboarding prompts say TAP / CLICK / SPACE / PRESS A). */
+  lastDevice: 'touch' | 'mouse' | 'key' | 'pad' = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'key';
   /** Called on any key/pointer down before edge handling (e.g. to unlock audio). */
   onAnyGesture: (() => void) | null = null;
   /** Non-gameplay keys (Escape, P, R, M). */
@@ -73,6 +75,7 @@ export class InputRouter {
     if ((e.target as HTMLElement).closest?.('button, input, select, a, label')) return;
     e.preventDefault();
     this.onAnyGesture?.();
+    this.lastDevice = e.pointerType === 'mouse' ? 'mouse' : 'touch';
     this.pointers.add(e.pointerId);
     this.update(stamp(e));
   };
@@ -93,6 +96,7 @@ export class InputRouter {
     if (tgt && tgt.tagName === 'BUTTON' && (e.code === 'Enter' || e.code === 'Space')) return;
     e.preventDefault();
     this.onAnyGesture?.();
+    this.lastDevice = 'key';
     this.keys.add(e.code);
     this.update(stamp(e));
   };
@@ -119,7 +123,7 @@ export class InputRouter {
       for (const i of [0, 1, 2, 3, 6, 7, 12]) if (p.buttons[i]?.pressed) down = true;
     }
     if (down !== this.pad) {
-      if (down) this.onAnyGesture?.();
+      if (down) { this.onAnyGesture?.(); this.lastDevice = 'pad'; }
       this.pad = down;
       this.update(performance.now());
     }

@@ -221,6 +221,7 @@ export class Canvas2DRenderer implements Renderer {
     this.drawBackground(v, cam.x, wy(0), s);
     this.drawGround(v, wx, wy, s, cam);
     this.drawObjects(v, wx, wy, s, cam);
+    this.drawGuide(v, wx, wy, s);
     this.drawPlayer(v, wx, wy, s, dt, frozen);
     this.drawParticles(wx, wy, s);
     this.drawPopups(wx, wy, s, dt);
@@ -1438,6 +1439,46 @@ export class Canvas2DRenderer implements Renderer {
     }
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
+  }
+
+  /**
+   * Timing guide: a faint target circle at each upcoming cue and a ring that
+   * closes onto it exactly on the cue's beat (at most 3, app-built).
+   */
+  private drawGuide(v: ViewState, wx: (x: number) => number, wy: (y: number) => number, s: number): void {
+    const gv = v.guide;
+    if (!gv || !gv.n) return;
+    const g = this.g;
+    const TAU = Math.PI * 2;
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < gv.n; i++) {
+      const c = gv.cues[i];
+      const d = c.beat - v.beat; // beats until the cue
+      if (d < -0.3 || d > 3) continue;
+      const x = wx(c.x);
+      const y = wy(c.y);
+      const base = (c.release ? 0.42 : 0.62) * s;
+      const col = c.release ? this.palTo.accent2 : '#ffffff';
+      const k = c.strong ? 1 : 0.6;
+      // fade in over the first beat of approach, flash out after the beat
+      const fade = d > 0 ? Math.min(1, (3 - d) / 1.2) : Math.max(0, 1 + d / 0.3);
+      g.strokeStyle = col.startsWith('#') ? col : '#ffffff';
+      // target
+      g.globalAlpha = 0.28 * k * fade;
+      g.lineWidth = Math.max(1.5, s * 0.05);
+      g.beginPath();
+      g.arc(x, y, base, 0, TAU);
+      g.stroke();
+      // closing ring: 2 beats out it is 3x the target, on the beat it meets it
+      const r = base * (1 + Math.max(0, Math.min(2, d)));
+      g.globalAlpha = (d > 0 ? 0.25 + 0.55 * (1 - Math.min(1, d / 2)) : 1) * k * fade;
+      g.lineWidth = Math.max(2, s * (c.strong ? 0.11 : 0.07));
+      g.beginPath();
+      g.arc(x, y, d > 0 ? r : base * (1 - d * 1.2), 0, TAU);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
   }
 
   private drawPopups(wx: (x: number) => number, wy: (y: number) => number, s: number, dt: number): void {

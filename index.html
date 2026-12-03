@@ -44,6 +44,7 @@
       </div>
     </div>
     <div class="judges" id="judges" aria-hidden="true"></div>
+    <div class="coach" id="coach" hidden aria-live="polite"><div class="coach-in" id="coachIn"><b id="coachText"></b><small id="coachSub"></small></div></div>
     <div class="count" id="count" aria-live="polite"></div>
   </div>
 
@@ -173,6 +174,9 @@
         <label class="set-row"><span>Effects intensity</span><input type="range" id="setFx" min="0" max="1" step="0.05"><output id="setFxVal"></output></label>
         <label class="set-row tog"><span>Reduced flashing</span><input type="checkbox" id="setReduced"><i class="sw"></i></label>
         <label class="set-row tog"><span>Reduced motion</span><input type="checkbox" id="setMotion"><i class="sw"></i></label>
+        <label class="set-row"><span>Timing guide</span>
+          <select id="setGuide"><option value="auto">Level 1 + practice</option><option value="on">Always</option><option value="off">Off</option></select>
+        </label>
         <label class="set-row tog"><span>Beat markers on the floor</span><input type="checkbox" id="setCues"><i class="sw"></i></label>
         <label class="set-row tog"><span>Vibration</span><input type="checkbox" id="setHaptics"><i class="sw"></i></label>
       </div>

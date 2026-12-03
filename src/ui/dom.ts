@@ -41,7 +41,7 @@ export class DomUI implements GameUI {
   /** Where panels return to ('menu' or 'pause'). */
   private panelBase: 'menu' | 'pause' = 'menu';
   private panelStack: ScreenId[] = [];
-  private toastQ: string[] = [];
+  private toastQ: Array<{ html: string; id: string }> = [];
   private toastBusy = false;
   private padPrev: boolean[] = [];
   private deathTimer = 0;
@@ -182,6 +182,7 @@ export class DomUI implements GameUI {
     const lat = this.game.audio.latencyInfo;
     $('calBanner').hidden = p.calibrated || p.calibrationPrompted || lat.output + lat.base < 0.08;
     requestAnimationFrame(() => $<HTMLButtonElement>('playBtn').focus({ preventScroll: true }));
+    this.flushToasts();
   }
   private lastMenuSelected = '';
 
@@ -200,6 +201,9 @@ export class DomUI implements GameUI {
     $('death').hidden = true;
     if (o.attempt !== this.lastAttempt || this.game.screen !== 'play') this.runAch = [];
     this.lastAttempt = o.attempt;
+    // a toast still on screen goes away when play starts (queued ones wait)
+    $('toasts').replaceChildren();
+    this.toastBusy = false;
     this.hud.begin(o);
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
@@ -212,6 +216,7 @@ export class DomUI implements GameUI {
     const p = Math.floor(Math.max(0, Math.min(1, g.run.state.x / g.level.endX)) * 100);
     $('pauseMeta').textContent = `${levelInfo(g.level.id).name}  ${p}%  ATTEMPT ${g.attempts}${g.mode === 'practice' ? '  PRACTICE' : ''}`;
     $<HTMLButtonElement>('resumeBtn').focus({ preventScroll: true });
+    this.flushToasts();
   }
 
   showDeath(o: DeathInfo): void {
@@ -237,6 +242,9 @@ export class DomUI implements GameUI {
       $('hud').hidden = true;
       // achievements toasted mid-run were already granted, so recordRun() does not report them again
       const ach = [...new Set([...this.runAch, ...(flags.newAchievements ?? [])])];
+      // the results screen lists this run's unlocks itself; older ones wait for the menu
+      const listed = new Set([...ach, ...(flags.newCosmetics ?? [])]);
+      this.toastQ = this.toastQ.filter((q) => !listed.has(q.id));
       this.results.show(r, best, { ...flags, newAchievements: ach });
     }, reducedMotion() ? 300 : 650);
   }
@@ -250,6 +258,7 @@ export class DomUI implements GameUI {
       $('hud').hidden = true;
       $('death').hidden = true;
       this.endless.show(o, ach);
+      this.flushToasts();
     }, reducedMotion() ? 150 : 550);
     this.toastFlags([], o.flags.newCosmetics);
   }
@@ -281,24 +290,40 @@ export class DomUI implements GameUI {
     this.toastAchievements(ach ?? []);
     for (const id of cos ?? []) {
       const it = cosmeticById(id);
-      if (it) this.toast(`<small>${it.kind === 'hue' ? 'UNLOCKED' : `NEW ${it.kind.toUpperCase()}`}</small><b>${it.name}</b><span>Equip it in the Locker</span>`);
+      if (it) this.toast(`<small>${it.kind === 'hue' ? 'UNLOCKED' : `NEW ${it.kind.toUpperCase()}`}</small><b>${it.name}</b><span>Equip it in the Locker</span>`, id);
     }
   }
 
   private toastAchievements(ids: string[]): void {
     for (const id of ids) {
       const a = achievementById(id);
-      if (a) this.toast(`<small>ACHIEVEMENT</small><b>${a.name}</b><span>${a.desc}</span>`);
+      if (a) this.toast(`<small>ACHIEVEMENT</small><b>${a.name}</b><span>${a.desc}</span>`, id);
     }
   }
 
-  private toast(html: string): void {
-    this.toastQ.push(html);
+  private toast(html: string, id: string): void {
+    this.toastQ.push({ html, id });
+    if (!this.toastBusy) this.nextToast();
+  }
+
+  /**
+   * Toasts never show during play or on the death flash (they would cover the
+   * HUD and the lane, and a first attempt stays clean); they wait for the
+   * pause, menu or endless game-over screen. The results screen lists the
+   * run's unlocks itself, so the queue is dropped there.
+   */
+  private toastOk(): boolean {
+    const s = this.game.screen;
+    return !(s === 'play' || s === 'loading' || (s === 'dead' && !this.game.endlessOver));
+  }
+
+  private flushToasts(): void {
     if (!this.toastBusy) this.nextToast();
   }
 
   private nextToast(): void {
-    const html = this.toastQ.shift();
+    if (!this.toastOk()) { this.toastBusy = false; return; }
+    const html = this.toastQ.shift()?.html;
     if (!html) { this.toastBusy = false; return; }
     this.toastBusy = true;
     const el = document.createElement('div');
@@ -348,6 +373,8 @@ export class DomUI implements GameUI {
     chk('setMotion', (on) => g.updateSettings({ reducedMotion: on, shake: on ? 0 : 1 }));
     chk('setCues', (on) => g.updateSettings({ showCueMarkers: on }));
     chk('setHaptics', (on) => g.updateSettings({ haptics: on }));
+    const gd = $<HTMLSelectElement>('setGuide');
+    gd.addEventListener('change', () => g.updateSettings({ timingGuide: gd.value as Game['settings']['timingGuide'] }));
     const q = $<HTMLSelectElement>('setQuality');
     q.addEventListener('change', () => g.updateSettings({ quality: q.value as Game['settings']['quality'] }));
   }
@@ -365,6 +392,7 @@ export class DomUI implements GameUI {
     $<HTMLInputElement>('setCues').checked = s.showCueMarkers;
     $<HTMLInputElement>('setHaptics').checked = s.haptics;
     $<HTMLSelectElement>('setQuality').value = s.quality;
+    $<HTMLSelectElement>('setGuide').value = s.timingGuide;
     $<HTMLInputElement>('setFx').value = String(s.fxIntensity);
     $('setFxVal').textContent = `${Math.round(s.fxIntensity * 100)}%`;
   }

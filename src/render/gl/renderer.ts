@@ -1175,6 +1175,25 @@ export class GLRenderer implements Renderer {
       if (o.xMax < left) continue;
       this.drawObject(o, v, beat, used, pulse, hr, hg, hb, top);
     }
+    // ---- timing guide: target circle + a ring closing onto it on the cue's beat
+    const gv = v.guide;
+    if (gv) {
+      for (let i = 0; i < gv.n; i++) {
+        const c = gv.cues[i];
+        const d = c.beat - beat;
+        if (d < -0.3 || d > 3) continue;
+        const base = c.release ? 0.42 : 0.62;
+        const col = c.release ? this.accent2F : K.white;
+        const k = c.strong ? 1 : 0.6;
+        const fade = d > 0 ? Math.min(1, (3 - d) / 1.2) : Math.max(0, 1 + d / 0.3);
+        // below the bloom threshold: a guide, not a light source
+        const I = 0.8;
+        b.push(c.x, c.y, base, base, 0, Shape.Ring, col[0] * I, col[1] * I, col[2] * I, 0.3 * k * fade, 0, 0.02, 0, 0.05);
+        const r = d > 0 ? base * (1 + Math.min(2, d)) : base * (1 - d * 1.2);
+        const a = (d > 0 ? 0.25 + 0.55 * (1 - Math.min(1, d / 2)) : 1) * k * fade;
+        b.push(c.x, c.y, r, r, 0, Shape.Ring, col[0] * I, col[1] * I, col[2] * I, a, 0, 0.04, 0, c.strong ? 0.11 : 0.07);
+      }
+    }
     // ---- player
     this.drawPlayer(v, dt, frozen);
   }
