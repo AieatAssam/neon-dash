@@ -19,9 +19,10 @@
 import type { Game } from '../app/game';
 import { SIM_STYLE } from '../app/missions';
 import { getProfile } from '../app/progress';
-import { isHintSeen, markHintSeen } from '../app/tutorial';
+import { isHintSeen, isLearned, markHintSeen } from '../app/tutorial';
 import type { SimEvent } from '../sim/events';
 import type { Level } from '../sim/level';
+import { xAtBeat } from '../sim/timeline';
 import type { ViewState } from '../render/types';
 import { $, fmt, pop, reducedMotion } from './util';
 
@@ -39,6 +40,7 @@ export const MECH_HINTS: Record<string, { text: string; sub: string }> = {
   twin: { text: 'TWIN', sub: 'Two runners, one tap: both jump together' },
   boss: { text: 'BOSS', sub: 'Its bolts land on the beat: jump them, then strike the rings' },
   crusher: { text: 'CRUSHERS', sub: 'They slam on the beat: pass between hits' },
+  flourish: { text: 'FLOURISH · OPTIONAL', sub: 'A dim marker: tap on the beat for style points, or skip it freely' },
 };
 
 /** Mechanic id for a level object kind / portal effect the base game does not know. */
@@ -126,6 +128,9 @@ export class HudExtras {
         seen.add(m);
         this.hints.push({ id: m, x: (obj as { x: number }).x });
       }
+      // beat flourishes (optional style taps) are cues, not objects; not during the very first onboarding run
+      const fl = g.level.cues.find((c) => c.action === 'tap' && c.optional && !c.secret && c.edge === 'press');
+      if (fl && !isHintSeen('flourish') && isLearned('jump')) this.hints.push({ id: 'flourish', x: xAtBeat(g.level.timeline, fl.beat) });
       this.hints.sort((a, b) => a.x - b.x);
     }
   }
