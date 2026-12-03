@@ -4,10 +4,17 @@
  * An open-loop player who executes every press and release with independent
  * timing noise drifts away from the intended path in a floating section,
  * because each hold-length error adds to the height error (it compounds).
+ *
+ * Hop is not steered. Every hop resets the vertical speed, so with evenly
+ * spaced hops the height error telescopes to (last hop error - first hop
+ * error) instead of summing, and the hop lanes land on slabs every few hops.
+ * Steering hops was tried: near the apex a hop barely moves the height, so
+ * the correction turned perception noise into large timing errors and raised
+ * deaths (chrome-heartbeat casual median 28 open loop vs 39 steered).
  * Real players watch the icon and fix it. The model here:
  *
  *  - the reference path is the ideal (zero-error) run, sampled every step;
- *  - before a press or release in jet / zig / hop the player looks at the
+ *  - before a press or release in jet / zig the player looks at the
  *    height error vs the reference as it was `delayMs` (perceptual and motor
  *    delay, ~200 ms) before the planned edge, plus perception noise;
  *  - corrections already committed but not yet visible (efference copy) are

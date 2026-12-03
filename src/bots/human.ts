@@ -9,9 +9,14 @@
  *  - surprise: SD grows for the first press cues after a mode/speed/gravity change;
  *  - lapses: per-cue chance of a missed cue or a late reaction (the tier's
  *    reactive RT, ex-Gaussian: long right tail);
- *  - first sight (no earlier attempt reached the cue): the timing is judged by
- *    eye, not from the beat: error = RT - visibility lead (tier RT, ex-Gaussian,
- *    lead 220 ms), 1.5x SD and 1.5x lapses;
+ *  - first sight (no earlier attempt reached the cue): 1.5x SD and 1.5x lapses,
+ *    and no learned early bias. A cue on the eighth-note grid can still be
+ *    anticipated from the pulse (error centred on the beat); a syncopated cue
+ *    (off that grid) is timed by eye: error = RT - visibility lead (tier RT,
+ *    ex-Gaussian, lead 220 ms);
+ *  - syncopation: off-grid cues keep a 1.15x SD after learning;
+ *  - fatigue: in a long unbroken chain of judged edges (no rest of 2+ beats),
+ *    SD grows up to 1.25x and lapses up to 2x (from the 16th to the 64th edge);
  *  - learning (research 03, 5.3): L = min(1 - 0.7^k, 0.8) with
  *    k = prior failures at the cue + 0.2 x prior passes (exposure). SD shrinks by
  *    0.5 L, lapses by 0.8 L, the press mean moves 0.3 L earlier;
@@ -40,6 +45,8 @@ export interface TierParams {
   rageK: number;
   /** Perception noise of the height error when steering by eye, tiles (default CONTROL.perceptSd). */
   perceptSd?: number;
+  /** Fatigue term (default on; false for the ablation). */
+  fatigue?: boolean;
 }
 
 /**
@@ -85,6 +92,13 @@ export const HUMAN = {
   overHoldMs: [60, 180] as const,
   underHoldP: 0.03,
   underHoldMs: [40, 140] as const,
+  /** Syncopated (off-grid) cue SD multiplier. */
+  offGridSd: 1.15,
+  /** Fatigue: chain length where it starts, length of the ramp, SD and lapse gain at full fatigue. */
+  fatigueStart: 16,
+  fatigueRamp: 48,
+  fatigueSd: 0.25,
+  fatigueLapse: 1.0,
   /** Hard floor between two presses, s. */
   minPressGapSec: 0.06,
   /** Shortest possible tap (press to release), s. */
@@ -121,6 +135,11 @@ export function tempoMult(gapMs: number): number {
   return 1 + 0.5 * f;
 }
 
+/** Fatigue level 0..1 after `chain` judged edges without a rest. */
+export function fatigueLevel(chain: number): number {
+  return Math.min(1, Math.max(0, (chain - HUMAN.fatigueStart) / HUMAN.fatigueRamp));
+}
+
 /**
  * Error draws for one attempt over a whole plan. Reused across attempts (no
  * per-attempt allocation). err[i] is ms relative to the ideal edge time; for a
@@ -134,6 +153,7 @@ export class HumanDraws {
   private u = 0;
   private readonly rng: () => number;
   private readonly zero: boolean;
+  private readonly fatigue: boolean;
 
   constructor(readonly tier: TierParams, seed: number, n: number) {
     this.err = new Float64Array(n);
@@ -141,6 +161,7 @@ export class HumanDraws {
     this.glitch = new Float64Array(n);
     this.rng = mulberry32(seed);
     this.zero = tier.sd === 0 && tier.mu === 0 && tier.lapse === 0;
+    this.fatigue = tier.fatigue !== false;
   }
 
   /**
@@ -169,7 +190,9 @@ export class HumanDraws {
       const first = seen === 0;
       this.u = rho * this.u + sq * gaussian(this.rng);
       const u = this.u;
-      const tempo = tempoMult(e.kind === 'tap' ? e.gapMs : e.cueGapMs) * e.surprise;
+      const fat = this.fatigue ? fatigueLevel(e.chain) : 0;
+      const tempo = tempoMult(e.kind === 'tap' ? e.gapMs : e.cueGapMs) * e.surprise
+        * (1 + HUMAN.fatigueSd * fat) * (e.offGrid ? HUMAN.offGridSd : 1);
       lapse[i] = LAPSE_NONE;
       err[i] = 0;
       if (e.kind === 'tap') {
@@ -178,7 +201,7 @@ export class HumanDraws {
         continue;
       }
       // lapse chance for press and explicit release cues
-      const lapseP = p.lapse * (first ? 1.5 : 1) * (1 - 0.8 * L);
+      const lapseP = p.lapse * (first ? 1.5 : 1) * (1 - 0.8 * L) * (1 + HUMAN.fatigueLapse * fat);
       const r = this.rng();
       const lateOrMiss = r < lapseP;
       const kind = lateOrMiss ? (this.rng() < 0.5 ? LAPSE_MISS : LAPSE_LATE) : LAPSE_NONE;
@@ -192,10 +215,13 @@ export class HumanDraws {
         continue;
       }
       if (e.kind === 'press') {
-        if (first) {
-          // timed by eye: reaction time minus the visibility lead, plus a larger SD
+        if (first && e.offGrid) {
+          // syncopated, never seen: timed by eye (reaction time minus the visibility lead)
           const rt = drawRt(this.rng, p.rtMs);
           err[i] = rt - HUMAN.visMs + u * p.sd * HUMAN.firstSightSd * tempo;
+        } else if (first) {
+          // on the pulse, never seen: anticipated from the beat, wider and without the learned early bias
+          err[i] = u * p.sd * HUMAN.firstSightSd * tempo;
         } else {
           err[i] = p.mu * (1 + 0.3 * L) + u * p.sd * (1 - 0.5 * L) * tempo;
         }

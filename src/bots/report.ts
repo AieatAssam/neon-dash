@@ -9,6 +9,7 @@ import { BUCKET_BEATS, SPIKE_SHARE, levelContext, type LevelContext, type TierRe
 import type { EdgeSurvival, Kill } from './survival';
 import { HUMAN, TIERS, TIER_PARAMS, type Tier } from './human';
 import { CONTROL } from './control';
+import { REST_BEATS } from './plan';
 
 export type DiffClass = 'EASY' | 'NORMAL' | 'HARD' | 'HARDER' | 'INSANE';
 export const DIFF_CLASSES: readonly DiffClass[] = ['EASY', 'NORMAL', 'HARD', 'HARDER', 'INSANE'];
@@ -341,9 +342,11 @@ export function modelSection(): string[] {
   L.push('');
   L.push(`- **Timing**: anticipatory error Normal(mean, SD) per edge with AR(1) drift (rho ${HUMAN.rho}), so errors come in runs. SD rises up to 1.5x when the gap to the previous edge is under ${HUMAN.tempoGapMs} ms (tempo), and the first 3 press cues after a mode, speed or gravity portal get 1.5x, 1.25x, 1.1x (surprise).`);
   L.push(`- **Lapses**: per cue, half a missed input and half a late reaction drawn from the tier's ex-Gaussian RT (gaussian SD ${HUMAN.rtSd} ms, tail ${HUMAN.rtTau} ms). The lapse rates are roughly a third of the research starting values, because every obstacle here is visible about 1.5 s ahead.`);
-  L.push(`- **First sight** (no earlier attempt reached the cue): the press is timed by eye: error = RT - ${HUMAN.visMs} ms visibility lead, with ${HUMAN.firstSightSd}x SD and 1.5x lapses.`);
+  L.push(`- **First sight** (no earlier attempt reached the cue): ${HUMAN.firstSightSd}x SD, 1.5x lapses and no learned early bias. A cue on the eighth-note grid is still anticipated from the pulse (error centred on the beat); a syncopated cue (off that grid) is timed by eye: error = RT - ${HUMAN.visMs} ms visibility lead.`);
+  L.push(`- **Syncopation**: off-grid cues keep ${HUMAN.offGridSd}x SD after learning.`);
+  L.push(`- **Fatigue**: in an unbroken chain of judged edges (no rest of ${REST_BEATS}+ beats), SD grows up to ${1 + HUMAN.fatigueSd}x and lapses up to ${1 + HUMAN.fatigueLapse}x, ramping from the ${HUMAN.fatigueStart}th to the ${HUMAN.fatigueStart + HUMAN.fatigueRamp}th edge of the chain.`);
   L.push(`- **Learning**: L = min(1 - ${HUMAN.learnBase}^k, ${HUMAN.learnCap}) with k = prior failures at the cue + ${HUMAN.learnPass} x prior passes. SD shrinks by 0.5 L, lapses by 0.8 L, and the press mean moves 0.3 L earlier.`);
-  L.push(`- **Hold modes**: releases have ${HUMAN.holdSd}x SD and occasional over-holds (${(100 * HUMAN.overHoldP).toFixed(0)}%) and under-holds (${(100 * HUMAN.underHoldP).toFixed(0)}%). In jet and zig the player steers by eye (\`src/bots/control.ts\`): ${CONTROL.delayMs} ms before each press or release it compares its height with the ideal path (shifted to its own timing phase), with ${CONTROL.perceptSd} tiles of perception noise and a ${CONTROL.deadband}-tile dead band, and re-times that edge to remove ${Math.round(100 * CONTROL.gain)}% of the error (at most ${CONTROL.maxShiftMs} ms). Hop is not steered: each hop group lands on a slab, so drift does not compound there.`);
+  L.push(`- **Hold modes**: releases have ${HUMAN.holdSd}x SD and occasional over-holds (${(100 * HUMAN.overHoldP).toFixed(0)}%) and under-holds (${(100 * HUMAN.underHoldP).toFixed(0)}%). In jet and zig the player steers by eye (\`src/bots/control.ts\`): ${CONTROL.delayMs} ms before each press or release it compares its height with the ideal path (shifted to its own timing phase), with ${CONTROL.perceptSd} tiles of perception noise and a ${CONTROL.deadband}-tile dead band, and re-times that edge to remove ${Math.round(100 * CONTROL.gain)}% of the error (at most ${CONTROL.maxShiftMs} ms). Hop is not steered: each hop resets the vertical speed, so with evenly spaced hops the height error telescopes instead of summing, and each hop group lands on a slab.`);
   L.push(`- Two presses are never closer than ${HUMAN.minPressGapSec * 1000} ms. Up to the attempt cap, a player retries until the first clear or a rage quit (K deaths in a row at one spot without progress).`);
   return L;
 }
@@ -354,7 +357,8 @@ export function methodLimits(): string[] {
     '- The four tiers are **model hypotheses, not measured humans**. Their constants come from research 03 (timing, RT, learning) with our own changes (lower lapse rates, steering by eye). No real playtest has been compared yet. Treat the medians as a ranking of levels and cues, and calibrate against 5 to 10 real players per tier before trusting an absolute number.',
     '- Fairness comes first. Every required cue survives at least the documented timing window (+-110 ms on difficulty 1, +-90 ms on 2-3, +-70 ms on 4-5, `npm run verify-levels`). With windows that wide, pure timing noise rarely kills a skilled or expert player who has learned a level. What kills them is lapses, first sight, tempo and surprise inflation of the SD, hold-length precision and length. The tier targets for the harder levels were set before that rule was fixed, and the verdicts show which ones the model cannot reach without unfair windows.',
     '- Attempts are independent full runs from the start (no practice mode, no checkpoints). Practice would lower every median.',
-    '- Learning is per cue and never forgets between attempts. Fatigue over a session, warm-up and tilt are not modelled.',
+    '- Learning is per cue and never forgets between attempts. Fatigue is modelled only within a run (long unbroken chains); fatigue over a session, warm-up and tilt are not.',
+    '- First sight, syncopation and fatigue terms are qualitative effects from the timing literature with guessed sizes; the ablations show how much each term moves the medians.',
     '- Steering by eye covers jet and zig only, with one fixed gain and delay for all tiers.',
   ];
 }
@@ -403,6 +407,8 @@ export function ablationReading(r: LevelReport): string {
     out += ` Skilled median ${m(skilled)} -> ${m(sNoLap)} without lapses`;
     if (sOpen) out += `, -> ${m(sOpen)} open loop (no steering by eye)`;
     if (sFail) out += `, -> ${m(sFail)} when it learns from failures only`;
+    const sFat = r.ablations.find((x) => x.label === 'skilled, no fatigue');
+    if (sFat) out += `, -> ${m(sFat)} without fatigue`;
     out += '.';
   }
   return out;

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { LEVELS } from '../src/levels/index';
 import { cueInputs } from '../src/sim/solver';
 import { buildPlan } from '../src/bots/plan';
-import { HUMAN, HumanDraws, LAPSE_MISS, TIERS, ZERO_PARAMS, TIER_PARAMS, drawRt, realizeAttempt, type Tier } from '../src/bots/human';
+import { HUMAN, HumanDraws, LAPSE_MISS, TIERS, ZERO_PARAMS, TIER_PARAMS, drawRt, fatigueLevel, realizeAttempt, type Tier } from '../src/bots/human';
+import { REST_BEATS, type PlanEdge } from '../src/bots/plan';
 import { evaluateExact, evaluateHuman, evaluateSurrogate, idealInputs, levelContext, newOutcome, runTier } from '../src/bots/session';
 import { mulberry32 } from '../src/sim/rng';
 
@@ -244,4 +245,78 @@ test('learning: failure credit shrinks the timing spread more than exposure alon
 
 test('tier names cover the four model tiers (weakest to strongest)', () => {
   assert.deepEqual([...TIERS], ['novice', 'casual', 'skilled', 'expert']);
+});
+
+/** A synthetic plan of n evenly spaced judged presses (no taps), for unit tests of the draw model. */
+function syntheticPlan(n: number, beatOf: (i: number) => number, spb = 0.5): PlanEdge[] {
+  return Array.from({ length: n }, (_, i) => {
+    const beat = beatOf(i);
+    return {
+      i, down: true, t: beat * spb, kind: 'press' as const, cueId: i, beat, action: 'jump' as const, optional: false, hold: false,
+      pressI: -1, tapI: -1, gapMs: 1000, cueGapMs: 1000, surprise: 1,
+      offGrid: Math.abs(beat * 2 - Math.round(beat * 2)) > 1e-6, chain: 1,
+    };
+  });
+}
+
+function meanSd(xs: number[]): { mean: number; sd: number } {
+  const mean = xs.reduce((s, v) => s + v, 0) / xs.length;
+  return { mean, sd: Math.sqrt(xs.reduce((s, v) => s + (v - mean) ** 2, 0) / xs.length) };
+}
+
+test('first sight: on-grid cues are anticipated from the pulse, syncopated cues are timed by eye (later)', () => {
+  const n = 4000;
+  const onGrid = syntheticPlan(n, (i) => i * 2);
+  const offGrid = syntheticPlan(n, (i) => i * 2 + 0.25);
+  const firstSight = new Uint16Array(n);
+  const errs = (plan: PlanEdge[]) => {
+    const d = new HumanDraws({ ...TIER_PARAMS.skilled, lapse: 0 }, 3, n);
+    d.draw(plan, firstSight);
+    return meanSd(Array.from(d.err));
+  };
+  const on = errs(onGrid);
+  const off = errs(offGrid);
+  // on the grid: centred on the beat, 1.5x the tier SD
+  assert.ok(Math.abs(on.mean) < 5, `on-grid first-sight mean ${on.mean.toFixed(1)}`);
+  assert.ok(Math.abs(on.sd - TIER_PARAMS.skilled.sd * HUMAN.firstSightSd) < 4, `on-grid first-sight SD ${on.sd.toFixed(1)}`);
+  // off the grid: reaction-time driven, so later and wider
+  assert.ok(off.mean > on.mean + 5, `off-grid mean ${off.mean.toFixed(1)} vs on-grid ${on.mean.toFixed(1)}`);
+  assert.ok(off.sd > on.sd, `off-grid SD ${off.sd.toFixed(1)} vs ${on.sd.toFixed(1)}`);
+  // learned: back to the tier's anticipatory (early) mean
+  const learned = new Uint16Array(n).fill(5);
+  const d = new HumanDraws({ ...TIER_PARAMS.skilled, lapse: 0 }, 3, n);
+  d.draw(onGrid, learned);
+  assert.ok(meanSd(Array.from(d.err)).mean < -15, 'learned cues are anticipated early');
+});
+
+test('fatigue: long unbroken chains widen the timing spread and raise lapses; a rest resets the chain', () => {
+  assert.equal(fatigueLevel(1), 0);
+  assert.equal(fatigueLevel(HUMAN.fatigueStart), 0);
+  assert.equal(fatigueLevel(HUMAN.fatigueStart + HUMAN.fatigueRamp), 1);
+  const n = 4000;
+  const plan = syntheticPlan(n, (i) => i * 2);
+  const tired = plan.map((e) => ({ ...e, chain: 200 }));
+  const reached = new Uint16Array(n).fill(3);
+  const stats = (pl: PlanEdge[], fatigue = true) => {
+    const d = new HumanDraws({ ...TIER_PARAMS.casual, lapse: 0.05, fatigue }, 8, n);
+    d.draw(pl, reached);
+    const xs: number[] = [];
+    let lapses = 0;
+    pl.forEach((_, i) => { if (d.lapse[i]) lapses++; else xs.push(d.err[i]); });
+    return { sd: meanSd(xs).sd, lapses };
+  };
+  const fresh = stats(plan);
+  const worn = stats(tired);
+  assert.ok(worn.sd > fresh.sd * 1.15, `SD fresh ${fresh.sd.toFixed(1)} vs tired ${worn.sd.toFixed(1)}`);
+  assert.ok(worn.lapses > fresh.lapses * 1.5, `lapses fresh ${fresh.lapses} vs tired ${worn.lapses}`);
+  const off = stats(tired, false);
+  assert.ok(Math.abs(off.sd - fresh.sd) < 1e-9 && off.lapses === fresh.lapses, 'fatigue: false turns the term off');
+  // plan annotation: a gap of REST_BEATS between judged edges starts a new chain
+  for (const entry of LEVELS) {
+    const judged = levelContext(entry.build()).plan.filter((e) => e.kind !== 'tap');
+    for (let i = 1; i < judged.length; i++) {
+      const gap = judged[i].beat - judged[i - 1].beat;
+      assert.equal(judged[i].chain, gap >= REST_BEATS ? 1 : judged[i - 1].chain + 1, `${entry.id} edge at beat ${judged[i].beat}`);
+    }
+  }
 });
