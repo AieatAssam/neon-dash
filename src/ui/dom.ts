@@ -195,7 +195,7 @@ export class DomUI implements GameUI {
 
   // ------------------------------------------------------------------ play
 
-  showPlay(o: { practice: boolean; attempt: number; levelName: string }): void {
+  showPlay(o: { practice: boolean; attempt: number; levelName: string; replay?: boolean }): void {
     this.only(null);
     $('hud').hidden = false;
     clearTimeout(this.deathTimer);
@@ -226,7 +226,7 @@ export class DomUI implements GameUI {
     const pc = Math.floor(o.progress * 100);
     $('deathAtt').textContent = `ATTEMPT ${o.attempt}`;
     $('deathPct').textContent = `${pc}%`;
-    $('deathSub').textContent = o.practice ? 'PRACTICE' : o.newBest ? 'NEW BEST' : `BEST ${Math.floor(o.best * 100)}%`;
+    $('deathSub').textContent = o.replay ? 'REPLAY ENDS' : o.practice ? 'PRACTICE' : o.newBest ? 'NEW BEST' : `BEST ${Math.floor(o.best * 100)}%`;
     d.classList.toggle('best', o.newBest && !o.practice);
     const close = $('deathClose');
     // honest near-miss line: only when it is actually true
@@ -278,6 +278,10 @@ export class DomUI implements GameUI {
 
   hudInsets() {
     return this.hud.insets;
+  }
+
+  onRaceDelta(delta: number, label: string, ghostAlive: boolean): void {
+    this.hud.x.race(delta, label, ghostAlive);
   }
 
   onJudge(grade: Grade, offsetMs: number): void {

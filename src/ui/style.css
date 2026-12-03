@@ -572,3 +572,40 @@ input[type="range"]:disabled { opacity: .35; }
   .eo-wrap { gap: 8px; padding: 8px 0; }
   .eo-big b { font-size: 34px; }
 }
+
+/* ------------------------------------------------------------------ wave 2: HUD extras */
+/* callout slot: one line under the combo (close call, flawless, streak tiers, flourish, ghost splits, hints) */
+.callout { position: absolute; left: 0; top: 100%; margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 4px 12px 5px; background: rgba(7, 2, 15, .78); box-shadow: inset 3px 0 0 var(--ck, var(--cyan)); transform: skewX(-12deg); white-space: nowrap; max-width: min(78vw, 360px); }
+.callout b { font-weight: 900; font-size: 19px; letter-spacing: .06em; color: var(--ck, var(--cyan)); line-height: 1.05; }
+.callout small { font-family: var(--f-body); font-size: 11.5px; font-weight: 700; letter-spacing: .04em; color: var(--ink); white-space: normal; }
+.callout small:empty { display: none; }
+.callout[data-k="close"] { --ck: var(--amber); }
+.callout[data-k="flawless"] { --ck: var(--acid); }
+.callout[data-k="streak"] { --ck: var(--cyan); }
+.callout[data-k="flourish"] { --ck: var(--pink); }
+.callout[data-k="race"] { --ck: var(--acid); }
+.callout[data-k="race"].behind { --ck: var(--hot); }
+.callout[data-k="boss"] { --ck: var(--hot); }
+.callout[data-k="hint"] { --ck: #fff; background: rgba(20, 6, 40, .92); box-shadow: inset 0 0 0 2px var(--pink); padding: 6px 14px 7px; }
+.callout[data-k="hint"] b { font-size: 22px; color: #fff; }
+.callout[data-k="hint"] small { font-size: 12.5px; max-width: 30ch; }
+/* boss bar: under the progress bar */
+.boss { position: absolute; left: 0; right: 60px; top: 30px; display: flex; align-items: center; gap: 8px; }
+.boss-name { font-weight: 900; font-size: 12px; letter-spacing: .16em; color: var(--hot); text-shadow: 0 1px 4px #000; white-space: nowrap; }
+.boss-track { position: relative; flex: 1; height: 6px; background: rgba(255, 35, 80, .18); clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); }
+.boss-track i { position: absolute; inset: 0; background: linear-gradient(90deg, var(--hot), var(--amber)); transform-origin: left; transition: transform 200ms ease-out; }
+.boss-phase { font-weight: 800; font-size: 12px; letter-spacing: .1em; color: var(--dim); min-width: 2.5ch; }
+.hud:has(.boss:not([hidden])) .hud-left { top: calc(max(10px, var(--sat)) + 60px); }
+.hud:has(.boss:not([hidden])) .hud-right { top: calc(max(10px, var(--sat)) + 62px); }
+/* death heatmap: faint red where this level killed you most */
+.prog-heat { position: absolute; left: 0; right: 0; top: 8px; height: 6px; pointer-events: none; }
+.prog-heat i { position: absolute; top: -2px; height: 10px; background: var(--hot); mix-blend-mode: screen; }
+.twin-badge { background: var(--pink); color: #1a0016; }
+.target { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.target-text { font-weight: 800; font-size: 12px; letter-spacing: .12em; color: var(--amber); text-shadow: 0 1px 4px #000; }
+.target-track { position: relative; width: 92px; height: 4px; background: rgba(255, 210, 63, .2); }
+.target-track i { position: absolute; inset: 0; background: var(--amber); transform-origin: left; transform: scaleX(0); }
+.target.beat .target-text { color: var(--acid); }
+.target.beat .target-track i { background: var(--acid); }
+.hud.replay .pause-btn { box-shadow: inset 0 0 0 1.5px var(--amber); }
+.hud.low .callout b, .hud.low .boss-name, .hud.low .target-text { text-shadow: 0 1px 0 #000; }

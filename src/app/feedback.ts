@@ -25,7 +25,23 @@ export const HAPTICS = {
   death: [45, 25, 70] as number[],
   complete: 40,
   rank: [18, 40, 18, 40, 90] as number[],
+  // wave 2
+  close: 8,
+  flawless: [12, 30, 12] as number[],
+  streak: [10, 25, 10] as number[],
+  bossHit: 25,
+  bossDown: [30, 40, 30, 40, 120] as number[],
 } as const;
+
+/**
+ * SFX for the wave-2 sim events. Names are the audio table's (src/audio/sfx.ts);
+ * the engine skips a name it has no buffer for, so an event fires nothing
+ * until its sound exists.
+ */
+const WAVE2_SFX: Record<string, string> = {
+  closeCall: 'closeCall', flawless: 'flawless', streak: 'streak', flourish: 'flourish', teleport: 'teleport',
+  twin: 'twin', boss: 'bossPhase', bossFire: 'bossTelegraph', bossHit: 'bossHit',
+};
 
 export type HapticName = keyof typeof HAPTICS;
 
@@ -72,8 +88,15 @@ export function sfxFor(e: SimEvent, ctx: FeedbackContext): SfxCall[] {
       return [{ name: 'death', gain: 0.8 }];
     case 'complete':
       return [{ name: 'complete', gain: 0.7 }];
-    default:
-      return [];
+    default: {
+      const t = e.type as string;
+      const x = e as unknown as { phase?: string | number; defeated?: boolean; on?: boolean };
+      if (t === 'rail') return x.phase === 'launch' ? [{ name: 'railLaunch' as SfxName, gain: 0.5 }] : x.phase === 'on' ? [{ name: 'rail' as SfxName, gain: 0.35 }] : [];
+      if (t === 'bossHit' && x.defeated) return [{ name: 'bossDefeated' as SfxName, gain: 0.8 }];
+      if (t === 'twin' && x.on === false) return [];
+      const n = WAVE2_SFX[t];
+      return n ? [{ name: n as SfxName, gain: t === 'closeCall' || t === 'flourish' ? 0.4 : 0.55 }] : [];
+    }
   }
 }
 
@@ -86,7 +109,14 @@ export function hapticFor(e: SimEvent): HapticName | null {
     case 'overdrive': return e.on ? 'overdrive' : null;
     case 'death': return 'death';
     case 'complete': return 'complete';
-    default: return null;
+    default: {
+      const t = e.type as string;
+      if (t === 'closeCall') return 'close';
+      if (t === 'flawless') return 'flawless';
+      if (t === 'streak') return 'streak';
+      if (t === 'bossHit') return (e as unknown as { defeated?: boolean }).defeated ? 'bossDown' : 'bossHit';
+      return null;
+    }
   }
 }
 

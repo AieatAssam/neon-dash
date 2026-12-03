@@ -13,14 +13,16 @@ export function verbOf(action: Cue['action']): Verb {
   return action === 'tap' ? 'jump' : action;
 }
 
-interface TutorialSave { v: 1; learned: Partial<Record<Verb, number>> }
+interface TutorialSave { v: 1; learned: Partial<Record<Verb, number>>; hints?: Record<string, number> }
 
 let cache: TutorialSave | null = null;
 
 function load(): TutorialSave {
   if (cache) return cache;
   const raw = loadJSON<TutorialSave | null>('tutorial', null);
-  cache = raw && typeof raw === 'object' && raw.learned && typeof raw.learned === 'object' ? { v: 1, learned: { ...raw.learned } } : { v: 1, learned: {} };
+  cache = raw && typeof raw === 'object' && raw.learned && typeof raw.learned === 'object'
+    ? { v: 1, learned: { ...raw.learned }, hints: raw.hints && typeof raw.hints === 'object' ? { ...raw.hints } : {} }
+    : { v: 1, learned: {}, hints: {} };
   return cache;
 }
 
@@ -35,6 +37,18 @@ export function markLearned(v: Verb, now = Date.now()): boolean {
   s.learned[v] = now;
   saveJSON('tutorial', s);
   return true;
+}
+
+/** One-time HUD hints for mechanics that are not cue verbs (rail, teleport, beat blocks, twin, boss). */
+export function isHintSeen(id: string): boolean {
+  return !!load().hints?.[id];
+}
+export function markHintSeen(id: string, now = Date.now()): void {
+  const s = load();
+  s.hints ??= {};
+  if (s.hints[id]) return;
+  s.hints[id] = now;
+  saveJSON('tutorial', s);
 }
 
 /** Tests / debug: forget everything (or set a state). */
@@ -63,4 +77,11 @@ export function promptFor(c: Pick<Cue, 'action' | 'edge'>, d: Device): string {
     case 'jet': return c.edge === 'press' ? `${hold} TO FLY` : 'RELEASE';
     case 'zig': return c.edge === 'press' ? `${hold} ↗` : 'RELEASE ↘';
   }
+  // verbs added by the gameplay wave (cue actions read by name)
+  const a = String(c.action);
+  if (a.includes('rail')) return c.edge === 'press' ? `${hold} ON THE RAIL` : 'RELEASE TO LAUNCH';
+  if (a.includes('tele')) return `${w} TO BLINK`;
+  if (a.includes('twin') || a.includes('dual')) return `${w}: BOTH JUMP`;
+  if (a.includes('boss')) return `${w} TO STRIKE`;
+  return w;
 }

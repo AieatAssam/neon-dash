@@ -12,6 +12,7 @@ import { CHUNK_BEATS } from '../gen/index';
 import type { ViewState } from '../render/types';
 import type { HudInsets } from '../render/camera';
 import { $, fmt, pop, reducedMotion } from './util';
+import { HudExtras } from './hudx';
 
 /**
  * DOM judgement popups are shown unless the active renderer says it draws
@@ -29,6 +30,7 @@ interface Popup { el: HTMLElement; b: HTMLElement; s: HTMLElement; until: number
 
 export class Hud {
   private game!: Game;
+  readonly x = new HudExtras();
   private last = { score: -1, combo: -1, mult: -1, hype: -1, prog: -1, od: false, shards: -1, count: -2, levelId: '', serial: -1, lvl: -1 };
   private popups: Popup[] = [];
   domJudgements = DOM_JUDGEMENTS_DEFAULT;
@@ -77,6 +79,7 @@ export class Hud {
 
   bind(game: Game): void {
     this.game = game;
+    this.x.bind(game);
     // cache the overlay size (no layout reads in the per-frame path)
     const size = () => { this.W = this.el.hud.clientWidth || innerWidth; this.H = this.el.hud.clientHeight || innerHeight; this.measure(); };
     addEventListener('resize', size);
@@ -93,8 +96,10 @@ export class Hud {
   }
 
   /** Called on every (re)start of an attempt. */
-  begin(o: { practice: boolean; attempt: number; tag?: string; endless?: boolean }): void {
+  begin(o: { practice: boolean; attempt: number; tag?: string; endless?: boolean; replay?: boolean }): void {
     const g = this.game;
+    this.x.begin(o);
+    this.el.hud.classList.toggle('replay', !!o.replay);
     this.practice = o.practice;
     this.domJudgements = !g.rendererDrawsJudgements;
     this.endless = !!o.endless;
@@ -108,6 +113,7 @@ export class Hud {
     if (!this.insets || this.insets.w !== this.el.hud.clientWidth || this.insets.h !== this.el.hud.clientHeight) this.measure();
     pop(this.el.attempt, [{ transform: 'scale(1.35)', opacity: 0.4 }, { transform: 'scale(1)', opacity: 1 }], 200);
     if (this.last.levelId !== g.level.id || this.endless) this.layoutLevel(g.level);
+    this.x.layoutHeat(g.level, !o.practice && !this.endless && !o.replay && g.kind === 'campaign');
     this.best = o.practice || this.endless ? 0 : levelProgress(g.progress, g.level.id).bestProgress;
     this.passedBest = false;
     this.el.progBest.hidden = this.best <= 0.005 || this.best >= 0.995 || o.practice;
@@ -154,6 +160,7 @@ export class Hud {
   }
 
   onEvents(events: readonly SimEvent[]): void {
+    this.x.onEvents(events);
     for (const e of events) {
       if (e.type === 'checkpoint' && this.practice) {
         this.cpCount++;
@@ -265,6 +272,7 @@ export class Hud {
     const slow = !low || this.slowAcc >= 1 / 30 || v.screen !== 'play';
     if (slow) { this.slowAcc = 0; this.updateMeters(v, game); }
     this.updateCoach(v, game, s);
+    this.x.update(v);
     this.updateBeat(v, game);
   }
 

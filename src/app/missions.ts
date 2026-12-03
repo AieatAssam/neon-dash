@@ -18,6 +18,10 @@
 import type { Grade, RunResults, SimEvent } from '../sim/events';
 import type { Level } from '../sim/level';
 import { LEVELS } from '../levels/index';
+import * as SIM_CONSTANTS from '../sim/constants';
+
+/** True when the sim reports style events itself (flawless sections, streak tiers): never derive them then. */
+export const SIM_STYLE = 'STYLE' in (SIM_CONSTANTS as Record<string, unknown>);
 
 export type MissionKind =
   | 'accuracy' | 'shards' | 'perfectStreak' | 'flawlessDrop' | 'flawlessSections' | 'fullCombo' | 'allPerfect'
@@ -59,11 +63,13 @@ export class RunTracker {
   flawless = 0;
   flawlessDrops = 0;
   sections: SectionTally[] = [];
+  /** Section kind by song section index. */
+  kinds: string[] = [];
   private cur: SectionTally | null = null;
   /** Section boundary times (song s) seen this run, for ghost splits. */
   splitsT: number[] = [];
   splitsScore: number[] = [];
-  private simFlawless = false;
+  private simFlawless = SIM_STYLE;
 
   reset(): void {
     Object.assign(this, new RunTracker());
@@ -99,6 +105,7 @@ export class RunTracker {
           }
           break;
         case 'section':
+          this.kinds[e.index] = e.kind;
           this.endSection();
           this.cur = { kind: e.kind, judged: 0, bad: 0, ended: false };
           this.sections.push(this.cur);
@@ -113,12 +120,17 @@ export class RunTracker {
           if (type === 'closeCall' || type === 'close-call' || type === 'closecall') this.closeCalls++;
           else if (type === 'flourish' || type === 'beatFlourish') this.flourishes++;
           else if (type === 'flawless' || type === 'flawlessSection') {
+            // the sim's own verdict replaces the derived one for the whole run
             if (!this.simFlawless) { this.simFlawless = true; this.flawless = 0; this.flawlessDrops = 0; }
+            this.simFlawless = true;
             this.flawless++;
-            const k = (e as unknown as { kind?: string; sectionKind?: string }).sectionKind ?? (e as unknown as { kind?: string }).kind ?? this.cur?.kind;
+            const idx = (e as unknown as { index?: number }).index;
+            const k = typeof idx === 'number' ? this.kinds[idx] : this.cur?.kind;
             if (k === 'drop') this.flawlessDrops++;
-          } else if (type === 'bossHit' || type === 'boss-hit' || (type === 'boss' && (e as unknown as { action?: string }).action === 'hit')) this.bossHits++;
-          else if (type === 'bossDefeated' || type === 'boss-defeated' || (type === 'boss' && (e as unknown as { action?: string }).action === 'defeated')) this.bossDefeated = true;
+          } else if (type === 'bossHit') {
+            this.bossHits++;
+            if ((e as unknown as { defeated?: boolean }).defeated) this.bossDefeated = true;
+          }
           break;
       }
     }

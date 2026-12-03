@@ -20,21 +20,26 @@
     <div class="hud-top">
       <div class="prog" id="prog" aria-hidden="true">
         <div class="prog-track"><div class="prog-fill" id="progressFill"></div></div>
+        <div class="prog-heat" id="progHeat"></div>
         <div class="prog-marks" id="progMarks"></div>
         <i class="prog-best" id="progBest"></i>
         <i class="prog-head" id="progHead"></i>
       </div>
       <span class="prog-pct" id="progressText">0%</span>
+      <div class="boss" id="boss" hidden><span class="boss-name" id="bossName">BOSS</span><span class="boss-track"><i id="bossFill"></i></span><span class="boss-phase" id="bossPhase"></span></div>
       <button class="icon-btn pause-btn" id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="4" height="14" rx="1"/><rect x="12" y="3" width="4" height="14" rx="1"/></svg></button>
     </div>
     <div class="hud-left">
       <div class="score" id="score">0</div>
       <div class="combo" id="combo"><b class="mult" id="mult" data-m="1">×1</b><span class="combo-n" id="comboNum">0</span><small>COMBO</small></div>
+      <div class="callout" id="callout" hidden aria-live="polite"><b id="calloutText"></b><small id="calloutSub"></small></div>
     </div>
     <div class="hud-right">
       <div class="pips" id="pips" aria-label="Shards"><i></i><i></i><i></i></div>
       <div class="attempt" id="attempt">ATTEMPT 1</div>
       <div class="badge" id="practiceBadge" hidden>PRACTICE <span id="cpLabel"></span></div>
+      <div class="badge twin-badge" id="twinBadge" hidden>TWIN</div>
+      <div class="target" id="target" hidden><span class="target-text" id="targetText"></span><span class="target-track"><i id="targetFill"></i></span></div>
     </div>
     <div class="hud-bottom">
       <div class="beat" id="beat" aria-hidden="true"><i class="beat-ring" id="beatRing"></i><i class="beat-core" id="beatCore"></i></div>
