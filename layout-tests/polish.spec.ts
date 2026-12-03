@@ -104,6 +104,50 @@ test.describe('polish', () => {
     expect(errors).toEqual([]);
   });
 
+  test('judgement popups never sit on the player (390x844)', async ({ page }) => {
+    test.setTimeout(60000);
+    const errors: string[] = [];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await boot(page, errors, jumpLearned);
+    const ids: string[] = await page.evaluate(() => (window as any).__neon.levels());
+    const r = await page.evaluate(async (id) => {
+      const n = (window as any).__neon;
+      await n.start(id, 'practice');
+      n.setBot('cue');
+      const g = n.game;
+      const hud = g.ui.hud;
+      let V: any = null;
+      const orig = hud.update.bind(hud);
+      hud.update = (v: any, gm: any) => { V = v; orig(v, gm); };
+      const bad: string[] = [];
+      let live = 0;
+      const end = g.cueTimeOfBeat(g.level.endBeat);
+      for (const f of [0.2, 0.6]) {
+        n.seek(end * f);
+        const t1 = performance.now();
+        while (performance.now() - t1 < 5000 && g.screen === 'play') {
+          await new Promise((res) => requestAnimationFrame(res));
+          if (!V) continue;
+          const W = innerWidth, H = innerHeight, s = H / V.camera.viewH;
+          const x0 = (V.player.x - V.camera.x) * s + W / 2, x1 = x0 + V.player.size * s;
+          const y1 = H / 2 - (V.player.y - V.camera.y) * s, y0 = y1 - V.player.size * s;
+          for (const el of document.querySelectorAll<HTMLElement>('#judges .jg-in')) {
+            if (parseFloat(getComputedStyle(el).opacity) < 0.35) continue;
+            live++;
+            const b = el.querySelector('b')!.getBoundingClientRect();
+            const ox = Math.min(b.right, x1) - Math.max(b.left, x0), oy = Math.min(b.bottom, y1) - Math.max(b.top, y0);
+            if (ox > 2 && oy > 2) bad.push(`${el.textContent} at ${[b.left, b.top, b.right, b.bottom].map(Math.round)} player ${[x0, y0, x1, y1].map(Math.round)}`);
+          }
+        }
+      }
+      hud.update = orig;
+      return { live, bad: bad.slice(0, 5) };
+    }, ids[Math.min(2, ids.length - 1)]);
+    expect(r.live, 'popups were shown').toBeGreaterThan(20);
+    expect(r.bad).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   test('retry: controllable within 400 ms of death; a press during the death flash is buffered', async ({ page }) => {
     test.setTimeout(90000);
     const errors: string[] = [];

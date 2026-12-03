@@ -24,7 +24,8 @@ export const DOM_JUDGEMENTS_DEFAULT = true;
 
 const GRADE_TEXT: Record<Grade, string> = { perfect: 'PERFECT', great: 'GREAT', ok: 'OK', miss: 'MISS', off: 'OFF BEAT' };
 
-interface Popup { el: HTMLElement; b: HTMLElement; s: HTMLElement }
+/** A judgement popup; `until` = performance.now() when it has faded (it rides with the player until then). */
+interface Popup { el: HTMLElement; b: HTMLElement; s: HTMLElement; until: number }
 
 export class Hud {
   private game!: Game;
@@ -87,7 +88,7 @@ export class Hud {
       el.className = 'jg';
       el.innerHTML = '<div class="jg-in"><b></b><small></small></div>';
       this.el.judges.appendChild(el);
-      this.popups.push({ el, b: el.querySelector('b')!, s: el.querySelector('small')! });
+      this.popups.push({ el, b: el.querySelector('b')!, s: el.querySelector('small')!, until: 0 });
     }
   }
 
@@ -118,7 +119,7 @@ export class Hud {
     this.el.count.textContent = '';
     this.el.coach.hidden = true;
     this.coachText = '';
-    for (const p of this.popups) p.el.style.opacity = '0';
+    for (const p of this.popups) { p.el.style.opacity = '0'; p.until = 0; }
   }
 
   /** Generated-mode badge (daily modifier, REMIX, endless STAGE n); created on first use. */
@@ -174,6 +175,7 @@ export class Hud {
     p.s.textContent = grade === 'miss' || grade === 'off' || grade === 'perfect' ? '' : `${ms < 0 ? 'EARLY' : 'LATE'} ${Math.abs(ms)}ms`;
     p.el.style.transform = `translate3d(${this.px.toFixed(1)}px, ${this.py.toFixed(1)}px, 0)`;
     p.el.style.opacity = '1';
+    p.until = performance.now() + 700;
     const inner = p.el.firstElementChild as HTMLElement;
     const rm = reducedMotion();
     try {
@@ -233,9 +235,28 @@ export class Hud {
     // behind and above the player: never on top of it, never over the hazards ahead
     const pxs = (v.player.x - v.camera.x) * s + W / 2;
     this.px = Math.max(78, Math.min(W - 80, pxs - Math.max(46, 1.4 * s)));
-    // the popup's bottom edge sits here (a little above the player; below it when gravity is flipped)
-    this.py = H / 2 - (v.player.y + (v.player.gravity === 1 ? v.player.size + 0.45 : -0.45) - v.camera.y) * s + (v.player.gravity === 1 ? 0 : 40);
-    this.py = Math.max(110, Math.min(H - 90, this.py));
+    // the popup's bottom edge: a little above the player's top edge on screen, or (flipped gravity, or
+    // no room under the top HUD) its top edge a little below the player's bottom edge
+    const POP_H = 46;
+    const head = H / 2 - (v.player.y + v.player.size - v.camera.y) * s;
+    const feet = H / 2 - (v.player.y - v.camera.y) * s;
+    const upright = v.player.gravity === 1;
+    const above = head - 0.45 * s;
+    // below: also room for the popup's 30 px float upwards as it fades
+    const below = feet + 0.45 * s + POP_H + 26;
+    // keep clear of the top HUD (the score column when over it) and the bottom meter
+    const ins = this.insets;
+    const topY = (ins ? (this.px - 60 < ins.leftRight ? ins.leftBottom : ins.top) : 104) + 6;
+    const botY = (ins ? H - ins.bottom : H - 84) - 6;
+    const aboveOk = above - POP_H >= topY;
+    const belowOk = below <= botY;
+    this.py = (upright ? aboveOk || !belowOk : !belowOk && aboveOk) ? above : below;
+    this.py = Math.max(topY + POP_H, Math.min(botY, this.py));
+    // live popups ride with the player (a static popup ends up on the player after a jump or a camera move)
+    const now = performance.now();
+    for (const p of this.popups) {
+      if (p.until > now) p.el.style.transform = `translate3d(${this.px.toFixed(1)}px, ${this.py.toFixed(1)}px, 0)`;
+    }
 
     // low tier: score/combo/meters at <=30 Hz (judgement popups, the beat ring and the coach stay per frame)
     const low = game.currentQuality === 'low';
