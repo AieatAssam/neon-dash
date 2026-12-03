@@ -128,6 +128,11 @@ export function setQualityDetector(f: (() => Quality) | null): void {
 /** Campaign level ids (cosmetics unlock checks); built once, not per frame. */
 const LEVEL_IDS: readonly string[] = LEVELS.map((e) => e.id);
 
+/** Editor playtests (kind 'custom') never touch the save: no bests, XP, achievements, missions or ghosts. */
+function unrecorded(prev: LevelProgress): ReturnType<typeof recordRun> {
+  return { newBestScore: false, newBestProgress: false, newRank: false, prev, xpGained: 0, levelBefore: 0, levelAfter: 0, newAchievements: [], newCosmetics: [] };
+}
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export class Game {
@@ -508,6 +513,31 @@ export class Game {
     this.screen = 'menu';
     this.endlessOver = false;
     this.ui.showMenu(this.menuModel());
+    for (const h of this.menuHooks) h();
+  }
+
+  /** Called after every toMenu() (the level editor reopens itself after a playtest). */
+  readonly menuHooks = new Set<() => void>();
+
+  /**
+   * Start a level in practice from a beat (the level editor's playtest from the
+   * playhead). The run is fast-forwarded quietly with `inputs` (default: the cue
+   * bot) to the last checkpoint at or before `fromBeat` and resumes there with
+   * the 2-beat lead-in; with no checkpoint reached it starts from the top.
+   */
+  async startAt(levelId: string, fromBeat: number, inputs?: Array<{ down: boolean; t: number }>): Promise<void> {
+    await this.start(levelId, 'practice');
+    if (this.screen !== 'play' || fromBeat <= 0) return;
+    const run = new Run(this.level, { practice: true });
+    for (const e of inputs ?? cueInputs(this.level)) run.input(e.down, e.t);
+    const end = timeAtBeat(this.level.timeline, Math.min(fromBeat, this.level.endBeat) + 0.05);
+    while (run.state.status === 'running' && run.state.t < end) run.stepOnce();
+    run.drainEvents();
+    if (!run.checkpoints.length) return;
+    this.audio.stop(0.02);
+    this.run = run;
+    this.attempts = 0;
+    this.beginAttempt(false);
   }
 
   setBot(name: 'cue' | null | RuntimeBot): void {
@@ -820,8 +850,9 @@ export class Game {
       return;
     }
     const before = levelProgress(this.progress, this.level.id);
-    const flags = recordRun(this.progress, r, ids);
-    this.finishAttempt(r, flags.newBestProgress || flags.newBestScore, before);
+    const custom = this.kind === 'custom';
+    const flags = custom ? unrecorded(before) : recordRun(this.progress, r, ids);
+    if (!custom) this.finishAttempt(r, flags.newBestProgress || flags.newBestScore, before);
     flags.meta = this.lastMeta ?? undefined;
     const practiceChip = this.noteDeathLoop(flags.newBestProgress);
     if (practiceChip) this.deathHold = DEATH_CHIP_RETRY;
@@ -839,8 +870,9 @@ export class Game {
       return;
     }
     const before = levelProgress(this.progress, this.level.id);
-    const flags = recordRun(this.progress, r, LEVELS.map((e) => e.id));
-    this.finishAttempt(r, flags.newBestProgress || flags.newBestScore, before);
+    const custom = this.kind === 'custom';
+    const flags = custom ? unrecorded(before) : recordRun(this.progress, r, LEVELS.map((e) => e.id));
+    if (!custom) this.finishAttempt(r, flags.newBestProgress || flags.newBestScore, before);
     flags.meta = this.lastMeta ?? undefined;
     this.ui.showResults(r, levelProgress(this.progress, this.level.id), flags);
     // the results screen offers NEXT: get its song ready
