@@ -57,6 +57,8 @@ export class Canvas2DRenderer implements Renderer {
   /** One screen banner at a time (merged / queued, src/render/banner.ts). */
   private banners = new BannerQueue<string>();
   private playerFromTop = 0.5;
+  /** The banner drawn last frame (text, centre y and text height in CSS px; read by tests). */
+  lastBanner: { text: string; y: number; h: number; playerY: number } | null = null;
   private ceilFromTop: number | null = null;
   // feel state
   private trauma = 0;
@@ -1527,6 +1529,7 @@ export class Canvas2DRenderer implements Renderer {
     }
     // the one screen banner: under the top HUD (low when the player is up there), fitted to the width
     const b = this.banners.update(dt);
+    this.lastBanner = null;
     if (b) {
       const k = b.age / b.life;
       const a0 = k < 0.15 ? k / 0.15 : k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
@@ -1542,6 +1545,7 @@ export class Canvas2DRenderer implements Renderer {
       const x = this.W * (0.5 + (k - 0.5) * 0.04);
       const y = bannerY(this.playerFromTop, this.W, this.H, size);
       const a = a0 * bannerFade(this.ceilFromTop, y + size * 0.6);
+      this.lastBanner = { text: b.text, y, h: size, playerY: this.playerFromTop * this.H };
       g.globalAlpha = a * 0.45;
       g.fillStyle = '#000000';
       g.fillText(b.text, x + size * 0.05, y + size * 0.05);
