@@ -5,6 +5,8 @@ import { minSurvivalWindowMs, validateLevel } from '../src/sim/validate';
 import { cueInputs, cueSurvivalWindows, playInputs, solve } from '../src/sim/solver';
 import { LevelBuilder } from '../src/sim/dsl';
 import { testSong } from './helpers';
+import { buildPlan } from '../src/bots/plan';
+import { buildSurvival } from '../src/bots/survival';
 
 for (const entry of LEVELS) {
   const level = entry.build();
@@ -32,6 +34,16 @@ for (const entry of LEVELS) {
   test(`${entry.id}: every required cue survives its difficulty's timing error (±110/90/70 ms)`, () => {
     const min = minSurvivalWindowMs(level) - 5;
     const tight = cueSurvivalWindows(level).filter((w) => w.earlyMs > -min || w.lateMs < min);
+    assert.deepEqual(tight, []);
+  });
+  test(`${entry.id}: every hold release survives its difficulty's timing error on its own`, () => {
+    // the press check above moves a hold's press and release together; this checks hold LENGTH
+    const min = minSurvivalWindowMs(level) - 5;
+    const plan = buildPlan(level);
+    const sv = buildSurvival(level, plan);
+    const tight = plan
+      .map((e, i) => ({ beat: e.beat, kind: e.kind, optional: e.optional, early: sv.edges[i].early, late: sv.edges[i].late }))
+      .filter((w) => w.kind === 'release' && !w.optional && (w.early > -min || w.late < min));
     assert.deepEqual(tight, []);
   });
   test(`${entry.id}: 55-95 s long`, () => {
