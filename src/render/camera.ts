@@ -17,18 +17,30 @@ import { TILES_PER_BEAT } from '../sim/constants';
 import { corridorAtX, type Level } from '../sim/level';
 import type { CameraView } from './types';
 
-/** Seconds of upcoming obstacles that must be visible ahead of the player. */
+/** Seconds of upcoming obstacles that must be visible ahead of the player (landscape). */
 export const LOOKAHEAD_SEC = 1.3;
-export const MIN_VIEW_W = 13; // tiles, absolute floor
+/**
+ * Portrait phones: the look-ahead that sets the zoom. 1.3 s made a phone show
+ * 13+ tiles across 390 px, a 30 px player and a 70 px jump that read as a hop
+ * (first human playtest: "the jumps are very short"). 1.05 s keeps more than a
+ * second of track ahead and draws everything ~35% bigger.
+ */
+export const LOOKAHEAD_SEC_PORTRAIT = 1.05;
+export const MIN_VIEW_W = 13; // tiles, absolute floor (landscape)
+export const MIN_VIEW_W_PORTRAIT = 9;
 export const BASE_VIEW_H = 12.5; // tiles (landscape)
+/** Short landscape screens (phones on their side): aim for at least this many CSS px per tile... */
+export const MIN_TILE_PX = 40;
+/** ...but never show fewer tiles of height than this. */
+export const MIN_VIEW_H = 9.5;
 /** Kept for callers: the landscape player lead (fraction of view width right of the player to the centre). */
 export const PLAYER_LEAD = 0.2;
 
 /** Player position from the left edge, as a fraction of the view width. */
 function playerFrac(aspect: number): number {
-  // 0.3 in landscape, 0.17 in tall portrait
+  // 0.3 in landscape, 0.15 in tall portrait
   const t = Math.max(0, Math.min(1, (aspect - 0.5) / 1.1));
-  return 0.17 + 0.13 * t;
+  return 0.15 + 0.15 * t;
 }
 
 /**
@@ -68,9 +80,12 @@ export class Camera {
     const pf = playerFrac(aspect);
     const tilesPerSec = (level.song.bpm / 60) * TILES_PER_BEAT * Math.max(0.5, speed);
     // world width needed so the region ahead of the player covers the look-ahead (+ a small margin)
-    const needW = Math.max(MIN_VIEW_W, (LOOKAHEAD_SEC * tilesPerSec) / (1 - pf - 0.03));
-    // landscape: fixed height; portrait: width just big enough, height follows the aspect
-    let targetW = Math.max(needW, BASE_VIEW_H * aspect);
+    const portrait = aspect < 1;
+    const look = portrait ? LOOKAHEAD_SEC_PORTRAIT : LOOKAHEAD_SEC;
+    const needW = Math.max(portrait ? MIN_VIEW_W_PORTRAIT : MIN_VIEW_W, (look * tilesPerSec) / (1 - pf - 0.03));
+    // landscape: fixed height (less on short screens, so tiles stay >= MIN_TILE_PX); portrait: width just big enough
+    const baseH = hud && hud.h > 0 && !portrait ? Math.max(MIN_VIEW_H, Math.min(BASE_VIEW_H, hud.h / MIN_TILE_PX)) : BASE_VIEW_H;
+    let targetW = Math.max(needW, baseH * aspect);
     // HUD bands as fractions of the screen height (the top-left column only counts when the player is under it)
     let topF = 0;
     let botF = 0;
@@ -89,7 +104,7 @@ export class Camera {
     else this.viewW += (targetW - this.viewW) * Math.min(1, dt * 2);
     const viewW = this.viewW;
     const viewH = viewW / aspect;
-    this.zoom = Math.min(1, (BASE_VIEW_H * aspect) / viewW);
+    this.zoom = Math.min(1, (baseH * aspect) / viewW);
     // floor position from the bottom: lower third in landscape, a little under mid-screen in portrait
     // (the action band sits around the centre; the bottom HUD and the thumb zone are below it)
     let floorFrac = aspect < 1 ? 0.4 : Math.max(0.15, Math.min(0.4, 0.5 - 6 / viewH));
