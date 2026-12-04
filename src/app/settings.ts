@@ -51,7 +51,7 @@ function prefersReducedMotion(): boolean {
 export function defaultSettings(): Settings {
   const reduced = prefersReducedMotion();
   return {
-    volume: 0.8, sfxVolume: 0.9, muted: false, audioOffsetMs: 0, reducedFlash: reduced, reducedMotion: reduced,
+    volume: 0.8, sfxVolume: 1, muted: false, audioOffsetMs: 0, reducedFlash: reduced, reducedMotion: reduced,
     shake: reduced ? 0 : 1, quality: 'auto', haptics: true, showCueMarkers: true, timingGuide: 'auto', fxIntensity: 0.8, ghost: 'best', songPreview: true, v: SETTINGS_VERSION,
   };
 }

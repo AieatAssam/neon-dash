@@ -43,22 +43,29 @@ const WAVE2_SFX: Record<string, string> = {
   twin: 'twin', boss: 'bossPhase', bossCall: 'bossTelegraph', bossHit: 'bossHit',
 };
 
+/** Gain of the press tick (before sfxVolume): every press, every mode. */
+export const PRESS_GAIN = 0.85;
+
 export type HapticName = keyof typeof HAPTICS;
 
 /** The SFX an event fires (empty for silent events). */
 export function sfxFor(e: SimEvent, ctx: FeedbackContext): SfxCall[] {
   switch (e.type) {
+    case 'input':
+      // EVERY press sounds, immediately and at one loudness: on a cue or not,
+      // buffered, in the air, in any mode. The grade SFX below only colours it.
+      return e.down ? [{ name: 'jump', gain: PRESS_GAIN }] : [];
     case 'jump':
-      // auto jumps from holding stay quieter (the judge OK is silent for them)
-      return [{ name: 'jump', gain: e.kind === 'auto' ? 0.15 : 0.25 }];
+      // a press already ticked; a held auto-jump has no press, so it ticks here
+      return e.kind === 'auto' ? [{ name: 'jump', gain: PRESS_GAIN * 0.85 }] : [];
     case 'flip':
-      return [{ name: 'jump', gain: 0.2, pitch: e.gravity === -1 ? 5 : 0 }];
+      return [];
     case 'land':
-      return e.impact > 2 ? [{ name: 'land', gain: Math.min(0.3, 0.12 + e.impact * 0.012) }] : [];
+      return e.impact > 2 ? [{ name: 'land', gain: Math.min(0.7, 0.4 + e.impact * 0.025) }] : [];
     case 'judge':
-      if (e.grade === 'perfect') return [{ name: 'perfect', gain: 0.55 }];
-      if (e.grade === 'great') return [{ name: 'great', gain: 0.45 }];
-      if (e.grade === 'ok') return e.auto ? [] : [{ name: 'ok', gain: 0.35 }];
+      if (e.grade === 'perfect') return [{ name: 'perfect', gain: 0.6 }];
+      if (e.grade === 'great') return [{ name: 'great', gain: 0.55 }];
+      if (e.grade === 'ok') return e.auto ? [] : [{ name: 'ok', gain: 0.5 }];
       if (e.grade === 'miss') return [{ name: 'miss', gain: 0.5 }];
       return [{ name: 'off', gain: 0.3 }];
     case 'combo':
@@ -71,7 +78,7 @@ export function sfxFor(e: SimEvent, ctx: FeedbackContext): SfxCall[] {
     case 'collect':
       return [{ name: 'collect', gain: 1 }];
     case 'pad':
-      return [{ name: 'pad', gain: 0.5 }];
+      return [{ name: 'pad', gain: 0.7 }];
     case 'ring':
       return [{ name: e.ring === 'dash' ? 'dash' : 'ring', gain: 0.5 }];
     case 'portal': {

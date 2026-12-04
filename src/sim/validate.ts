@@ -2,7 +2,10 @@
  * Level validator: authoring rules every level must pass (tests run it on
  * every registered level). Errors fail the build; warnings are advisory.
  */
+import { COYOTE_SEC, PLAYER_FOOT_SCALE, PLAYER_SIZE, SIM_HZ, TILES_PER_BEAT } from './constants';
 import type { Level } from './level';
+import { Run, type InputEdge } from './run';
+import { beatAtX, speedAtBeat, timeAtBeat } from './timeline';
 import { chartLengthBeats } from './song';
 import { cueInputs, cueSurvivalWindows, playInputs } from './solver';
 
@@ -156,7 +159,96 @@ export function validateLevel(level: Level, opts: { playtest?: boolean } = {}): 
           warnings.push(`cue at beat ${w.beat}: survival window ${w.earlyMs}/+${w.lateMs} ms is tighter than ±${minWin} ms`);
         }
       }
+      // gap fairness: an error in the beginner levels (1-3 stars), advice above
+      for (const pc of checkPits(level)) {
+        if (pc.ok) continue;
+        (level.difficulty <= 3 ? errors : warnings).push(`pit at beat ${pc.beat.toFixed(2)}: ${pc.reason}`);
+      }
     }
   }
   return { errors, warnings };
+}
+
+export interface PitCheck {
+  /** Beat at the pit's near edge. */
+  beat: number;
+  widthTiles: number;
+  kind: 'walk-up' | 'pad' | 'skipped';
+  ok: boolean;
+  reason: string;
+}
+
+/**
+ * Gap fairness (first human playtest: "I jumped at the very edge and still
+ * missed the other side"). Every pit the runner walks up to on the floor must
+ * be cleared by ONE plain press taken anywhere from 150 ms before the edge to
+ * the very edge (the last grounded step) and a little into coyote time, with
+ * no other input: never require an early jump or a ring for a gap that looks
+ * jumpable. A pit reached in the air off a pad must be plainly too wide to
+ * jump (>= 1.5 ground jumps) with the pad right at its edge, so the pad + ring
+ * reads as the only way across. Hop/jet/flip/zig sections are skipped.
+ */
+export function checkPits(level: Level): PitCheck[] {
+  const out: PitCheck[] = [];
+  const tl = level.timeline;
+  const base = cueInputs(level);
+  const pits = level.objects.filter((o) => o.kind === 'pit').sort((a, b) => a.x - b.x) as Array<{ x: number; w: number }>;
+  const pads = level.objects.filter((o) => o.kind === 'pad');
+  const run = new Run(level, { record: false });
+  for (const e of base) run.input(e.down, e.t);
+  const half = (PLAYER_SIZE * PLAYER_FOOT_SCALE) / 2;
+  for (const p of pits) {
+    const b0 = beatAtX(tl, p.x);
+    const jumpTiles = TILES_PER_BEAT * speedAtBeat(tl, b0);
+    const pad = pads.find((o) => o.x <= p.x + 0.5 && o.x >= p.x - 2 * jumpTiles);
+    // the judged cue must not fight the physics: a plain press exactly on the
+    // cue that governs this gap (the last jump cue up to 1.2 beats before the
+    // edge) must clear it on its own as well (no ring rescue)
+    const cue = [...level.cues].reverse().find((c) => c.edge === 'press' && c.action === 'jump' && !c.secret && !c.optional && c.beat <= b0 + 1e-6 && c.beat >= b0 - 1.2);
+    // approach on the cue path up to 2.5 tiles before the edge (or just before that cue)
+    const tApproach = Math.min(timeAtBeat(tl, beatAtX(tl, p.x - 2.5)), cue ? cue.t - 0.03 : Infinity);
+    if (tApproach <= run.state.t) { out.push({ beat: b0, widthTiles: p.w, kind: 'skipped', ok: true, reason: 'overlaps the previous pit' }); continue; }
+    run.advanceTo(tApproach);
+    run.drainEvents();
+    const st = run.state;
+    if (st.status !== 'running') break;
+    if (st.player.mode !== 'runner' || st.player.gravity !== 1 || level.corridors.some((c) => p.x >= c.x0 && p.x < c.x1)) {
+      out.push({ beat: b0, widthTiles: p.w, kind: 'skipped', ok: true, reason: `${st.player.mode} section` });
+      continue;
+    }
+    const bridge = level.objects.find((o) => (o.kind === 'block' || o.kind === 'beatblock' || o.kind === 'rail' || o.kind === 'teleport')
+      && o.xMax > p.x + 0.2 && o.xMin < p.x + p.w - 0.2 && ('y' in o ? (o as { y: number }).y < 3 : true));
+    if (bridge) {
+      out.push({ beat: b0, widthTiles: p.w, kind: 'skipped', ok: true, reason: `bridged by a ${bridge.kind} (its own mechanic)` });
+      continue;
+    }
+    if (pad) {
+      const ok = p.w >= 1.5 * jumpTiles && pad.x >= p.x - 1.5;
+      out.push({ beat: b0, widthTiles: p.w, kind: 'pad', ok, reason: ok ? 'pad at the edge of a plainly unjumpable pit' : `pad-driven pit ${p.w.toFixed(1)} tiles wide (needs >= ${(1.5 * jumpTiles).toFixed(1)}) with the pad ${(p.x - pad.x).toFixed(1)} tiles before the edge (needs <= 1.5): it looks jumpable` });
+      continue;
+    }
+    const snap = run.snapshot();
+    const tEdge = timeAtBeat(tl, beatAtX(tl, p.x + half)) - 1 / SIM_HZ; // last step with a foot on the floor
+    const tFar = timeAtBeat(tl, beatAtX(tl, p.x + p.w + 2));
+    const bad: string[] = [];
+    const offsets = [-0.15, -0.1, -0.05, 0, COYOTE_SEC * 0.8];
+    if (cue && cue.t - tEdge < -0.15) offsets.unshift(cue.t - tEdge);
+    for (const dt of offsets) {
+      const tj = tEdge + dt;
+      run.restore(snap);
+      (run as unknown as { pending: InputEdge[] }).pending = [];
+      if (tj <= run.state.t) continue;
+      run.input(true, tj);
+      run.input(false, tj + 0.08);
+      for (const e of base) if (e.t > timeAtBeat(tl, beatAtX(tl, p.x + p.w)) && e.t > tj + 0.1) run.input(e.down, e.t);
+      run.advanceTo(tFar);
+      run.drainEvents();
+      if (run.state.status === 'dead') bad.push(`${Math.round(dt * 1000)} ms (${run.state.deathCause} at beat ${run.state.beat.toFixed(2)})${cue && dt === cue.t - tEdge ? ' (on its cue)' : ''}`);
+    }
+    run.restore(snap);
+    (run as unknown as { pending: InputEdge[] }).pending = [];
+    for (const e of base) if (e.t > snap.state.t) run.input(e.down, e.t);
+    out.push({ beat: b0, widthTiles: p.w, kind: 'walk-up', ok: !bad.length, reason: bad.length ? `a plain jump at ${bad.join(', ')} from the edge dies` : 'clears from 150 ms before the edge to the very edge' });
+  }
+  return out;
 }

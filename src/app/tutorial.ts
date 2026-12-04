@@ -63,15 +63,15 @@ export function pressWord(d: Device): string {
 }
 
 /**
- * Prompt text for a cue whose verb is still new. The jump prompt is just the
- * press word (it sits on the timing ring, which says "when").
+ * Prompt text for a cue whose verb is still new, at most 3 words. The jump
+ * prompt is just the press word (the guide arrows say "when").
  */
 export function promptFor(c: Pick<Cue, 'action' | 'edge'>, d: Device): string {
   const w = pressWord(d);
   const hold = d === 'key' ? 'HOLD SPACE' : d === 'pad' ? 'HOLD A' : 'HOLD';
   switch (verbOf(c.action)) {
     case 'jump': return w;
-    case 'ring': return `${w} IN THE RING`;
+    case 'ring': return `${w} IN RING`;
     case 'hop': return `${w} MID-AIR`;
     case 'flip': return `${w} TO FLIP`;
     case 'jet': return c.edge === 'press' ? `${hold} TO FLY` : 'RELEASE';

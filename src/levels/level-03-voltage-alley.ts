@@ -47,10 +47,12 @@ export function buildVoltageAlley(): Level {
   L.at(34).jump('spike');
   L.at(35).jump('spike');
   L.at(36).jump('saw');
-  // pad -> ring: the ring carries you over the pit
+  // pad -> ring: the pad sits at the edge of a pit far too wide to jump, so the
+  // ring is plainly the way across (a jumpable-looking pit under a pad read as
+  // "jump it" and killed)
   L.at(37.25).pad(); // pad apex lands exactly on beat 38
   L.at(38).ring('jump', { y: 5.65, hint: true });
-  L.at(38.45).pit(0.55);
+  L.at(37.45).pit(1.6);
   L.at(40).jump('spike');
   L.at(41).jump('spike');
   L.at(42).jump('spike');
@@ -79,8 +81,7 @@ export function buildVoltageAlley(): Level {
   L.at(68).jump('step', { len: 2.5 }); // 68.5 .. 71 at y 1
   L.at(70).jump('spike', { y: 1 });
   L.at(72).jump('none');
-  L.at(72.5).ring('jump', { y: 2.8 });
-  L.at(72.6).pit(0.9);
+  L.at(72.5).ring('jump', { y: 2.8 }); // over safe floor: an on-beat jump without the ring tap must not die
   L.at(74).jump('gap', { len: 0.7 });
   L.at(75).jump('spike2');
   L.at(76).jump('spike2');
@@ -135,7 +136,7 @@ export function buildVoltageAlley(): Level {
   L.at(147).jump('saw');
   L.at(148.25).pad();
   L.at(149).ring('jump', { y: 5.65 });
-  L.at(149.45).pit(0.55);
+  L.at(148.45).pit(1.55); // plainly unjumpable: the pad + ring is the way across
   L.at(151).jump('gap', { len: 0.7 });
   L.at(152).jump('spike3');
   L.at(153).jump('spike2');

@@ -271,7 +271,7 @@ button { cursor: pointer; }
 .coach { position: absolute; left: 0; top: 0; will-change: transform; }
 .coach-in { display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -100%); white-space: nowrap; }
 .coach b { font-weight: 900; font-style: italic; font-size: 30px; letter-spacing: .06em; color: #fff; padding: 2px 14px; background: rgba(8, 2, 20, .72); border: 2px solid var(--pink); border-radius: 8px; text-shadow: 0 0 8px var(--pink); }
-.coach small { margin-top: 3px; font-family: var(--f-body); font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--ink); text-shadow: 0 1px 3px #000; }
+.coach small { margin-top: 4px; padding: 3px 10px; font-family: var(--f-body); font-size: 16px; font-weight: 800; letter-spacing: .04em; color: #fff; background: rgba(8, 2, 20, .82); border-radius: 6px; text-shadow: 0 1px 2px #000; }
 .coach small:empty { display: none; }
 .coach.verb b { font-size: 20px; border-color: var(--cyan); text-shadow: none; }
 @media (max-width: 480px) {

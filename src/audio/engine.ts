@@ -30,7 +30,7 @@
 import type { SongChart } from '../sim/song';
 import { chartDurationSec } from '../sim/song';
 import { renderAmbiencePCM, AMBIENCE_SR } from './ambience';
-import { buildSfx, buildSfxPack, isSfxPack, SfxDirector, type SfxPackId } from './sfx';
+import { buildSfx, buildSfxPack, isSfxPack, MUSIC_BUS_GAIN, SFX_BUS_GAIN, SfxDirector, type SfxPackId } from './sfx';
 import { busSoftClipCurve, BUS_RANGE } from './synth/fx';
 import { previewChart } from './synth/neon';
 import { renderStemPCM, synthFor } from './tracks/index';
@@ -104,11 +104,12 @@ export class AudioEngine {
         this.master = this.ctx.createGain();
         this.master.connect(this.ctx.destination);
         this.musicBus = this.ctx.createGain();
+        this.musicBus.gain.value = MUSIC_BUS_GAIN;
         this.buildMusicChain(this.ctx, this.musicBus, this.master);
         this.previewBus = this.ctx.createGain();
         this.previewBus.connect(this.master);
         this.sfxBus = this.ctx.createGain();
-        this.sfxBus.gain.value = 0.7;
+        this.sfxBus.gain.value = SFX_BUS_GAIN;
         this.sfxBus.connect(this.master);
         this.applyVolume();
         this.sfx = buildSfx(this.ctx);
@@ -552,7 +553,16 @@ export class AudioEngine {
   playSfx(name: SfxName, o: SfxOptions = {}): void {
     const ctx = this.ctx;
     const buf = this.packSfx?.get(name) ?? this.sfx?.get(name);
-    if (!ctx || !buf || ctx.state !== 'running' || this.muted) return;
+    if (!ctx || !buf || this.muted) return;
+    if (ctx.state !== 'running') {
+      // first tap after unlock (iOS/Android resume inside the gesture, a few ms late):
+      // play it as soon as the context runs instead of dropping it
+      if (ctx.state === 'suspended') {
+        const at = performance.now();
+        void ctx.resume().then(() => { if (performance.now() - at < 200) this.playSfx(name, o); }, () => undefined);
+      }
+      return;
+    }
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const pitch = (o.pitch ?? 0) + this.sfxDirector.pitchFor(name, this.playing ? this.chart : null, this.rawSongTimeAt(performance.now()));

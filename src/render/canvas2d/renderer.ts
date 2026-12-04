@@ -948,15 +948,15 @@ export class Canvas2DRenderer implements Renderer {
         const judged = this.judgedCues.get(c.id);
         const near = Math.max(0, 1 - Math.abs(v.beat - c.beat) / 1.5);
         const col = judged ? GRADE_COLORS[judged.grade] ?? '#fff' : c.optional ? pal.accent2 : '#ffffff';
-        const r = s * (0.16 + 0.1 * near);
-        const a = judged ? Math.max(0, 0.9 - judged.age * 2) : c.optional ? 0.35 : 0.55 + 0.45 * near;
-        this.drawGlow(col.startsWith('#') ? col : '#ffffff', x, fy + s * 0.35, r * 3.2, a * 0.8);
+        // a small upward tick under the floor line (a beat-lane note; no glow disc, no ring: circles are rings)
+        const r = s * (0.1 + 0.05 * near) * (judged ? 1 + judged.age * 3 : 1);
+        const a = judged ? Math.max(0, 0.9 - judged.age * 2) : c.optional ? 0.3 : 0.5 + 0.4 * near;
         g.globalAlpha = a;
         g.fillStyle = col;
         g.beginPath();
-        g.moveTo(x, fy + s * 0.2);
-        g.lineTo(x + r, fy + s * 0.2 + r * 1.3);
-        g.lineTo(x - r, fy + s * 0.2 + r * 1.3);
+        g.moveTo(x, fy + s * 0.22);
+        g.lineTo(x + r, fy + s * 0.22 + r * 1.3);
+        g.lineTo(x - r, fy + s * 0.22 + r * 1.3);
         g.closePath();
         g.fill();
       }
@@ -1139,18 +1139,39 @@ export class Canvas2DRenderer implements Renderer {
         const x = wx(o.x);
         const y = wy(o.y);
         const isUsed = used[o.id] === 1;
-        const r = s * 0.62 * (isUsed ? 1.4 : pulse);
-        this.drawGlow(col, x, y, r * 2.4, isUsed ? 0.2 : 0.7);
+        // the player is inside the ring's reach (same test as the sim): it lights up = TAP NOW
+        const pl = v.run.player;
+        const psz = pl.mini ? 0.6 : 1;
+        const rdx = v.run.x - o.x, rdy = pl.y + psz / 2 - o.y, reach = 0.85 + psz / 2;
+        const inside = !isUsed && rdx * rdx + rdy * rdy <= reach * reach;
+        const r = s * 0.62 * (isUsed ? 1.4 : inside ? 1.25 : pulse);
+        this.drawGlow(col, x, y, r * 2.4, isUsed ? 0.2 : inside ? 1 : 0.7);
+        if (inside) {
+          g.globalAlpha = 0.4;
+          g.fillStyle = col;
+          g.beginPath();
+          g.arc(x, y, r, 0, Math.PI * 2);
+          g.fill();
+        }
         g.globalAlpha = isUsed ? 0.3 : 1;
         g.strokeStyle = col;
         g.lineWidth = Math.max(2, s * 0.12);
         g.beginPath();
         g.arc(x, y, r, 0, Math.PI * 2);
         g.stroke();
-        g.lineWidth = Math.max(1, s * 0.05);
-        g.beginPath();
-        g.arc(x, y, r * 0.55, 0, Math.PI * 2);
-        g.stroke();
+        if (o.ring === 'jump') {
+          // a solid bullseye dot inside = "tap here" (pads own the up chevrons)
+          g.globalAlpha = isUsed ? 0.3 : 1;
+          g.fillStyle = col;
+          g.beginPath();
+          g.arc(x, y, s * 0.17 * (inside ? 1.3 : 1), 0, Math.PI * 2);
+          g.fill();
+        } else {
+          g.lineWidth = Math.max(1, s * 0.05);
+          g.beginPath();
+          g.arc(x, y, r * 0.55, 0, Math.PI * 2);
+          g.stroke();
+        }
         if (o.strike && !isUsed) {
           // finishing blow: a star of blades around the ring
           g.strokeStyle = COLORS.bossRage;
@@ -2095,41 +2116,47 @@ export class Canvas2DRenderer implements Renderer {
   }
 
   /**
-   * Timing guide: a faint target circle at each upcoming cue and a ring that
-   * closes onto it exactly on the cue's beat (at most 3, app-built).
+   * Timing guide: a takeoff bar at each upcoming cue and two arrows that meet
+   * on it exactly on the cue's beat (at most 3, app-built; ring cues excluded).
    */
   private drawGuide(v: ViewState, wx: (x: number) => number, wy: (y: number) => number, s: number): void {
     const gv = v.guide;
     if (!gv || !gv.n) return;
     const g = this.g;
-    const TAU = Math.PI * 2;
     g.globalCompositeOperation = 'lighter';
+    // never a circle (circles mean "tap while inside": rings). A takeoff bar on the
+    // player's floor and two arrows that slide in and meet on it on the cue's beat.
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
     for (let i = 0; i < gv.n; i++) {
       const c = gv.cues[i];
       const d = c.beat - v.beat; // beats until the cue
       if (d < -0.3 || d > 3) continue;
       const x = wx(c.x);
-      const y = wy(c.y);
-      const base = (c.release ? 0.42 : 0.62) * s;
+      const fy = wy(c.y - 0.5);
       const col = c.release ? this.palTo.accent2 : '#ffffff';
-      const k = c.strong ? 1 : 0.6;
-      // fade in over the first beat of approach, flash out after the beat
+      const k = c.strong ? 1 : 0.65;
       const fade = d > 0 ? Math.min(1, (3 - d) / 1.2) : Math.max(0, 1 + d / 0.3);
       g.strokeStyle = col.startsWith('#') ? col : '#ffffff';
-      // target
-      g.globalAlpha = 0.28 * k * fade;
-      g.lineWidth = Math.max(1.5, s * 0.05);
+      g.fillStyle = g.strokeStyle;
+      g.globalAlpha = 0.55 * k * fade;
+      g.fillRect(x - s * 0.42, fy - s * 0.09, s * 0.84, s * 0.09);
+      const gap = s * (0.32 + 1.1 * Math.max(0, Math.min(2, d)));
+      const ay = fy - s * (c.release ? 0.9 : 0.42);
+      const h = s * 0.16;
+      const w = s * 0.13;
+      g.globalAlpha = (d > 0 ? 0.3 + 0.6 * (1 - Math.min(1, d / 2)) : 1) * k * fade;
+      g.lineWidth = Math.max(2, s * (c.strong ? 0.1 : 0.07));
       g.beginPath();
-      g.arc(x, y, base, 0, TAU);
-      g.stroke();
-      // closing ring: 2 beats out it is 3x the target, on the beat it meets it
-      const r = base * (1 + Math.max(0, Math.min(2, d)));
-      g.globalAlpha = (d > 0 ? 0.25 + 0.55 * (1 - Math.min(1, d / 2)) : 1) * k * fade;
-      g.lineWidth = Math.max(2, s * (c.strong ? 0.11 : 0.07));
-      g.beginPath();
-      g.arc(x, y, d > 0 ? r : base * (1 - d * 1.2), 0, TAU);
+      g.moveTo(x - gap - w, ay - h);
+      g.lineTo(x - gap + w, ay);
+      g.lineTo(x - gap - w, ay + h);
+      g.moveTo(x + gap + w, ay - h);
+      g.lineTo(x + gap - w, ay);
+      g.lineTo(x + gap + w, ay + h);
       g.stroke();
     }
+    g.lineCap = 'butt';
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
   }

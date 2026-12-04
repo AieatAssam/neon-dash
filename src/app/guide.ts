@@ -2,8 +2,10 @@
  * Timing guide + onboarding coach (app side, no DOM).
  *
  * - The guide picks the next cues (at most GUIDE_MAX) and hands them to the
- *   renderers as ViewState.guide: each gets a ring that closes onto the
- *   player's position on the cue's beat.
+ *   renderers as ViewState.guide: each gets a takeoff bar and two arrows that
+ *   meet on it on the cue's beat (never a circle: circles are rings, the
+ *   "tap while inside" objects). Ring cues get no guide: the ring itself
+ *   animates its closing cue and lights up while the player is inside it.
  * - The coach is the one-line prompt the HUD shows for a verb the player has
  *   not performed yet ("TAP", "HOLD TO FLY", ...), anchored at the next cue.
  *
@@ -21,6 +23,8 @@ import { isLearned, promptFor, verbOf, type Device, type Verb } from './tutorial
 export const GUIDE_MAX = 3;
 /** Cues further ahead than this (beats) are not guided yet. */
 const AHEAD_BEATS = 3;
+/** New-verb prompts show this far ahead (beats). */
+export const COACH_AHEAD_BEATS = 6;
 
 const pathCache = new WeakMap<Level, Float32Array>();
 
@@ -94,8 +98,9 @@ export class Guide {
     const liveY = p.y + (p.mini ? PLAYER_SIZE_MINI : PLAYER_SIZE) / 2;
     const onboarding = !isLearned('jump');
     let n = 0;
-    // the coach may anchor further ahead than the rings (the first prompt is up from the count-in)
-    const coachAhead = onboarding ? 10 : AHEAD_BEATS;
+    // the coach may anchor further ahead than the guide (the first prompt is up from the count-in;
+    // a new verb's prompt is up 6 beats ahead, so a first ring is announced before its pad launches)
+    const coachAhead = onboarding ? 10 : COACH_AHEAD_BEATS;
     for (let i = run.nextCue; i < cues.length; i++) {
       const c = cues[i];
       if (c.beat > beat + coachAhead || (n >= GUIDE_MAX && this.coach)) break;
@@ -115,6 +120,8 @@ export class Guide {
         k.beat = c.beat;
         this.coach = k;
       }
+      // a ring animates its own closing cue: never stack a guide marker on it
+      if (verb === 'ring') continue;
       if (n >= GUIDE_MAX || c.beat > beat + AHEAD_BEATS) continue;
       if (!show && !fresh && !onboarding) continue;
       const g = this.pool[n++];

@@ -264,6 +264,14 @@ Rules the validator enforces (`validateLevel`):
 - Pulses are telegraphed for at least 1 beat.
 - There are exactly 3 shards, and the cue bot clears the level with 0 MISS and 0 OFF.
 - The cue bot should collect no shards (a warning only), since shards belong off the main line.
+- Gap fairness (`checkPits(level)`; an error for 1-3 stars, a warning above;
+  `tests/levels-human.test.ts`): every pit the runner walks up to on the floor
+  is cleared by one plain press anywhere from 150 ms before the edge to the
+  very edge (+ coyote), and by a plain press on the jump cue that governs it
+  (a ring over a pit after an on-beat jump read as "jump the gap" and killed
+  a new player). A pit reached off a pad must be >= 1.5 ground jumps wide with
+  the pad at its edge. Pits bridged by blocks/rails/beat blocks/teleports and
+  non-runner sections are skipped. Never require an early jump.
 - Every cue survives the difficulty's timing window, `minSurvivalWindowMs(level)`:
   ±110 ms (difficulty 1), ±90 ms (2-3), ±70 ms (4-5). A warning; the test allows 5 ms less.
 
@@ -294,7 +302,7 @@ themeId, tagline and modes):
 
 | # | Level | BPM | Modes | Signature |
 | --- | --- | --- | --- | --- |
-| 1 | first-spark | 118 | runner, jet | ring ladder onto a glass ledge |
+| 1 | first-spark | 118 | runner, jet | one verb at a time (spikes, chains, pads, pad -> ring over safe floor), ring ladder into the drop |
 | 2 | chrome-heartbeat | 128 | runner, flip, hop | heartbeat monitor: lub-dub hops over the void |
 | 3 | voltage-alley | 136 | runner, jet, flip, zig | the wire jet, the flip alley |
 | 3 | glass-circuit | 132 | runner, jet, flip | beat-block stepping stones on the off-beat, teleport ledges, a gravity-flip gate |
@@ -462,7 +470,7 @@ and `uiBack` to the original set. All are wired: `src/app/feedback.ts`
 (`sfxFor(event)`, `hapticFor(event)`, `layerTargets(hypeLevel, overdrive)`) is
 the pure table the Game applies to every sim event (`tests/app-integration.test.ts`
 checks every SFX name is reachable). Everything goes through `Game.playSfx`,
-which scales by `sfxVolume` and skips when muted. Ring kind `dash` plays
+which scales by `sfxVolume` (default 1) and skips when muted. Bus balance favours taps: SFX bus 1.0, music bus 0.85 (`SFX_BUS_GAIN`, `MUSIC_BUS_GAIN`). `tests/audio-audibility.test.ts` checks one tick per press over a full noisy-bot run and that every press sound beats the level-1 music by >= 10 dB in its best third-octave band on every drop beat (>= 4 dB at the 10th percentile with the overdrive layers on); the landing by >= 3 dB median. A press while the AudioContext is still resuming plays once it runs (within 200 ms) instead of being dropped. Ring kind `dash` plays
 `dash`; mode/gravity portals `mode`, speed portals `speed`, size portals
 `portal`; checkpoints are quieter outside practice; auto (held) jumps get no
 judge SFX. Input judgements are not delayed by a frame: the input handler
@@ -475,7 +483,8 @@ full and `overdrive` = 1 in overdrive). Original table:
 
 | SFX | Fire on |
 | --- | --- |
-| jump / land | `jump` and `land` events (quiet, about 0.25 gain) |
+| jump (the press tick) | EVERY press (`input` down: on a cue or not, buffered, in the air, any mode, also a press dropped in the count-in) at one gain (`PRESS_GAIN` 0.85) and held auto-jumps (0.72); judge SFX only colour it |
+| land | `land` events with impact > 2 (0.4-0.7: a low thump plus a 1.25 kHz tock that is heard over the bass) |
 | combo2/3/4 | `multiplier` event |
 | mode / speed | `portal` events (mode/gravity vs speed) |
 | overdriveOff | `overdrive` with on = false |
@@ -557,7 +566,7 @@ interface Renderer {
 - `screen` and `practice`.
 - Time: `t`, `beat`, `beatPhase`, `bar`, `barPhase`, `speed`.
 - `player`: interpolated position, mode, gravity, flags.
-- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. Look-ahead is time based: at least 1.3 s of track is visible ahead of the player at any aspect. Landscape keeps a 12.5-tile view height and the player 30% from the left; portrait shows only the width the look-ahead needs (player about 17% from the left, floor 40% from the bottom so the action band sits around the centre; the beat ring and hype meter sit under it, above the thumb zone). The UI reports where the HUD covers the screen (`GameUI.hudInsets()`, `HudInsets`): the floor and its lane markers stay above the bottom HUD, corridor ceilings and the player stay under the top HUD (the score column only counts when the player is under it), and the view zooms out a little when a corridor would not fit otherwise.
+- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. Look-ahead is time based: 1.3 s of track ahead in landscape, 1.05 s in portrait (`LOOKAHEAD_SEC_PORTRAIT`; 1.3 s made a phone show 13 tiles across 390 px: a 30 px player and a 69 px jump that read as a hop, ~35 px per tile now). Landscape keeps a 12.5-tile view height (less on short screens, down to 9.5 tiles, so a tile is >= 40 CSS px: `MIN_TILE_PX`) and the player 30% from the left; portrait shows only the width the look-ahead needs (player about 21% from the left, so a ring it is still inside stays fully on screen; floor 40% from the bottom so the action band sits around the centre; the beat ring and hype meter sit under it, above the thumb zone). The UI reports where the HUD covers the screen (`GameUI.hudInsets()`, `HudInsets`): the floor and its lane markers stay above the bottom HUD, corridor ceilings and the player stay under the top HUD (the score column only counts when the player is under it), and the view zooms out a little when a corridor would not fit otherwise.
 - `section`: kind, energy, progress, `beatsToNext`, `nextKind`. A smoothed `energy` is also provided.
 - Meta: `hype`, `hypeLevel`, `overdrive`, `overdriveLeft`, `combo`, `multiplier`, `score`, `progress`.
 - `sinceDeath` and `sinceComplete`.
@@ -733,9 +742,16 @@ back. Gamepad: d-pad/stick navigate, A activates, B backs out.
   the first hit judgement of a cue of that verb. Until the jump is learned the
   coach shows the press word (TAP / SPACE / CLICK / PRESS A, from the last
   input device) from the count-in, with strong rings; afterwards each
-  unlearned verb gets one prompt above its first cue's ring. The timing guide
-  (`settings.timingGuide`) draws at most `GUIDE_MAX` = 3 rings, 3 beats ahead,
-  positioned on the cue bot's reference path (`cuePath`, cached per level).
+  unlearned verb gets one prompt (at most 3 words) above its next cue. The
+  timing guide (`settings.timingGuide`) draws at most `GUIDE_MAX` = 3 markers,
+  3 beats ahead, positioned on the cue bot's reference path (`cuePath`, cached
+  per level): a takeoff bar at the feet and two arrows that meet on it on the
+  beat. Visual language (first human playtest): circles mean only one thing,
+  a ring ("tap while inside"). Ring cues get no guide marker; the ring itself
+  shows its closing cue, a solid bullseye dot inside (jump rings; up chevrons belong to pads), and lights up and
+  grows while the player is inside its reach (the sim's `findRing` test).
+  Cue-lane markers under the floor are small ticks, no rings. Pads keep
+  their half-disc + rising chevrons. Optional/style cues are dimmer ticks.
 - Results: the action row (Retry / Next / Menu) is a pinned footer; the
   stats scroll above it, so the buttons are on screen at 360x640, 390x844
   and 844x390 without scrolling.
@@ -884,8 +900,8 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
 
   | Level | Novice | Casual | Skilled | Expert | Target |
   | --- | ---: | ---: | ---: | ---: | --- |
-  | first-spark | 21 | 5 | 2 | 1 | casual <= 8, novice <= 25 |
-  | chrome-heartbeat | >250 (7% clear) | 34 | 4 | 2 | casual 10-40 |
+  | first-spark | 23 | 6 | 1 | 1 | casual <= 8, novice <= 25 |
+  | chrome-heartbeat | >250 (20% clear) | 34 | 3 | 2 | casual 10-40 |
   | voltage-alley | >250 (2%) | 48 | 7 | 2 | casual 30-90, skilled 5-20 |
   | glass-circuit | >250 (0%) | 78 | 9 | 4 | skilled 8-30 |
   | acid-rain | >250 (0%) | >250 (2%) | 21 | 7 | skilled 15-60 |
@@ -895,6 +911,21 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   | afterhours (secret) | 39 | 10 | 2 | 1 | casual <= 15 |
 
   All 13 per-level verdicts pass (`LEVEL_TARGETS` in `src/bots/report.ts`).
+  These plan-knowing tiers cannot see readability problems (they were all
+  green while a first-time human could not clear level 1). The naive
+  reactive player (`src/bots/naive.ts`, `npx tsx scripts/naive-playtest.ts`)
+  does not know the plan: it reads the obstacle in front of it, jumps gaps at
+  the last moment, trusts pads, watches its first two rings go by before
+  tapping rings (in level 1), follows the level-1 timing guide. On the old
+  level 1 it died at the ring-over-pit traps (median 4.5 attempts); now 10/10
+  players clear level 1 on the first attempt, 7/10 clear chrome-heartbeat
+  within 30 (median 13; deaths: the reversed-gravity spikes at 42-51, the hop
+  lasers at 166-168), voltage-alley stays out of its reach (dense one-per-beat
+  chains need anticipation). `tests/naive-bot.test.ts` holds level 1 to <= 3
+  attempts for 9/10 players, and a noisy one (90 ms sd, 30 ms late) to >= 16
+  of 20 within 10 attempts (it scores 18-20/20 over four seed sets): level 1
+  uses half spikes and 2-tile walk-up pits throughout, and where the guide's
+  arrows are up the player presses on them instead of waiting for the edge.
   Final Frequency is the hardest level and its boss is the peak: the
   FORTISSIMO bolts are its top killers (9% of skilled deaths at most). The
   survival-window floors hold (HARD +-90 ms, HARDER/INSANE+ +-70 ms,

@@ -19,7 +19,7 @@ import { timeAtBeat } from '../sim/timeline';
 import { Camera } from '../render/camera';
 import { createRenderer } from '../render/index';
 import type { Quality, Renderer, RenderStats, Screen, ViewState } from '../render/types';
-import { HAPTICS, hapticFor, layerTargets, sfxFor, type HapticName, type SfxCall } from './feedback';
+import { HAPTICS, hapticFor, layerTargets, PRESS_GAIN, sfxFor, type HapticName, type SfxCall } from './feedback';
 import { InputRouter } from './input';
 import { chartForId, dailyId, generatedEntry, isResolvedCheaply, levelKind, levelName, loadGenerator, needsGenerator, resolveLevel, type LevelKind, type ResolvedLevel } from './levels';
 import { equippedCosmetics, getProfile, levelProgress, loadProgress, recordRun, type LevelProgress } from './progress';
@@ -568,6 +568,7 @@ export class Game {
       // frozen sim time cannot hit anything; drop it (and its release) instead of jumping at GO.
       if (down && t < st - JUDGE_WINDOWS.ok / 1000 && this.audio.songTime() < st) {
         this.droppedPress = true;
+        this.playSfx({ name: 'jump', gain: PRESS_GAIN }); // every press is heard, even this one
         return;
       }
       if (!down && this.droppedPress) {
@@ -578,7 +579,8 @@ export class Game {
       this.run.input(down, t);
       // judge now, not on the next frame: step the sim just past the input so its
       // judgement SFX/haptics fire from this event handler
-      if (t > st) this.stepTo(t + DT);
+      // (an input stamped slightly behind the sim is applied on this step, not next frame)
+      this.stepTo(Math.max(t, st) + DT);
     } else if (this.screen === 'dead' && down && !this.endlessOver && this.deathAt !== null) {
       // a press during the death flash retries; one that comes very early is buffered, not lost
       if ((performance.now() - this.deathAt) / 1000 >= DEATH_TAP_RETRY) this.retry();
