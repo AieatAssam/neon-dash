@@ -55,8 +55,7 @@ export function buildChromeHeartbeat(): Level {
   L.at(32).jump('spike');
   L.at(33).jump('spike');
   L.at(34).jump('none');
-  L.at(34.5).ring('jump', { y: 2.8 });
-  L.at(34.65).pit(0.85);
+  L.at(34.5).ring('jump', { y: 2.8 }); // over safe floor: the on-beat jump alone must never drop you in a pit
   L.at(36).jump('spike');
   L.at(37).jump('spike2');
   L.at(38).jump('none');

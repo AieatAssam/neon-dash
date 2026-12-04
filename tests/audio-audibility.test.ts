@@ -35,35 +35,35 @@ function noisyInputs(id: string, seed: number): InputEdge[] {
 }
 
 test('every press fires exactly one press tick at one loudness (noisy bot, full level)', () => {
+  let presses = 0;
+  let ticks = 0;
+  const grades = new Set<string>();
   for (const id of ['first-spark', 'chrome-heartbeat']) {
-    const L = getLevel(id);
-    const run = new Run(L, { record: false });
-    for (const e of noisyInputs(id, 7)) run.input(e.down, e.t);
-    const events: SimEvent[] = [];
-    const end = timeAtBeat(L.timeline, L.endBeat) + 0.5;
-    while (run.state.t < end) {
-      run.stepN(240);
-      events.push(...run.drainEvents());
-      if (run.state.status === 'dead') {
-        // keep going: respawn semantics are the app's; count what was played so far
-        break;
+    for (let seed = 1; seed <= 6; seed++) {
+      const L = getLevel(id);
+      const run = new Run(L, { record: false });
+      for (const e of noisyInputs(id, seed)) run.input(e.down, e.t);
+      const events: SimEvent[] = [];
+      const end = timeAtBeat(L.timeline, L.endBeat) + 0.5;
+      // until the end or a death (respawning is the app's job)
+      while (run.state.t < end && run.state.status === 'running') {
+        run.stepN(240);
+        events.push(...run.drainEvents());
+      }
+      for (const e of events) {
+        if (e.type === 'input' && e.down) presses++;
+        if (e.type === 'judge' && !e.auto) grades.add(e.grade);
+        for (const c of sfxFor(e, { practice: false })) {
+          if (c.name !== 'jump' || e.type !== 'input') continue;
+          ticks++;
+          assert.equal(c.gain, PRESS_GAIN, 'one loudness for every press');
+        }
       }
     }
-    let presses = 0;
-    let ticks = 0;
-    const grades = new Set<string>();
-    for (const e of events) {
-      if (e.type === 'input' && e.down) presses++;
-      if (e.type === 'judge' && !e.auto) grades.add(e.grade);
-      for (const c of sfxFor(e, { practice: false })) {
-        if (c.name !== 'jump') continue;
-        if (e.type === 'input') { ticks++; assert.equal(c.gain, PRESS_GAIN, 'one loudness for every press'); }
-      }
-    }
-    assert.ok(presses >= 15, `${id}: ${presses} presses`);
-    assert.equal(ticks, presses, `${id}: one tick per press`);
-    assert.ok(grades.has('off'), `${id}: the bot also pressed off-cue (${[...grades]})`);
   }
+  assert.ok(presses >= 60, `${presses} presses`);
+  assert.equal(ticks, presses, 'one tick per press');
+  for (const g of ['perfect', 'great', 'off']) assert.ok(grades.has(g), `the bot also produced ${g} (${[...grades]})`);
   // auto (held) jumps tick too, never silent
   const auto = sfxFor({ type: 'jump', kind: 'auto', step: 0, t: 0, x: 0, y: 0 } as SimEvent, { practice: false });
   assert.ok(auto.length === 1 && auto[0].gain >= PRESS_GAIN * 0.8);

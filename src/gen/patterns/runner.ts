@@ -187,8 +187,8 @@ function emitAtoms(atoms: Atom[], ctx: PhraseCtx, inv: boolean): Op[] {
         ops.push((L) => {
           L.at(b).jump('none', inv ? { ceil } : {});
           L.at(b + 0.5).ring('jump', { y: inv ? ceil - 2.8 : 2.8, dx: 0.35 });
-          if (!inv && (ctx.variant % 2 === 0)) L.at(b + 0.6).pit(0.9);
-          else L.at(b + 1.05).spike({ y: inv ? ceil : 0, dir: inv ? -1 : 1, count: Math.max(2, Math.round(2 * s)) });
+          // (no pit under it: a ring over a pit after an on-beat jump read as "jump the gap" and killed)
+          L.at(b + 1.05).spike({ y: inv ? ceil : 0, dir: inv ? -1 : 1, count: Math.max(2, Math.round(2 * s)) });
         });
         break;
       }
@@ -206,7 +206,8 @@ function emitAtoms(atoms: Atom[], ctx: PhraseCtx, inv: boolean): Op[] {
         ops.push((L) => {
           L.at(b - 0.75).pad();
           L.at(b).ring('jump', { y: 5.65, dx: 0.3 });
-          L.at(b + 0.45).pit(0.55);
+          // the pad sits at the edge of a pit plainly too wide to jump: the ring is the way across
+          L.at(b - 0.55).pit(1.55);
         });
         break;
       }
