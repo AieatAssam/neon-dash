@@ -16,7 +16,8 @@
  *    `ringsBeforeTap` rings go by (it learns from the prompt and seeing them),
  *    then taps once inside one (the ring lights up), after a reaction delay;
  *  - timing guide (on in level 1): it also presses when the guide's arrows
- *    meet on a jump cue, as a trusting new player does;
+ *    meet on a jump cue, as a trusting new player does (an obstacle with
+ *    arrows up is left to the arrows: it does not also wait for the edge);
  *  - it never holds to chain jumps; it takes the obvious (lowest) path;
  *  - jet: it holds to climb toward the middle of the next opening it sees.
  * It retries from the start after a death (no practice, no learning), so the
@@ -192,6 +193,8 @@ export function naiveAttempt(level: Level, rng: () => number, p: NaiveParams = N
     const cause = ps.deathCause;
     // a pad between here and the danger will launch it: trust the pad
     if (pads.some((o) => o.x > s.x - 0.2 && o.x < ps.x && !s.used[o.id])) continue;
+    // the guide's arrows are up for this obstacle: a trusting player waits for them
+    if (gi < guided.length && guided[gi] < tDeath) continue;
     if (pl.mode === 'runner' && cause === 'fall') {
       // a gap: jump at the very edge (when the feet leave the floor), if on the ground
       if (pl.grounded && leftGround > 0) planned = Math.max(t + DT, leftGround - 0.02 + epJ);

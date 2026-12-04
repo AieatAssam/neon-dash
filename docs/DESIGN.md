@@ -922,7 +922,10 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   within 30 (median 13; deaths: the reversed-gravity spikes at 42-51, the hop
   lasers at 166-168), voltage-alley stays out of its reach (dense one-per-beat
   chains need anticipation). `tests/naive-bot.test.ts` holds level 1 to <= 3
-  attempts for 9/10 players.
+  attempts for 9/10 players, and a noisy one (90 ms sd, 30 ms late) to >= 16
+  of 20 within 10 attempts (it scores 18-20/20 over four seed sets): level 1
+  uses half spikes and 2-tile walk-up pits throughout, and where the guide's
+  arrows are up the player presses on them instead of waiting for the edge.
   Final Frequency is the hardest level and its boss is the peak: the
   FORTISSIMO bolts are its top killers (9% of skilled deaths at most). The
   survival-window floors hold (HARD +-90 ms, HARDER/INSANE+ +-70 ms,

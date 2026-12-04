@@ -17,6 +17,13 @@ test('naive player clears level 1 within 3 attempts (10 players)', () => {
   assert.ok(within3 >= 9, `attempts to clear: ${att.join(',')}`);
 });
 
+test('noisy naive player (90 ms sd, 30 ms late) clears level 1 within 10 attempts (>= 16 of 20 players)', () => {
+  const L = getLevel('first-spark');
+  const att: Array<number | null> = [];
+  for (let seed = 1; seed <= 20; seed++) att.push(naivePlay(L, { seed, maxAttempts: 10, params: { sdMs: 90, biasMs: 30 } }).clearedAt);
+  assert.ok(att.filter((a) => a !== null).length >= 16, `attempts to clear: ${att.join(',')}`);
+});
+
 test('naive player: the first rings in level 1 are not needed (it ignores them and still survives)', () => {
   // ringsBeforeTap: never tap a ring: it must still get past the first 60% of the level
   const L = getLevel('first-spark');
