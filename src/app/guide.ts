@@ -2,8 +2,10 @@
  * Timing guide + onboarding coach (app side, no DOM).
  *
  * - The guide picks the next cues (at most GUIDE_MAX) and hands them to the
- *   renderers as ViewState.guide: each gets a ring that closes onto the
- *   player's position on the cue's beat.
+ *   renderers as ViewState.guide: each gets a takeoff bar and two arrows that
+ *   meet on it on the cue's beat (never a circle: circles are rings, the
+ *   "tap while inside" objects). Ring cues get no guide: the ring itself
+ *   animates its closing cue and lights up while the player is inside it.
  * - The coach is the one-line prompt the HUD shows for a verb the player has
  *   not performed yet ("TAP", "HOLD TO FLY", ...), anchored at the next cue.
  *
@@ -115,6 +117,8 @@ export class Guide {
         k.beat = c.beat;
         this.coach = k;
       }
+      // a ring animates its own closing cue: never stack a guide marker on it
+      if (verb === 'ring') continue;
       if (n >= GUIDE_MAX || c.beat > beat + AHEAD_BEATS) continue;
       if (!show && !fresh && !onboarding) continue;
       const g = this.pool[n++];

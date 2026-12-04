@@ -212,7 +212,7 @@ export class Hud {
       this.coachText = k.text;
       E.coachText.textContent = k.text;
       const first = k.verb === 'jump';
-      E.coachSub.textContent = first ? 'when the ring closes' : '';
+      E.coachSub.textContent = first ? 'when the arrows meet' : k.verb === 'ring' ? 'when it lights up' : '';
       E.coach.classList.toggle('verb', !first);
       E.coach.hidden = false;
     }

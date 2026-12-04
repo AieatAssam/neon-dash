@@ -1215,24 +1215,19 @@ export class GLRenderer implements Renderer {
         if (x < left || x > right) continue;
         const jAge = this.judged.get(c.id);
         if (jAge !== undefined) {
+          // judged: the tick flashes in the grade colour and widens into a bar (no rings: circles are rings)
           const col = this.judgedCol.get(c.id) ?? K.white;
           const a = Math.max(0, 1 - jAge * 2);
           if (a <= 0) continue;
-          b.push(x, -0.42, 0.2 + jAge * 1.2, 0.2 + jAge * 1.2, 0, Shape.Ring, col[0] * 2, col[1] * 2, col[2] * 2, a, 0.05, 0.12, 0, 0.06);
-          b.push(x, -0.42, 0.16, 0.16, Math.PI, Shape.Tri, col[0] * 2, col[1] * 2, col[2] * 2, a, 0.04, 0.15, 0, 0, 1);
+          b.push(x, -0.42, 0.12 + jAge * 0.9, 0.05, 0, Shape.Box, col[0] * 2, col[1] * 2, col[2] * 2, a, 0.02, 0.08, 0, 0.02);
           continue;
         }
         const near = Math.max(0, 1 - Math.abs(v.beat - c.beat) / 1.5);
         const col = c.optional ? this.accent2F : K.white;
-        const s = 0.14 + 0.06 * near;
-        const a = c.optional ? 0.45 : 0.6 + 0.4 * near;
-        b.push(x, -0.42, s, s, Math.PI, Shape.Tri, col[0] * 1.6, col[1] * 1.6, col[2] * 1.6, a, 0.03, 0.12, 0, 0, 1);
-        // approach ring: closes onto the marker exactly on the cue beat
-        const dtb = c.beat - v.beat;
-        if (dtb > 0 && dtb < 1) {
-          const r = 0.2 + dtb * 0.9;
-          b.push(x, -0.42, r, r, 0, Shape.Ring, col[0] * 1.5, col[1] * 1.5, col[2] * 1.5, (1 - dtb) * 0.8 * a, 0.03, 0.06, 0, 0.04);
-        }
+        const s = 0.1 + 0.05 * near;
+        const a = c.optional ? 0.3 : 0.5 + 0.4 * near;
+        // a small upward tick under the floor line: a beat-lane note, not an object
+        b.push(x, -0.4, s, s * 1.1, 0, Shape.Tri, col[0] * 1.4, col[1] * 1.4, col[2] * 1.4, a, 0.03, 0.08, 0, 0, 1);
       }
       for (const [id, age] of this.judged) {
         if (age > 1) this.judged.delete(id);
@@ -1254,23 +1249,29 @@ export class GLRenderer implements Renderer {
       if (o.xMax < left) continue;
       this.drawObject(o, v, beat, used, pulse, hr, hg, hb, top);
     }
-    // ---- timing guide: target circle + a ring closing onto it on the cue's beat
+    // ---- timing guide (never a circle: circles mean "tap while inside", i.e. rings):
+    // a takeoff bar on the player's floor and two arrows that slide in from both
+    // sides and meet on it exactly on the cue's beat. Ring cues get no guide: the
+    // ring animates its own closing cue.
     const gv = v.guide;
     if (gv) {
       for (let i = 0; i < gv.n; i++) {
         const c = gv.cues[i];
         const d = c.beat - beat;
         if (d < -0.3 || d > 3) continue;
-        const base = c.release ? 0.42 : 0.62;
         const col = c.release ? this.accent2F : K.white;
-        const k = c.strong ? 1 : 0.6;
+        const k = c.strong ? 1 : 0.65;
         const fade = d > 0 ? Math.min(1, (3 - d) / 1.2) : Math.max(0, 1 + d / 0.3);
-        // below the bloom threshold: a guide, not a light source
-        const I = 0.8;
-        b.push(c.x, c.y, base, base, 0, Shape.Ring, col[0] * I, col[1] * I, col[2] * I, 0.3 * k * fade, 0, 0.02, 0, 0.05);
-        const r = d > 0 ? base * (1 + Math.min(2, d)) : base * (1 - d * 1.2);
-        const a = (d > 0 ? 0.25 + 0.55 * (1 - Math.min(1, d / 2)) : 1) * k * fade;
-        b.push(c.x, c.y, r, r, 0, Shape.Ring, col[0] * I, col[1] * I, col[2] * I, a, 0, 0.04, 0, c.strong ? 0.11 : 0.07);
+        const I = 0.85;
+        const fy = c.y - 0.5; // the feet on the reference path
+        const gap = 0.32 + 1.1 * Math.max(0, Math.min(2, d));
+        const a = (d > 0 ? 0.3 + 0.6 * (1 - Math.min(1, d / 2)) : 1) * k * fade;
+        // takeoff bar
+        b.push(c.x, fy + 0.04, 0.42, 0.05, 0, Shape.Box, col[0] * I, col[1] * I, col[2] * I, 0.55 * k * fade, 0.02, 0.04, 0, 0.02);
+        // arrows pointing at the bar from both sides (press: at foot height; release: higher)
+        const ay = fy + (c.release ? 0.9 : 0.42);
+        b.push(c.x - gap, ay, 0.2, 0.14, -Math.PI / 2, Shape.Chevron, col[0] * I, col[1] * I, col[2] * I, a, 0, 0.06, 0, 0.03, 1);
+        b.push(c.x + gap, ay, 0.2, 0.14, Math.PI / 2, Shape.Chevron, col[0] * I, col[1] * I, col[2] * I, a, 0, 0.06, 0, 0.03, 1);
       }
     }
     // ---- player
@@ -1331,10 +1332,21 @@ export class GLRenderer implements Renderer {
       case 'ring': {
         const c = o.ring === 'jump' ? K.ringJump : o.ring === 'flip' ? K.ringFlip : o.ring === 'dash' ? K.ringDash : K.ringDrop;
         const isUsed = used[o.id] === 1;
-        const r = 0.62 * (isUsed ? 1.4 : pulse);
+        // the player is inside the ring's reach (same test as the sim): it lights up = TAP NOW
+        const pl = v.run.player;
+        const psz = pl.mini ? 0.6 : 1;
+        const rdx = v.run.x - o.x, rdy = pl.y + psz / 2 - o.y, reach = 0.85 + psz / 2;
+        const inside = !isUsed && rdx * rdx + rdy * rdy <= reach * reach;
+        const r = 0.62 * (isUsed ? 1.4 : inside ? 1.25 : pulse);
         const a = isUsed ? 0.25 : 1;
+        if (inside) b.push(o.x, o.y, r * 1.05, r * 1.05, 0, Shape.Circle, c[0] * 1.2, c[1] * 1.2, c[2] * 1.2, 0.45, 0, 0.2, 0, 0, 0.8);
         b.push(o.x, o.y, r, r, 0, Shape.Ring, c[0] * 2, c[1] * 2, c[2] * 2, a, 0.1, 0.3, 0, 0.13);
-        b.push(o.x, o.y, r * 0.55, r * 0.55, 0, Shape.Ring, c[0] * 1.5, c[1] * 1.5, c[2] * 1.5, a, 0.05, 0.1, 0, 0.05);
+        // jump ring: an up arrow inside says "tap here, it launches you up"
+        if (o.ring === 'jump') {
+          b.push(o.x, o.y + 0.06, 0.24, 0.17, 0, Shape.Chevron, c[0] * 2, c[1] * 2, c[2] * 2, a, 0, 0.1, 0, 0.04, 1);
+          b.push(o.x, o.y - 0.16, 0.24, 0.17, 0, Shape.Chevron, c[0] * 1.5, c[1] * 1.5, c[2] * 1.5, a * 0.6, 0, 0.1, 0, 0.04, 1);
+        }
+        if (o.ring !== 'jump') b.push(o.x, o.y, r * 0.55, r * 0.55, 0, Shape.Ring, c[0] * 1.5, c[1] * 1.5, c[2] * 1.5, a, 0.05, 0.1, 0, 0.05);
         if (o.strike && !isUsed) b.push(o.x, o.y, r * 1.45, r * 1.45, t * 2, Shape.Star, K.bossRage[0] * 2, K.bossRage[1] * 2, K.bossRage[2] * 2, 0.8, 0.04, 0.2, 0, 0.3);
         if (o.ring === 'dash') b.push(o.x, o.y, 0.22, 0.14, -Math.PI / 2, Shape.Chevron, c[0] * 2, c[1] * 2, c[2] * 2, a, 0, 0.1, 0, 0.04, 1);
         else if (o.ring === 'flip') b.push(o.x, o.y, 0.18, 0.18, 0, Shape.Cross, c[0] * 2, c[1] * 2, c[2] * 2, a, 0, 0.1, 0, 0, 1);

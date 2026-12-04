@@ -55,7 +55,7 @@ test('new verbs get one prompt each; prompts name the device', () => {
   assert.equal(promptFor({ action: 'jet', edge: 'press' }, 'touch'), 'HOLD TO FLY');
   assert.equal(promptFor({ action: 'jet', edge: 'press' }, 'key'), 'HOLD SPACE TO FLY');
   assert.equal(promptFor({ action: 'flip', edge: 'press' }, 'touch'), 'TAP TO FLIP');
-  assert.equal(promptFor({ action: 'ring', edge: 'press' }, 'mouse'), 'CLICK IN THE RING');
+  assert.equal(promptFor({ action: 'ring', edge: 'press' }, 'mouse'), 'CLICK IN RING');
   assert.equal(promptFor({ action: 'zig', edge: 'release' }, 'touch'), 'RELEASE ↘');
   const g = new Guide();
   g.setLevel(first, true);
@@ -65,7 +65,7 @@ test('new verbs get one prompt each; prompts name the device', () => {
   run.advanceTo(timeAtBeat(first.timeline, ring.beat - 1.5));
   assert.equal(run.state.status, 'running');
   g.update(run.state, ring.beat - 1.5, false, 'touch');
-  assert.equal(g.coach?.text, 'TAP IN THE RING');
+  assert.equal(g.coach?.text, 'TAP IN RING');
   markLearned('ring');
   g.update(run.state, ring.beat - 1.5, false, 'touch');
   assert.equal(g.coach, null);
