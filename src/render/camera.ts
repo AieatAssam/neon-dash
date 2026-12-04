@@ -38,9 +38,10 @@ export const PLAYER_LEAD = 0.2;
 
 /** Player position from the left edge, as a fraction of the view width. */
 function playerFrac(aspect: number): number {
-  // 0.3 in landscape, 0.15 in tall portrait
+  // 0.3 in landscape, 0.21 in tall portrait: a ring the player is still inside
+  // (up to 1.35 tiles behind it, drawn 0.8 tiles wide when lit) stays on screen
   const t = Math.max(0, Math.min(1, (aspect - 0.5) / 1.1));
-  return 0.15 + 0.15 * t;
+  return 0.21 + 0.09 * t;
 }
 
 /**
