@@ -1160,20 +1160,12 @@ export class Canvas2DRenderer implements Renderer {
         g.arc(x, y, r, 0, Math.PI * 2);
         g.stroke();
         if (o.ring === 'jump') {
-          // an up arrow inside: "tap here, it launches you up"
-          g.lineWidth = Math.max(2, s * 0.1);
-          g.lineCap = 'round';
-          g.lineJoin = 'round';
-          for (const [dy, al] of [[-0.06, 1], [0.16, 0.6]] as const) {
-            g.globalAlpha = (isUsed ? 0.3 : 1) * al;
-            g.beginPath();
-            g.moveTo(x - r * 0.38, y + (dy + 0.12) * s);
-            g.lineTo(x, y + (dy - 0.12) * s);
-            g.lineTo(x + r * 0.38, y + (dy + 0.12) * s);
-            g.stroke();
-          }
-          g.lineCap = 'butt';
+          // a solid bullseye dot inside = "tap here" (pads own the up chevrons)
           g.globalAlpha = isUsed ? 0.3 : 1;
+          g.fillStyle = col;
+          g.beginPath();
+          g.arc(x, y, s * 0.17 * (inside ? 1.3 : 1), 0, Math.PI * 2);
+          g.fill();
         } else {
           g.lineWidth = Math.max(1, s * 0.05);
           g.beginPath();

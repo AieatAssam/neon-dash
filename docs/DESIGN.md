@@ -566,7 +566,7 @@ interface Renderer {
 - `screen` and `practice`.
 - Time: `t`, `beat`, `beatPhase`, `bar`, `barPhase`, `speed`.
 - `player`: interpolated position, mode, gravity, flags.
-- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. Look-ahead is time based: 1.3 s of track ahead in landscape, 1.05 s in portrait (`LOOKAHEAD_SEC_PORTRAIT`; 1.3 s made a phone show 13 tiles across 390 px: a 30 px player and a 69 px jump that read as a hop, ~39 px per tile now). Landscape keeps a 12.5-tile view height (less on short screens, down to 9.5 tiles, so a tile is >= 40 CSS px: `MIN_TILE_PX`) and the player 30% from the left; portrait shows only the width the look-ahead needs (player about 15% from the left, floor 40% from the bottom so the action band sits around the centre; the beat ring and hype meter sit under it, above the thumb zone). The UI reports where the HUD covers the screen (`GameUI.hudInsets()`, `HudInsets`): the floor and its lane markers stay above the bottom HUD, corridor ceilings and the player stay under the top HUD (the score column only counts when the player is under it), and the view zooms out a little when a corridor would not fit otherwise.
+- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. Look-ahead is time based: 1.3 s of track ahead in landscape, 1.05 s in portrait (`LOOKAHEAD_SEC_PORTRAIT`; 1.3 s made a phone show 13 tiles across 390 px: a 30 px player and a 69 px jump that read as a hop, ~35 px per tile now). Landscape keeps a 12.5-tile view height (less on short screens, down to 9.5 tiles, so a tile is >= 40 CSS px: `MIN_TILE_PX`) and the player 30% from the left; portrait shows only the width the look-ahead needs (player about 21% from the left, so a ring it is still inside stays fully on screen; floor 40% from the bottom so the action band sits around the centre; the beat ring and hype meter sit under it, above the thumb zone). The UI reports where the HUD covers the screen (`GameUI.hudInsets()`, `HudInsets`): the floor and its lane markers stay above the bottom HUD, corridor ceilings and the player stay under the top HUD (the score column only counts when the player is under it), and the view zooms out a little when a corridor would not fit otherwise.
 - `section`: kind, energy, progress, `beatsToNext`, `nextKind`. A smoothed `energy` is also provided.
 - Meta: `hype`, `hypeLevel`, `overdrive`, `overdriveLeft`, `combo`, `multiplier`, `score`, `progress`.
 - `sinceDeath` and `sinceComplete`.
@@ -748,7 +748,7 @@ back. Gamepad: d-pad/stick navigate, A activates, B backs out.
   per level): a takeoff bar at the feet and two arrows that meet on it on the
   beat. Visual language (first human playtest): circles mean only one thing,
   a ring ("tap while inside"). Ring cues get no guide marker; the ring itself
-  shows its closing cue, an up arrow inside (jump rings), and lights up and
+  shows its closing cue, a solid bullseye dot inside (jump rings; up chevrons belong to pads), and lights up and
   grows while the player is inside its reach (the sim's `findRing` test).
   Cue-lane markers under the floor are small ticks, no rings. Pads keep
   their half-disc + rising chevrons. Optional/style cues are dimmer ticks.

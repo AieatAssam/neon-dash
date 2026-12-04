@@ -1341,11 +1341,8 @@ export class GLRenderer implements Renderer {
         const a = isUsed ? 0.25 : 1;
         if (inside) b.push(o.x, o.y, r * 1.05, r * 1.05, 0, Shape.Circle, c[0] * 1.2, c[1] * 1.2, c[2] * 1.2, 0.45, 0, 0.2, 0, 0, 0.8);
         b.push(o.x, o.y, r, r, 0, Shape.Ring, c[0] * 2, c[1] * 2, c[2] * 2, a, 0.1, 0.3, 0, 0.13);
-        // jump ring: an up arrow inside says "tap here, it launches you up"
-        if (o.ring === 'jump') {
-          b.push(o.x, o.y + 0.06, 0.24, 0.17, 0, Shape.Chevron, c[0] * 2, c[1] * 2, c[2] * 2, a, 0, 0.1, 0, 0.04, 1);
-          b.push(o.x, o.y - 0.16, 0.24, 0.17, 0, Shape.Chevron, c[0] * 1.5, c[1] * 1.5, c[2] * 1.5, a * 0.6, 0, 0.1, 0, 0.04, 1);
-        }
+        // jump ring: a solid bullseye dot inside = "tap here" (pads own the up chevrons)
+        if (o.ring === 'jump') b.push(o.x, o.y, 0.17 * (inside ? 1.3 : 1), 0.17 * (inside ? 1.3 : 1), 0, Shape.Circle, c[0] * 2.2, c[1] * 2.2, c[2] * 2.2, a, 0, 0.08, 0, 0, 1);
         if (o.ring !== 'jump') b.push(o.x, o.y, r * 0.55, r * 0.55, 0, Shape.Ring, c[0] * 1.5, c[1] * 1.5, c[2] * 1.5, a, 0.05, 0.1, 0, 0.05);
         if (o.strike && !isUsed) b.push(o.x, o.y, r * 1.45, r * 1.45, t * 2, Shape.Star, K.bossRage[0] * 2, K.bossRage[1] * 2, K.bossRage[2] * 2, 0.8, 0.04, 0.2, 0, 0.3);
         if (o.ring === 'dash') b.push(o.x, o.y, 0.22, 0.14, -Math.PI / 2, Shape.Chevron, c[0] * 2, c[1] * 2, c[2] * 2, a, 0, 0.1, 0, 0.04, 1);
