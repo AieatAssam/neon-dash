@@ -60,3 +60,27 @@ test('first-spark: no fork, nothing optional or decorative-interactive in the fi
   assert.deepEqual(high.map((o) => o.beat), [], 'raised roads (forks)');
   assert.ok(!L1.objects.some((o) => o.beat < cutoff && (o.kind === 'beatblock' || o.kind === 'shard')), 'beat blocks / shards');
 });
+
+test('forgiveness works at edges: coyote jump after walking off, buffered press before landing', () => {
+  const L = getLevel('first-spark');
+  const tl = L.timeline;
+  // coyote: walk off the pit edge at beat 41 (no cue press), press 60 ms after the feet leave the floor
+  const pit = L.objects.find((o) => o.kind === 'pit' && o.beat > 40)! as unknown as { x: number };
+  const run = new Run(L, { record: false });
+  for (const c of L.cues) if (c.beat < 40 && c.edge === 'press' && !c.secret && !c.optional) { run.input(true, c.t); run.input(false, c.t + 0.1); }
+  let tOff = -1;
+  while (run.state.status === 'running' && run.state.t < timeAtBeat(tl, 42.5)) {
+    run.stepOnce();
+    if (tOff < 0 && run.state.x - 0.45 >= pit.x) tOff = run.state.t;
+    if (tOff > 0 && run.state.t >= tOff + 0.06) { run.input(true, run.state.t); run.input(false, run.state.t + 0.1); tOff = 1e9; }
+  }
+  assert.equal(run.state.status, 'running', 'a press 60 ms after leaving the edge still jumps (coyote)');
+  // buffer: in a chain, press 120 ms before landing: it jumps on touchdown
+  const r2 = new Run(L, { record: false });
+  for (const c of L.cues) if (c.beat < 32 && c.edge === 'press' && !c.secret && !c.optional) { r2.input(true, c.t); r2.input(false, c.t + 0.1); }
+  r2.input(true, timeAtBeat(tl, 32)); r2.input(false, timeAtBeat(tl, 32) + 0.1);
+  r2.input(true, timeAtBeat(tl, 33) - 0.12); r2.input(false, timeAtBeat(tl, 33) - 0.02);
+  r2.advanceTo(timeAtBeat(tl, 33.2));
+  const jumps = r2.drainEvents().filter((e) => e.type === 'jump' && e.t > timeAtBeat(tl, 32.9));
+  assert.equal(jumps.length, 1, 'the buffered press jumps on landing');
+});

@@ -264,6 +264,14 @@ Rules the validator enforces (`validateLevel`):
 - Pulses are telegraphed for at least 1 beat.
 - There are exactly 3 shards, and the cue bot clears the level with 0 MISS and 0 OFF.
 - The cue bot should collect no shards (a warning only), since shards belong off the main line.
+- Gap fairness (`checkPits(level)`; an error for 1-3 stars, a warning above;
+  `tests/levels-human.test.ts`): every pit the runner walks up to on the floor
+  is cleared by one plain press anywhere from 150 ms before the edge to the
+  very edge (+ coyote), and by a plain press on the jump cue that governs it
+  (a ring over a pit after an on-beat jump read as "jump the gap" and killed
+  a new player). A pit reached off a pad must be >= 1.5 ground jumps wide with
+  the pad at its edge. Pits bridged by blocks/rails/beat blocks/teleports and
+  non-runner sections are skipped. Never require an early jump.
 - Every cue survives the difficulty's timing window, `minSurvivalWindowMs(level)`:
   ±110 ms (difficulty 1), ±90 ms (2-3), ±70 ms (4-5). A warning; the test allows 5 ms less.
 
@@ -294,7 +302,7 @@ themeId, tagline and modes):
 
 | # | Level | BPM | Modes | Signature |
 | --- | --- | --- | --- | --- |
-| 1 | first-spark | 118 | runner, jet | ring ladder onto a glass ledge |
+| 1 | first-spark | 118 | runner, jet | one verb at a time (spikes, chains, pads, pad -> ring over safe floor), ring ladder into the drop |
 | 2 | chrome-heartbeat | 128 | runner, flip, hop | heartbeat monitor: lub-dub hops over the void |
 | 3 | voltage-alley | 136 | runner, jet, flip, zig | the wire jet, the flip alley |
 | 3 | glass-circuit | 132 | runner, jet, flip | beat-block stepping stones on the off-beat, teleport ledges, a gravity-flip gate |
@@ -558,7 +566,7 @@ interface Renderer {
 - `screen` and `practice`.
 - Time: `t`, `beat`, `beatPhase`, `bar`, `barPhase`, `speed`.
 - `player`: interpolated position, mode, gravity, flags.
-- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. Look-ahead is time based: at least 1.3 s of track is visible ahead of the player at any aspect. Landscape keeps a 12.5-tile view height and the player 30% from the left; portrait shows only the width the look-ahead needs (player about 17% from the left, floor 40% from the bottom so the action band sits around the centre; the beat ring and hype meter sit under it, above the thumb zone). The UI reports where the HUD covers the screen (`GameUI.hudInsets()`, `HudInsets`): the floor and its lane markers stay above the bottom HUD, corridor ceilings and the player stay under the top HUD (the score column only counts when the player is under it), and the view zooms out a little when a corridor would not fit otherwise.
+- `camera`: centre, `viewW`, `viewH`, `zoom`, from `camera.ts`. Look-ahead is time based: 1.3 s of track ahead in landscape, 1.05 s in portrait (`LOOKAHEAD_SEC_PORTRAIT`; 1.3 s made a phone show 13 tiles across 390 px: a 30 px player and a 69 px jump that read as a hop, ~39 px per tile now). Landscape keeps a 12.5-tile view height (less on short screens, down to 9.5 tiles, so a tile is >= 40 CSS px: `MIN_TILE_PX`) and the player 30% from the left; portrait shows only the width the look-ahead needs (player about 15% from the left, floor 40% from the bottom so the action band sits around the centre; the beat ring and hype meter sit under it, above the thumb zone). The UI reports where the HUD covers the screen (`GameUI.hudInsets()`, `HudInsets`): the floor and its lane markers stay above the bottom HUD, corridor ceilings and the player stay under the top HUD (the score column only counts when the player is under it), and the view zooms out a little when a corridor would not fit otherwise.
 - `section`: kind, energy, progress, `beatsToNext`, `nextKind`. A smoothed `energy` is also provided.
 - Meta: `hype`, `hypeLevel`, `overdrive`, `overdriveLeft`, `combo`, `multiplier`, `score`, `progress`.
 - `sinceDeath` and `sinceComplete`.
@@ -734,9 +742,16 @@ back. Gamepad: d-pad/stick navigate, A activates, B backs out.
   the first hit judgement of a cue of that verb. Until the jump is learned the
   coach shows the press word (TAP / SPACE / CLICK / PRESS A, from the last
   input device) from the count-in, with strong rings; afterwards each
-  unlearned verb gets one prompt above its first cue's ring. The timing guide
-  (`settings.timingGuide`) draws at most `GUIDE_MAX` = 3 rings, 3 beats ahead,
-  positioned on the cue bot's reference path (`cuePath`, cached per level).
+  unlearned verb gets one prompt (at most 3 words) above its next cue. The
+  timing guide (`settings.timingGuide`) draws at most `GUIDE_MAX` = 3 markers,
+  3 beats ahead, positioned on the cue bot's reference path (`cuePath`, cached
+  per level): a takeoff bar at the feet and two arrows that meet on it on the
+  beat. Visual language (first human playtest): circles mean only one thing,
+  a ring ("tap while inside"). Ring cues get no guide marker; the ring itself
+  shows its closing cue, an up arrow inside (jump rings), and lights up and
+  grows while the player is inside its reach (the sim's `findRing` test).
+  Cue-lane markers under the floor are small ticks, no rings. Pads keep
+  their half-disc + rising chevrons. Optional/style cues are dimmer ticks.
 - Results: the action row (Retry / Next / Menu) is a pinned footer; the
   stats scroll above it, so the buttons are on screen at 360x640, 390x844
   and 844x390 without scrolling.

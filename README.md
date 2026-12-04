@@ -55,7 +55,7 @@ lesson to a boss fight at 164 BPM.
 
 | # | Level | BPM | Difficulty | What's in it |
 | --- | --- | --- | --- | --- |
-| 1 | First Spark | 118 | easy | learn to jump, fly and ride rings |
+| 1 | First Spark | 118 | easy | learn to jump, chain, ride pads and tap rings, one at a time |
 | 2 | Chrome Heartbeat | 128 | normal | gravity flips and mid-air hops over the void |
 | 3 | Voltage Alley | 136 | hard | lasers that fire on the beat, a zigzag run at the drop |
 | 4 | Glass Circuit | 132 | hard | blocks that blink with the music, teleport gates |
@@ -83,7 +83,11 @@ One button. What it does depends on the mode you are in:
 | Hop | press for a small mid-air hop |
 
 Portals switch modes, gravity, size and speed, always on a phrase boundary.
-Pads and rings launch you; spikes, saws, beat lasers and pits end the run.
+Pads launch you on their own. **Rings** (the only circles in the game) launch
+you when you tap while you are inside one: they light up and grow when you
+can. Spikes, saws, beat lasers and pits end the run. Every gap you can see
+over can be jumped from the very edge; a gap too wide to jump always has a pad
+at its edge and a ring above it.
 
 | | Touch | Keyboard | Gamepad |
 | --- | --- | --- | --- |
@@ -229,14 +233,16 @@ offset by hand in Settings as well.
 
 Music and SFX volume, audio offset, haptics, reduced flashing, reduced motion
 (also turns screen shake off), beat markers on the floor, effects intensity,
-quality and the **timing guide**: rings that close onto the next 2-3 inputs
-on their beat. It defaults to "Level 1 + practice" and can be set to always or
-off.
+quality and the **timing guide**: two arrows that slide in and meet on a
+takeoff bar on the beat of each of the next 2-3 inputs (never circles: those
+are rings; a ring animates its own closing cue). It defaults to "Level 1 +
+practice" and can be set to always or off. Every press makes the same clear
+tick, whatever the grade; the grade only colours it.
 
-The first run teaches itself: a pulsing TAP / SPACE prompt and strong timing
-rings sit on the first obstacles until your first successful jump. After that
-each new input (ring, mid-air hop, flip, jet hold/release, zig) gets one small
-prompt on its first cue, and is remembered once you have done it.
+The first run teaches itself: a pulsing TAP / SPACE prompt and strong guide
+arrows sit on the first obstacles until your first successful jump. After that
+each new input gets a prompt of at most three words on its first cue (TAP IN
+RING, "when it lights up", HOLD TO FLY...), until you have done it once.
 Achievement toasts wait for the menu, the pause screen or the results; none
 appear while you play.
 

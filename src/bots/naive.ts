@@ -59,6 +59,8 @@ export interface NaiveAttempt {
   /** What was in front of it when it died (object kind and beat). */
   near: string;
   presses: number;
+  /** The input edges it made (song time, s). */
+  inputs: Array<{ down: boolean; t: number }>;
 }
 
 export interface NaiveResult {
@@ -95,8 +97,9 @@ export function naiveAttempt(level: Level, rng: () => number, p: NaiveParams = N
   let presses = 0;
   let epJ: number | null = null; // timing error drawn once per obstacle
   const jitter = () => (p.biasMs + gaussian(rng) * p.sdMs) / 1000;
-  const press = (t: number) => { run.input(true, t); holding = true; presses++; refractory = t + 0.16; };
-  const release = (t: number) => { run.input(false, t); holding = false; };
+  const inputs: Array<{ down: boolean; t: number }> = [];
+  const press = (t: number) => { run.input(true, t); inputs.push({ down: true, t }); holding = true; presses++; refractory = t + 0.16; };
+  const release = (t: number) => { run.input(false, t); inputs.push({ down: false, t }); holding = false; };
   const rings = level.objects.filter((o) => o.kind === 'ring') as Array<LevelObject & { x: number; y: number }>;
   const pads = level.objects.filter((o) => o.kind === 'pad') as Array<LevelObject & { x: number }>;
   // the guide shows required ground-jump cues (the level-1 default: on in the first level)
@@ -211,6 +214,7 @@ export function naiveAttempt(level: Level, rng: () => number, p: NaiveParams = N
     cause: s.deathCause,
     near: s.status === 'dead' ? describe(level, s.x) : '',
     presses,
+    inputs,
   };
 }
 
