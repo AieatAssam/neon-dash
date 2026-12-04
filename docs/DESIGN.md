@@ -900,8 +900,8 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
 
   | Level | Novice | Casual | Skilled | Expert | Target |
   | --- | ---: | ---: | ---: | ---: | --- |
-  | first-spark | 21 | 5 | 2 | 1 | casual <= 8, novice <= 25 |
-  | chrome-heartbeat | >250 (7% clear) | 34 | 4 | 2 | casual 10-40 |
+  | first-spark | 23 | 6 | 1 | 1 | casual <= 8, novice <= 25 |
+  | chrome-heartbeat | >250 (20% clear) | 34 | 3 | 2 | casual 10-40 |
   | voltage-alley | >250 (2%) | 48 | 7 | 2 | casual 30-90, skilled 5-20 |
   | glass-circuit | >250 (0%) | 78 | 9 | 4 | skilled 8-30 |
   | acid-rain | >250 (0%) | >250 (2%) | 21 | 7 | skilled 15-60 |
@@ -911,6 +911,18 @@ In the browser console: `await __neon.start('voltage-alley'); __neon.setBot('cue
   | afterhours (secret) | 39 | 10 | 2 | 1 | casual <= 15 |
 
   All 13 per-level verdicts pass (`LEVEL_TARGETS` in `src/bots/report.ts`).
+  These plan-knowing tiers cannot see readability problems (they were all
+  green while a first-time human could not clear level 1). The naive
+  reactive player (`src/bots/naive.ts`, `npx tsx scripts/naive-playtest.ts`)
+  does not know the plan: it reads the obstacle in front of it, jumps gaps at
+  the last moment, trusts pads, watches its first two rings go by before
+  tapping rings (in level 1), follows the level-1 timing guide. On the old
+  level 1 it died at the ring-over-pit traps (median 4.5 attempts); now 10/10
+  players clear level 1 on the first attempt, 7/10 clear chrome-heartbeat
+  within 30 (median 13; deaths: the reversed-gravity spikes at 42-51, the hop
+  lasers at 166-168), voltage-alley stays out of its reach (dense one-per-beat
+  chains need anticipation). `tests/naive-bot.test.ts` holds level 1 to <= 3
+  attempts for 9/10 players.
   Final Frequency is the hardest level and its boss is the peak: the
   FORTISSIMO bolts are its top killers (9% of skilled deaths at most). The
   survival-window floors hold (HARD +-90 ms, HARDER/INSANE+ +-70 ms,
