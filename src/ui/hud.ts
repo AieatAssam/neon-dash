@@ -223,8 +223,21 @@ export class Hud {
     const d = Math.max(0, Math.min(2, k.beat - v.beat));
     const r = 0.62 * (1 + d);
     const half = k.verb === 'jump' ? 100 : 90;
-    const x = Math.max(half, Math.min(W - half, (k.x - v.camera.x) * s + W / 2));
-    const y = Math.max(96, Math.min(H - 110, H / 2 - (k.y + r + 0.25 - v.camera.y) * s));
+    let x = Math.max(half, Math.min(W - half, (k.x - v.camera.x) * s + W / 2));
+    let y = Math.max(96, Math.min(H - 110, H / 2 - (k.y + r + 0.25 - v.camera.y) * s));
+    // never on a live judgement popup ("PERTAP"): step right of it, or above it on a narrow screen
+    const now = performance.now();
+    if (this.popups.some((p) => p.until > now)) {
+      const PW = 92; // half a popup's width, px
+      const COACH_H = 84; // prompt + sub-line
+      const overlapX = Math.abs(x - this.px) < half + PW;
+      const overlapY = y > this.py - 46 - 34 && y - COACH_H < this.py + 4;
+      if (overlapX && overlapY) {
+        const right = this.px + PW + half + 6;
+        if (right <= W - half) x = right;
+        else y = Math.max(96, this.py - 46 - 34 - 6);
+      }
+    }
     E.coach.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
     // on the beat: a small pop on every beat while it is up
     if (Math.floor(v.beat) !== this.lastBeatInt && !reducedMotion()) {
