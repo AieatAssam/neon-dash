@@ -23,6 +23,11 @@ const TAU = Math.PI * 2;
 const hz = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
 const env = (t: number, a: number, d: number) => (t < a ? t / a : Math.exp(-(t - a) / d));
 
+/** Gain of the engine's SFX bus (the music bus runs at 1). Taps are favoured: see tests/audio-audibility.test.ts. */
+export const SFX_BUS_GAIN = 1;
+/** Gain of the engine's music bus: a little under unity so the press tick sits clearly on top (SFX/music balance favours taps). */
+export const MUSIC_BUS_GAIN = 0.85;
+
 /** The core SFX set (all wired by the app shell; keep in sync with SfxName). */
 export const SFX_NAMES: SfxName[] = [
   'perfect', 'great', 'ok', 'miss', 'off', 'collect', 'death', 'pad', 'ring', 'portal', 'checkpoint', 'combo', 'overdrive', 'complete', 'ui', 'countdown',
@@ -113,7 +118,8 @@ function lpf(sr: number): (x: number, fc: number) => number {
 const SPECS: Record<SfxName, Spec> = {
   perfect: { dur: 0.4, gen: () => arpGen([81, 93], 0.0, 0.11, 0.9, 0.42) },
   great: { dur: 0.28, gen: () => arpGen([81], 0, 0.08, 0.5, 0.45) },
-  ok: { dur: 0.2, gen: () => arpGen([69], 0, 0.06, 0.3, 0.45) },
+  // brighter than before (A5, not A4): an OK must not vanish under the bass
+  ok: { dur: 0.2, gen: () => arpGen([81], 0, 0.06, 0.4, 0.42) },
   miss: {
     dur: 0.22,
     gen: (nz) => (t, i) => (Math.sin(TAU * (150 - 220 * t) * t) * 0.55 + nz[i % nz.length] * 0.12 * Math.exp(-t * 60)) * env(t, 0.001, 0.06) * 0.55,
@@ -191,10 +197,32 @@ const SPECS: Record<SfxName, Spec> = {
   ui: { dur: 0.05, gen: () => (t) => Math.sin(TAU * 1400 * t) * env(t, 0.0005, 0.01) * 0.35 },
   uiBack: { dur: 0.06, gen: () => (t) => Math.sin(TAU * 900 * t) * env(t, 0.0005, 0.014) * 0.35 },
   countdown: { dur: 0.15, gen: () => (t) => (Math.sin(TAU * 880 * t) + 0.3 * Math.sin(TAU * 1760 * t)) * env(t, 0.001, 0.045) * 0.35 },
-  jump: { dur: 0.05, gen: () => (t) => bell(hz(93), t, 0.2) * env(t, 0.0005, 0.012) * 0.18 },
+  // the press tick: fired on EVERY press (whatever the grade, mode or cue), so it
+  // must cut through a full drop: a bright two-partial bell (A6 + E7) over a
+  // short high click, ~45 ms decay. The grade SFX only colours it.
+  jump: {
+    dur: 0.12,
+    peak: 0.62,
+    gen: (nz) => {
+      let lp = 0;
+      return (t, i) => {
+        const x = nz[i % nz.length];
+        lp += 0.6 * (x - lp);
+        const click = (x - lp) * Math.exp(-t * 350);
+        return bell(hz(93), t, 0.6) * env(t, 0.0005, 0.05) * 0.7 + Math.sin(TAU * hz(100) * t) * env(t, 0.0005, 0.03) * 0.35
+          + Math.sin(TAU * hz(117) * t) * env(t, 0.0005, 0.02) * 0.25 + click * 0.55;
+      };
+    },
+  },
+  // landing: a low thump (felt) plus a mid "tock" (heard over the bass)
   land: {
-    dur: 0.07,
-    gen: (nz) => (t, i) => (Math.sin(TAU * (120 - 500 * t) * t) * 0.5 + nz[i % nz.length] * 0.1 * Math.exp(-t * 200)) * env(t, 0.0005, 0.018) * 0.4,
+    dur: 0.09,
+    peak: 0.5,
+    gen: (nz) => (t, i) =>
+      Math.sin(TAU * (120 - 500 * t) * t) * env(t, 0.0005, 0.018) * 0.5
+      + Math.sin(TAU * 1250 * t) * env(t, 0.0005, 0.022) * 0.5
+      + Math.sin(TAU * 2900 * t) * env(t, 0.0005, 0.012) * 0.25
+      + nz[i % nz.length] * 0.3 * Math.exp(-t * 200),
   },
   dash: {
     dur: 0.22,
@@ -440,14 +468,14 @@ export const SFX_PACK_IDS: SfxPackId[] = ['classic', 'chip', 'clap'];
 const PACKS: Record<Exclude<SfxPackId, 'classic'>, Partial<Record<SfxName, Spec>>> = {
   // 8-bit: a square-wave blip that drops a fifth, a short low square thud
   chip: {
-    jump: { dur: 0.07, gen: () => (t) => Math.sign(Math.sin(TAU * hz(t < 0.025 ? 81 : 76) * t)) * env(t, 0.0005, 0.03) * 0.12 },
-    land: { dur: 0.05, gen: () => (t) => Math.sign(Math.sin(TAU * hz(45) * t)) * env(t, 0.0005, 0.012) * 0.16 },
+    jump: { dur: 0.09, peak: 0.5, gen: () => (t) => Math.sign(Math.sin(TAU * hz(t < 0.025 ? 93 : 88) * t)) * env(t, 0.0005, 0.04) },
+    land: { dur: 0.06, peak: 0.45, gen: () => (t) => Math.sign(Math.sin(TAU * hz(t < 0.012 ? 81 : 57) * t)) * env(t, 0.0005, 0.014) },
   },
   // a hand clap (three quick noise slaps and a tail) and a soft finger snap on landing
   clap: {
     jump: {
       dur: 0.12,
-      peak: 0.3,
+      peak: 0.65,
       gen: (nz) => {
         let lp = 0;
         return (t, i) => {
@@ -458,7 +486,7 @@ const PACKS: Record<Exclude<SfxPackId, 'classic'>, Partial<Record<SfxName, Spec>
         };
       },
     },
-    land: { dur: 0.04, peak: 0.12, gen: (nz) => (t, i) => nz[(i * 7) % nz.length] * env(t, 0.0003, 0.006) },
+    land: { dur: 0.05, peak: 0.4, gen: (nz) => (t, i) => nz[(i * 7) % nz.length] * env(t, 0.0003, 0.006) },
   },
 };
 

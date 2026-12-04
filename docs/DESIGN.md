@@ -462,7 +462,7 @@ and `uiBack` to the original set. All are wired: `src/app/feedback.ts`
 (`sfxFor(event)`, `hapticFor(event)`, `layerTargets(hypeLevel, overdrive)`) is
 the pure table the Game applies to every sim event (`tests/app-integration.test.ts`
 checks every SFX name is reachable). Everything goes through `Game.playSfx`,
-which scales by `sfxVolume` and skips when muted. Ring kind `dash` plays
+which scales by `sfxVolume` (default 1) and skips when muted. Bus balance favours taps: SFX bus 1.0, music bus 0.85 (`SFX_BUS_GAIN`, `MUSIC_BUS_GAIN`). `tests/audio-audibility.test.ts` checks one tick per press over a full noisy-bot run and that every press sound beats the level-1 music by >= 10 dB in its best third-octave band on every drop beat (>= 4 dB at the 10th percentile with the overdrive layers on); the landing by >= 3 dB median. A press while the AudioContext is still resuming plays once it runs (within 200 ms) instead of being dropped. Ring kind `dash` plays
 `dash`; mode/gravity portals `mode`, speed portals `speed`, size portals
 `portal`; checkpoints are quieter outside practice; auto (held) jumps get no
 judge SFX. Input judgements are not delayed by a frame: the input handler
@@ -475,7 +475,8 @@ full and `overdrive` = 1 in overdrive). Original table:
 
 | SFX | Fire on |
 | --- | --- |
-| jump / land | `jump` and `land` events (quiet, about 0.25 gain) |
+| jump (the press tick) | EVERY press (`input` down: on a cue or not, buffered, in the air, any mode, also a press dropped in the count-in) at one gain (`PRESS_GAIN` 0.85) and held auto-jumps (0.72); judge SFX only colour it |
+| land | `land` events with impact > 2 (0.4-0.7: a low thump plus a 1.25 kHz tock that is heard over the bass) |
 | combo2/3/4 | `multiplier` event |
 | mode / speed | `portal` events (mode/gravity vs speed) |
 | overdriveOff | `overdrive` with on = false |
